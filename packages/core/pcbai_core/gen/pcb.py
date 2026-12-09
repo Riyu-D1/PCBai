@@ -11,6 +11,7 @@ import math
 import uuid as uuidlib
 from copy import deepcopy
 from dataclasses import dataclass
+from typing import cast
 
 from ..kicad.sexpr import Node, first_child, node_name
 from .expand import ExpandedDesign
@@ -197,7 +198,7 @@ def embed_footprint(
                     existing = 0.0
                     if len(at) > 3:
                         try:
-                            existing = float(at[3])
+                            existing = float(str(at[3]))
                             del at[3]
                         except (TypeError, ValueError):
                             del at[3]
@@ -215,10 +216,13 @@ def embed_footprint(
 
     # insert required placement nodes right after the footprint name
     insert_at = 2
+    at_node: list[Node] = ["at", str(placement.x), str(placement.y)]
+    if placement.rotation:
+        at_node.append(str(placement.rotation))
     header: list[Node] = [
         ["layer", Q("F.Cu" if placement.side == "Top" else "B.Cu")],
         ["uuid", Q(_uuid())],
-        ["at", str(placement.x), str(placement.y)] + ([str(placement.rotation)] if placement.rotation else []),
+        at_node,
     ]
     out[insert_at:insert_at] = header
 
@@ -297,9 +301,10 @@ def build_pcb(
     # board outline
     x0, y0, x1, y1 = 0.0, 0.0, round(width, 3), round(height, 3)
     stroke = ["stroke", ["width", "0.05"], ["type", B("solid")]]
-    outline: list[Node] = [
-        ["gr_rect", ["start", str(x0), str(y0)], ["end", str(x1), str(y1)], stroke, ["layer", Q("Edge.Cuts")], ["uuid", Q(_uuid())]]
-    ]
+    start_node: list[Node] = ["start", str(x0), str(y0)]
+    end_node: list[Node] = ["end", str(x1), str(y1)]
+    rect: list[Node] = ["gr_rect", start_node, end_node, cast(Node, stroke), ["layer", Q("Edge.Cuts")], ["uuid", Q(_uuid())]]
+    outline: list[Node] = [rect]
 
     # GND zones on both copper layers covering the whole outline
     zones: list[Node] = []
@@ -322,3 +327,52 @@ def build_pcb(
 
     root: list[Node] = ["kicad_pcb", *header, *net_nodes, *footprints, *outline, *zones]
     return root, placements
+
+def apply_traces(pcb: list[Node], traces: list[dict[str, object]]) -> int:
+    """Write routed traces into the board as segment nodes.
+
+    Returns the number of segments added. Only point-to-point polyline
+    segments are emitted; anything malformed is skipped so a partial router
+    response can never corrupt the board file.
+    """
+    added = 0
+    segments: list[Node] = []
+    for trace in traces:
+        net = str(trace.get("net", ""))
+        width = trace.get("width_mm", 0.25)
+        layer = str(trace.get("layer", "F.Cu"))
+        points = trace.get("points")
+        if not net or not isinstance(points, list) or len(points) < 2:
+            continue
+        pts: list[tuple[float, float]] = []
+        try:
+            for pt in points:
+                x, y = pt
+                pts.append((round(float(x), 4), round(float(y), 4)))
+        except (TypeError, ValueError):
+            continue
+        for a, b in zip(pts, pts[1:], strict=False):
+            if a == b:
+                continue
+            seg: list[Node] = [
+                "segment",
+                ["start", str(a[0]), str(a[1])],
+                ["end", str(b[0]), str(b[1])],
+                ["width", str(width)],
+                ["layer", Q(layer)],
+                ["net", Q(net)],
+                ["uuid", Q(_uuid())],
+            ]
+            segments.append(seg)
+            added += 1
+    if not segments:
+        return 0
+    # insert before the first zone so the file keeps the conventional ordering
+    insert_at = len(pcb)
+    for i, node in enumerate(pcb):
+        if isinstance(node, list) and node and node[0] == "zone":
+            insert_at = i
+            break
+    pcb[insert_at:insert_at] = segments
+    return added
+

@@ -332,7 +332,7 @@ class TestRouterBridge:
         spec, _ = validate_spec(base_spec())
         design = expand_spec(spec)
         placements = {}
-        result = run_router(design, placements, 40, 30)
+        result = run_router(design, placements, 40, 30).result
         # either node exists and something routed, or honest degradation
         if not result.ok:
             assert result.unrouted_nets
@@ -343,8 +343,96 @@ class TestRouterBridge:
 
         spec, _ = validate_spec(base_spec())
         design = expand_spec(spec)
-        result = run_router(design, {}, 40, 30)
+        outcome = run_router(design, {}, 40, 30)
         available, _ = bridge_available()
         if not available:
-            assert not result.ok
-            assert sorted(design.nets.keys()) == result.unrouted_nets
+            assert not outcome.result.ok
+            assert sorted(design.nets.keys()) == outcome.result.unrouted_nets
+
+
+@integration
+class TestBlocksStandalone:
+    """Each block type generates ERC-clean in isolation (plus power blocks
+    where needed to drive the rails)."""
+
+    @pytest.mark.parametrize(
+        "btype,params,extra",
+        [
+            ("usbc_sink_5v", {}, []),
+            ("ldo_3v3", {}, []),
+            ("esp32s3_wroom1", {}, []),
+            ("header_gpio", {"pins": ["IO1", "IO2", "IO3", "IO4"]}, []),
+            ("led_indicator", {}, []),
+            ("button", {}, []),
+            ("i2c_pullups", {}, []),
+            ("swd_uart_header", {}, []),
+            ("mounting_holes", {"count": 4}, []),
+        ],
+    )
+    def test_block_erc_standalone(self, tmp_path, btype, params, extra):
+        blocks = [
+            {"type": "usbc_sink_5v", "id": "usb"},
+            {"type": "ldo_3v3", "id": "reg"},
+        ]
+        if btype not in ("usbc_sink_5v", "ldo_3v3"):
+            blocks.append({"type": btype, "id": "dut", "params": params})
+        else:
+            blocks = [{"type": btype, "id": "dut", "params": params}] if btype == "usbc_sink_5v" else [
+                {"type": "usbc_sink_5v", "id": "usb"},
+                {"type": btype, "id": "reg" if btype == "ldo_3v3" else "dut", "params": params},
+            ]
+        spec = {
+            "spec_version": 1,
+            "board": {"name": "t", "size_mm": [30, 30], "layers": 2},
+            "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.5, "source": "ldo"}]},
+            "blocks": blocks,
+            # VIN of the LDO must be driven or ERC (correctly) complains
+            "connections": [{"from": "usb.VBUS", "to": "reg.VIN"}]
+            if any(b["type"] == "ldo_3v3" for b in blocks) and any(b["type"] == "usbc_sink_5v" for b in blocks)
+            else [],
+        }
+        import yaml as _yaml
+
+        result = generate(_yaml.safe_dump(spec), tmp_path / "out", route=False)
+        assert result.ok, result.errors
+        sch = next(Path(result.project_dir).glob("*.kicad_sch"))
+        erc_out = tmp_path / "erc.json"
+        subprocess.run(
+            [KICAD_CLI, "sch", "erc", "--severity-error", "--format", "json",
+             "--output", str(erc_out), str(sch)],
+            capture_output=True, text=True,
+        )
+        report = json.loads(erc_out.read_text())
+        violations = [
+            v for sheet in report.get("sheets", []) for v in sheet.get("violations", [])
+            if v.get("severity") == "error"
+        ]
+        assert violations == [], f"{btype} ERC errors: {[v['description'] for v in violations][:4]}"
+
+
+class TestTraceWriteback:
+    def test_apply_traces_segments_load_in_pcbnew(self, tmp_path):
+        from pcbai_core.gen.pcb import apply_traces
+        from pcbai_core.kicad.sexpr import parse_file, write_file
+
+        result = generate(yaml.safe_dump(base_spec()), tmp_path / "out", route=False)
+        assert result.ok
+        pcb_path = next(Path(result.project_dir).glob("*.kicad_pcb"))
+        nodes = parse_file(pcb_path)
+        pcb = nodes[0]
+        added = apply_traces(pcb, [
+            {"net": "+5V", "points": [[1.0, 1.0], [5.0, 1.0], [5.0, 4.0]], "width_mm": 0.3, "layer": "F.Cu"},
+            {"net": "", "points": [[0, 0], [1, 1]]},  # malformed: dropped
+            {"net": "+3V3", "points": [[2.0, 2.0]]},  # single point: dropped
+        ])
+        assert added == 2
+        write_file(pcb_path, nodes)
+        text = pcb_path.read_text()
+        assert "(segment" in text and '(net "+5V")' in text
+        try:
+            import pcbnew
+        except ImportError:
+            return
+        board = pcbnew.LoadBoard(str(pcb_path))
+        segs = [t for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"]
+        assert len(segs) >= 2

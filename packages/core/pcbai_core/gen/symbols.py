@@ -54,11 +54,11 @@ def _pin_endpoints(node: list[Node]) -> list[PinInfo]:
                 PinInfo(
                     number=str(number_node[1]) if number_node and len(number_node) > 1 else "",
                     name=str(name_node[1]) if name_node and len(name_node) > 1 else "",
-                    x=float(at[1]),
-                    y=float(at[2]),
-                    rotation=float(at[3]) if len(at) > 3 else 0.0,
+                    x=float(str(at[1])),
+                    y=float(str(at[2])),
+                    rotation=float(str(at[3])) if len(at) > 3 else 0.0,
                     electrical=str(pin[1]) if len(pin) > 1 else "passive",
-                    length=float(length_node[1]) if length_node and len(length_node) > 1 else 2.54,
+                    length=float(str(length_node[1])) if length_node and len(length_node) > 1 else 2.54,
                 )
             )
     return pins
@@ -97,7 +97,9 @@ def pin_numbers(info: SymbolInfo) -> list[str]:
 def library_symbol_nodes() -> list[Node]:
     """Raw symbol definitions for embedding into a schematic's lib_symbols."""
     root = parse_file(SYMBOL_LIB)[0]
-    return list(children(root, "symbol"))  # type: ignore[return-value]
+    if not isinstance(root, list):
+        return []
+    return list(children(root, "symbol"))
 
 
 @dataclass(frozen=True)
@@ -137,14 +139,14 @@ def load_footprint(name: str) -> FootprintInfo:
         size = first_child(pad, "size")
         layers_node = first_child(pad, "layers")
         drill_node = first_child(pad, "drill")
-        x = float(at[1]) if at and len(at) > 2 else 0.0
-        y = float(at[2]) if at and len(at) > 2 else 0.0
-        w = float(size[1]) if size and len(size) > 2 else 1.0
-        h = float(size[2]) if size and len(size) > 2 else 1.0
+        x = float(str(at[1])) if at and len(at) > 2 else 0.0
+        y = float(str(at[2])) if at and len(at) > 2 else 0.0
+        w = float(str(size[1])) if size and len(size) > 2 else 1.0
+        h = float(str(size[2])) if size and len(size) > 2 else 1.0
         drill = None
         if drill_node and len(drill_node) > 1:
             try:
-                drill = float(drill_node[1])
+                drill = float(str(drill_node[1]))
             except (TypeError, ValueError):
                 drill = None
         layers = tuple(str(x2) for x2 in layers_node[1:]) if layers_node else ("F.Cu",)
@@ -171,7 +173,7 @@ def load_footprint(name: str) -> FootprintInfo:
         if layer and len(layer) > 1 and "CrtYd" in str(layer[1]):
             for pt in children(rect, "start") + children(rect, "end") + children(rect, "xy"):
                 try:
-                    px, py = float(pt[1]), float(pt[2])
+                    px, py = float(str(pt[1])), float(str(pt[2]))
                     minx = min(minx, px)
                     maxx = max(maxx, px)
                     miny = min(miny, py)
