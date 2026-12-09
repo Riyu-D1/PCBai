@@ -161,9 +161,18 @@ class SnapshotPartsProvider:
     def get_part(self, lcsc: str) -> Part | None:
         return self._convert(self._fixture.get_part(lcsc))
 
-    def search(self, query: str, limit: int = 10) -> list[Part]:
+    def search(
+        self,
+        query: str,
+        limit: int = 10,
+        package: str | None = None,
+        part_class: str | None = None,
+        in_stock: bool | None = None,
+    ) -> list[Part]:
         converted = []
-        for part in self._fixture.search(query, limit):
+        for part in self._fixture.search(
+            query, limit, package=package, part_class=part_class, in_stock=in_stock
+        ):
             item = self._convert(part)
             if item is not None:
                 converted.append(item)

@@ -219,6 +219,49 @@ def test_parts_bom_cpl_and_pinmap_exports(mcp_project_dir: Path, tmp_path: Path)
     assert Path(pinmap["data"]["board_md"]).name == "BOARD.md"
 
 
+def _fixture_row(lcsc: str, package: str, stock: int | None, description: str = "resistor") -> dict[str, Any]:
+    return {
+        "lcsc": lcsc,
+        "mpn": lcsc,
+        "manufacturer": "FixtureCo",
+        "description": description,
+        "package": package,
+        "category": "Resistors",
+        "library_type": "Basic",
+        "stock": stock,
+        "price_tiers_json": "[]",
+        "datasheet_url": None,
+        "pin_count": 2,
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "source_url": "https://example.invalid/provenance",
+    }
+
+
+def test_parts_search_filters_before_limit_and_unknown_stock_is_not_out_of_stock(mcp_project_dir: Path) -> None:
+    rows = [_fixture_row(f"C1000{idx}", "0402", 10) for idx in range(8)]
+    rows.extend(
+        [
+            _fixture_row("C20001", "0603", 10),
+            _fixture_row("C20002", "0603", 0),
+            _fixture_row("C20003", "0603", None),
+        ]
+    )
+    initialize_fixture_db(mcp_project_dir / "parts.sqlite", rows)
+    (mcp_project_dir / "pcbai.yaml").write_text("parts:\n  provider: fixture\n  database: parts.sqlite\n", encoding="utf-8")
+    server = create_server()
+    open_project(server, mcp_project_dir)
+
+    filtered = call(server, "parts_search", {"query": "resistor", "package": "0603", "limit": 1})
+    assert filtered["ok"] is True, filtered
+    assert filtered["data"]["parts"][0]["lcsc"] == "C20001"
+
+    out = call(server, "parts_search", {"query": "resistor", "in_stock": False, "limit": 10})
+    assert out["ok"] is True
+    codes = [part["lcsc"] for part in out["data"]["parts"]]
+    assert "C20002" in codes
+    assert "C20003" not in codes
+
+
 def test_gate_sign_requires_exact_human_and_nonempty_name(mcp_project_dir: Path) -> None:
     server = create_server()
     open_project(server, mcp_project_dir)

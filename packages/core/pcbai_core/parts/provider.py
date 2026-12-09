@@ -16,8 +16,15 @@ class PartsProvider(Protocol):
     def get_part(self, lcsc: str) -> Part | None:
         """Return one part by LCSC code, or None when unknown."""
 
-    def search(self, query: str, limit: int = 10) -> list[Part]:
-        """Return provider results for a free-text query."""
+    def search(
+        self,
+        query: str,
+        limit: int = 10,
+        package: str | None = None,
+        part_class: str | None = None,
+        in_stock: bool | None = None,
+    ) -> list[Part]:
+        """Return provider results for a free-text query and optional exact filters."""
 
 
 def normalize_lcsc(value: str) -> str:

@@ -650,14 +650,14 @@ def create_server() -> MCPServer:
 
         def run() -> dict[str, Any]:
             provider = provider_for_project(state.require_project())
-            parts = provider.search(query, limit=max(limit * 4, limit))
-            if package:
-                parts = [part for part in parts if part.package.lower() == package.lower()]
-            if part_class:
-                parts = [part for part in parts if part.library_type.value.lower() == part_class.lower()]
-            if in_stock is not None:
-                parts = [part for part in parts if ((part.stock or 0) > 0) == in_stock]
-            return {"query": query, "parts": parts[:limit]}
+            parts = provider.search(
+                query,
+                limit=limit,
+                package=package,
+                part_class=part_class,
+                in_stock=in_stock,
+            )
+            return {"query": query, "parts": parts}
 
         return capture(run)
 

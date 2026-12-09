@@ -65,11 +65,27 @@ class FixturePartsProvider:
             row = conn.execute("SELECT * FROM parts WHERE upper(lcsc)=?", (code,)).fetchone()
         return row_to_part(row) if row else None
 
-    def search(self, query: str, limit: int = 10) -> list[Part]:
+    def search(
+        self,
+        query: str,
+        limit: int = 10,
+        package: str | None = None,
+        part_class: str | None = None,
+        in_stock: bool | None = None,
+    ) -> list[Part]:
         terms = [term.lower() for term in query.split() if term.strip()]
         haystack = "lower(coalesce(lcsc,'') || ' ' || coalesce(mpn,'') || ' ' || coalesce(manufacturer,'') || ' ' || coalesce(description,'') || ' ' || coalesce(package,'') || ' ' || coalesce(category,''))"
-        where = " AND ".join(f"{haystack} LIKE ?" for _ in terms) or "1=1"
-        params = [f"%{term}%" for term in terms]
+        clauses = [f"{haystack} LIKE ?" for _ in terms] or ["1=1"]
+        params: list[Any] = [f"%{term}%" for term in terms]
+        if package:
+            clauses.append("lower(coalesce(package, '')) = lower(?)")
+            params.append(package)
+        if part_class:
+            clauses.append("lower(coalesce(library_type, '')) = lower(?)")
+            params.append(part_class)
+        if in_stock is not None:
+            clauses.append("stock IS NOT NULL AND stock > 0" if in_stock else "stock IS NOT NULL AND stock <= 0")
+        where = " AND ".join(clauses)
         with self._connect() as conn:
             rows = conn.execute(
                 f"SELECT * FROM parts WHERE {where} ORDER BY lcsc LIMIT ?", (*params, limit)
