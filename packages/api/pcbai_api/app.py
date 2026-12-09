@@ -99,7 +99,7 @@ def project_payload(path: str) -> dict[str, Any]:
     p = project(path)
     register_project(p)
     return {
-        "id": project_id_for(p.path),
+        "id": project_id_for(p.sch_path),
         "path": p.path,
         "name": p.name,
         "kicad_version": p.kicad_version,
@@ -132,11 +132,13 @@ def write_registry(entries: list[dict[str, Any]]) -> None:
 
 
 def register_project(p: Any) -> None:
-    entries = [entry for entry in load_registry() if entry.get("path") != str(p.path)]
+    project_id = project_id_for(p.sch_path)
+    entries = [entry for entry in load_registry() if entry.get("id") != project_id]
     entries.append(
         {
-            "id": project_id_for(p.path),
+            "id": project_id,
             "path": str(p.path),
+            "open_path": str(p.sch_path),
             "name": p.name,
             "opened_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -149,7 +151,7 @@ def list_registered_projects() -> list[dict[str, Any]]:
     kept = []
     for entry in load_registry():
         try:
-            payloads.append(project_payload(str(entry["path"])))
+            payloads.append(project_payload(str(entry.get("open_path") or entry["path"])))
             kept.append(entry)
         except Exception:
             continue
@@ -161,7 +163,7 @@ def list_registered_projects() -> list[dict[str, Any]]:
 def project_from_key(key: str):
     for entry in load_registry():
         if key in {entry.get("id"), entry.get("name"), entry.get("path")}:
-            return project(str(entry["path"]))
+            return project(str(entry.get("open_path") or entry["path"]))
     candidate = Path(key).expanduser()
     if candidate.exists():
         return project(candidate)

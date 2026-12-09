@@ -137,3 +137,23 @@ def test_generated_api_token_file_is_owner_only(tmp_path: Path, monkeypatch) -> 
     token_file = tmp_path / "home" / ".pcbai" / "api-token"
     assert token
     assert token_file.stat().st_mode & 0o777 == 0o600
+
+
+def test_fastapi_registry_preserves_file_selected_sibling_board(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    from pcbai_api.app import app as api_app
+
+    client = TestClient(api_app)
+    headers = {"Authorization": "Bearer test-token"}
+    project = tmp_path / "boards"
+    assert client.post("/projects", params={"path": str(project), "name": "first"}, headers=headers).status_code == 200
+    for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro"):
+        (project / f"second.{suffix}").write_text((project / f"first.{suffix}").read_text(encoding="utf-8"), encoding="utf-8")
+    response = client.post("/projects/open", params={"path": str(project / "second.kicad_pcb")}, headers=headers)
+    assert response.status_code == 200
+    assert response.json()["data"]["name"] == "second"
+    listed = client.get("/projects", headers=headers).json()["data"]
+    assert {item["name"] for item in listed} == {"first", "second"}
