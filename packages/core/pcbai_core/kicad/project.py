@@ -188,6 +188,15 @@ def open_project(path: str | Path) -> Project:
     root = supplied.parent if hint is not None else supplied
     sch, pcb, pro = find_project_files(root, hint)
     if not sch.exists() or not pcb.exists():
+        resolved = supplied.resolve()
+        if resolved != supplied:
+            resolved_hint = resolved if resolved.suffix in {".kicad_sch", ".kicad_pcb", ".kicad_pro"} else None
+            resolved_root = resolved.parent if resolved_hint is not None else resolved
+            resolved_sch, resolved_pcb, resolved_pro = find_project_files(resolved_root, resolved_hint)
+            if resolved_sch.exists() and resolved_pcb.exists():
+                root, hint = resolved_root, resolved_hint
+                sch, pcb, pro = resolved_sch, resolved_pcb, resolved_pro
+    if not sch.exists() or not pcb.exists():
         raise ProjectError(f"incomplete KiCad project in {root}: expected {sch.name} and {pcb.name}")
     version = None
     try:
