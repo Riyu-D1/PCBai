@@ -1,12 +1,12 @@
 # PCBai progress
 
-Last updated: 2026-12-09 20:05 UTC
+Last updated: 2026-12-09 20:16 UTC
 
 ## Current status
 
 PCBai is still in early development and is **not** hardware-proven. The monorepo now contains a tested KiCad file/parser layer, design graph, broad invertible command journal, validators, parts providers/fit scoring, fabrication exporters, gate/signoff logic, release/pin-1 artifacts, deterministic fab-review parsing, pinmap export, deterministic project generation, tscircuit autorouting writeback, an undoable external LCSC library importer, a FastAPI local API, a React web app with KiCanvas/3D/order-gate evidence, an official-MCP-SDK stdio server exposing the required tool names, a complete Typer command surface, and six agent-role skills.
 
-The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiCad, fitted against the labelled fixture parts database, and produces order artifacts. It still has one honest KiCad `lib_footprint_mismatch` warning for the ESP32 footprint. No board has been ordered, assembled, or powered.
+The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiCad with zero strict ERC/DRC violations, fitted against the labelled fixture parts database, and produces order artifacts. No board has been ordered, assembled, or powered.
 
 ## Environment verified here
 
@@ -26,7 +26,7 @@ The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiC
 ### Phase 1 — Core engine + CLI + MCP
 - [x] S-expression layer: parser/writer round-trip tests and KiCad-load oracle coverage exist in `tests/core`; large real PCB round-trip was smoke-tested locally earlier
 - [x] DesignGraph with nets/pins/placements — covered by core/API/MCP tests; KiCad power symbols are correctly excluded from physical BOM/placement validation
-- [x] Command system + journal + undo — property/footprint/component/wire/label/outline/zone/track/via commands are implemented with inverses; `route_net`, `import_lcsc_library`, and whole-project `generate_project` are also implemented as undoable command batches
+- [x] Command system + journal + undo + git commit integration — property/footprint/component/wire/label/outline/zone/track/via commands are implemented with inverses; `route_net`, `import_lcsc_library`, and whole-project `generate_project` are also implemented as undoable command batches. Git commits are created only when the project root itself is the git worktree, so parent repositories are not swept into command commits
 - [x] kicad-cli wrapper for ERC, DRC, netlist, position, gerbers/drill, GLB, render, SVG
 - [x] Validators — ERC/DRC adapters, parity, DFM/review/BOM-CPL checks, package/rotation rules, and initial JLC orderability checks exist; depth still needs hardware review
 - [x] Parts providers and fit scoring — fixture, snapshot reader/update flow, Open API client adapter, package normalization, fit scoring, provenance, and wiped-snapshot guards exist; public Bouni snapshot downloads were checksum/row-count verified locally, but the example gate uses the labelled fixture database
@@ -37,7 +37,7 @@ The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiC
 - [x] Fab review deterministic parser and draft reply — covered by MCP/API tests
 - [x] CLI and MCP server — MCP has all required tool names through the official SDK; generation/routing/import are implemented rather than structured stubs
 - [x] Agent skills — manager, hardware, coder, cost, firmware, reviewer skills plus AGENTS/marketplace/Cursor metadata exist; they still need real-project use review
-- [x] Example board acceptance — routed ESP32-S3 example exists, produces artifacts, and passes the checks below with one documented footprint-library warning
+- [x] Example board acceptance — routed ESP32-S3 example exists, produces artifacts, and passes the strict checks below with zero violations
 
 ### Phase 2 — Web app
 - [x] API server and React screens exist with bearer-token auth
@@ -59,30 +59,31 @@ The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiC
 
 ## What passed locally
 
-- `PYTHONPATH=packages/core:packages/api:packages/cli:packages/mcp python3 -m pytest -q` → **325 passed, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 43.98 s.
+- `PYTHONPATH=packages/core:packages/api:packages/cli:packages/mcp python3 -m pytest -q` → **329 passed, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 52.71 s.
 - `python3 -m ruff check .` → **passed** after the generation-undo test import fix.
 - `python3 -m mypy` → **Success: no issues found in 66 source files**.
 - `cd packages/web && pnpm test` → **14 passed** in 0.859 s.
 - `cd packages/web && pnpm build` → production build **passed**, with only Vite chunk-size warnings.
+- `cd packages/router-bridge && node test/selftest.js` → **selftest passed**; bridge routed 2/2 test nets without degradation.
 - MCP exact inventory test confirms all 30 required tool names and the three required resource URIs are registered.
-- CI workflows now run the strict ESP32 ERC/DRC acceptance commands, the reusable `action.yml` check, fixture-backed gate/artifact verification, order-artifact upload, and a Playwright nine-screen capture as CI artifacts; this workflow change still has to prove itself on GitHub Actions.
+- CI workflows now run the strict ESP32 ERC/DRC acceptance commands, the reusable `action.yml` check, fixture-backed gate/artifact verification, order-artifact upload, and a Playwright nine-screen capture as CI artifacts. The first GitHub run exposed two workflow/product issues (missing `.kicad_prl` when `pcbnew` is absent, and a curl-dependent server wait in the KiCad container); both are fixed locally but the updated workflow still has to prove itself on GitHub Actions.
 
 ## ESP32-S3 example evidence
 
 Commands run in `examples/esp32s3-usbc-breakout` on 2026-12-09:
 
 ```bash
-kicad-cli sch erc esp32s3-usbc-breakout.kicad_sch --output /tmp/pcbai-final-erc.json --format json
-kicad-cli pcb drc esp32s3-usbc-breakout.kicad_pcb --output /tmp/pcbai-final-drc.json --format json
+kicad-cli sch erc --severity-error --exit-code-violations esp32s3-usbc-breakout.kicad_sch --output /tmp/esp-erc-new.json --format json
+kicad-cli pcb drc --schematic-parity --severity-error --exit-code-violations esp32s3-usbc-breakout.kicad_pcb --output /tmp/esp-drc-new.json --format json
 ```
 
 Observed results:
 
 - ERC exit code **0**; JSON violations **0**.
-- DRC exit code **0**; violations **1**, unconnected items **0**, schematic parity items **0**.
-- The one DRC violation type is `lib_footprint_mismatch` for the ESP32 footprint. This is a warning-level library mismatch, not hidden or treated as clean hardware evidence.
-- Routed board contains 1532 `(segment` entries and 233 `(via` entries in the validated PCB checked earlier; board sha256 observed earlier: `663cacf518a024c4822ebadbb670c085dcc4484ef29a0541ebd7f6df3cfd16d6`.
-- Gate report in `order/v20261209-185413/gate-report.json`: `ready_for_signoff`, stock ok **true**, unfitted lines **0**, blocking findings **0**, estimated fixture parts cost **$53.58 for qty 5**.
+- DRC exit code **0**; violations **0**, unconnected items **0**, schematic parity items **0**.
+- The earlier `lib_footprint_mismatch` was root-caused to footprint-embedded zone coordinates: KiCad 10 stores those zones in absolute board coordinates, while PCBai had copied library-local coordinates unchanged. ADR 0008 records the format decision. The zone is now physically under the ESP32 antenna area, the autorouter treats it as a copper obstacle, and the warning is gone rather than suppressed.
+- Routed board contains 1826 `(segment` entries and 233 `(via` entries in the validated PCB; board sha256: `6e1e30f49082a44ff3ec4c88b4c329f4f5cc46a102c5b9b19639e4462d588932`.
+- Gate report in `order/v20261209-200657/gate-report.json`: `ready_for_signoff`, stock ok **true**, unfitted lines **0**, blocking findings **0**, estimated fixture parts cost **$53.58 for qty 5**.
 - Produced release artifacts include `BOM.csv`, `CPL.csv`, `esp32s3-usbc-breakout-gerbers.zip`, `board.glb`, `manifest.json`, pin-1 SVGs, and top/bottom preview PNGs.
 - Firmware outputs exist at `build/pcbai/firmware/pinmap.json`, `pins.h`, and `BOARD.md`; U3 is correctly inferred as the MCU.
 
@@ -102,7 +103,7 @@ cd packages/web
 PCBAI_API_TOKEN=screenshot-token node scripts/capture-example-screenshots.mjs
 ```
 
-It captured all nine files `docs/screenshots/web-01-projects.png` through `web-09-journal.png` at 19:09–19:10 UTC. Manual image inspection confirmed:
+It captured all nine files `docs/screenshots/web-01-projects.png` through `web-09-journal.png` at 20:10–20:11 UTC after the keepout-aware reroute. Manual image inspection confirmed:
 
 - overview cards show 19/19 BOM lines fitted and gate `ready_for_signoff`;
 - schematic and board render through KiCanvas rather than fallback text;
@@ -162,7 +163,6 @@ Observed output on this VM: **507 components**, **761 nets**, **507 placements**
 ## What failed / is not yet proven
 
 - No PCBai-generated board has been ordered, assembled, or powered.
-- The ESP32-S3 example still has one KiCad `lib_footprint_mismatch` warning; it is documented rather than suppressed.
 - No JLC Open API live access; no credentials were provided or used. Recorded/public snapshot/fixture tests only.
 - The example gate uses the labelled fixture SQLite database, not live stock or pricing.
 - `spec_expand.parts_fit` uses fixture/project/environment provider configuration when available. If none is configured or the database is unavailable, it still reports a warning and an empty fit list rather than inventing supplier data.
@@ -173,7 +173,7 @@ Observed output on this VM: **507 components**, **761 nets**, **507 placements**
 
 ## Next
 
-Keep the pull request green through the current CI/review rounds, then assess the remaining Definition-of-Done gaps honestly: hardware unproven, the ESP32 footprint-library warning, real-agent skill use, and platform validation outside Linux.
+Keep the pull request green through the current CI/review rounds, then assess the remaining Definition-of-Done gaps honestly: hardware unproven, real-agent skill use, and platform validation outside Linux.
 
 ## Open questions
 

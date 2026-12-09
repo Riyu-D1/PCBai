@@ -125,7 +125,7 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `gate_status` | optional `report_path` | Reads report and signoff validity. |
 | `gate_sign` | `actor`, `name`, optional `report_path` | Requires exact `actor: "human"` and non-empty name; agents are forbidden. |
 | `spec_validate` | optional `spec`/`spec_file` | Validates the generation spec and returns `{ok, errors[]}`. |
-| `spec_expand` | optional `spec`/`spec_file` | Dry-run expansion to `{components, nets, power_nets, parts_fit, warnings}`; `parts_fit` is empty in v1 because expansion has no supplier-provider context. |
+| `spec_expand` | optional `spec`/`spec_file` | Dry-run expansion to `{components, nets, power_nets, parts_fit, warnings}`. When the spec or environment configures a parts provider, `parts_fit` contains proposed-only supplier-fit rows; when no provider is available it stays empty with a warning rather than inventing data. |
 | `generate` | optional `spec`/`spec_file`, `out_dir`, `route`, `overwrite` | Generates a real KiCad project as one undoable `generate_project` journal command. |
 | `route_run` | optional `router` | Runs the tscircuit autorouter bridge on a generated project, writes tracks/vias, refills zones, and journals one undoable `route_net` command. |
 | `pinmap_export` | optional `output_dir`, `mcu_ref` | Writes `pinmap.json`, `pins.h`, `BOARD.md`. |
@@ -362,7 +362,7 @@ Actual `spec_validate` output for `examples/fast-test/spec.yaml` on 2026-12-09:
 }
 ```
 
-Actual `spec_expand` output excerpt for the same spec:
+Actual `spec_expand` output excerpt for the same spec (7 fit rows total; one row shown):
 
 ```json
 {
@@ -373,7 +373,9 @@ Actual `spec_expand` output excerpt for the same spec:
     ],
     "nets": {"usb_D+": [["J1", "A6"], ["J1", "B6"], ["U1", "1"]]},
     "power_nets": ["+3V3", "+5V", "GND"],
-    "parts_fit": [],
+    "parts_fit": [
+      {"refs": ["C1", "C2"], "lcsc": "C19702", "fit": {"status": "fitted"}, "proposed_only": true}
+    ],
     "warnings": []
   },
   "error": null
