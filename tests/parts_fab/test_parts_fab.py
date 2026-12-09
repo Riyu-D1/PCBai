@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import shutil
 from datetime import datetime, timezone
@@ -463,6 +464,31 @@ def test_run_gate_blank_project_writes_report_and_artifacts(tmp_path, monkeypatc
     assert Path(report.artifacts.cpl_csv).exists()
     assert Path(report.artifacts.gerbers_zip).exists()
     assert gate_status(report_path)["status"] == "ready_for_signoff"
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
+def test_gate_hashes_sources_at_run_start_not_after_validation(tmp_path, monkeypatch):
+    import pcbai_core.parts
+    from pcbai_core.fab import apply_signoff, run_gate
+    from pcbai_core.kicad.project import init_project
+
+    db = tmp_path / "gate-parts.sqlite"
+    initialize_fixture_db(db, [fixture_row()])
+    provider = FixturePartsProvider(db)
+    project = init_project(tmp_path / "blank-gate", name="blank-gate")
+    original_fit = pcbai_core.parts.fit_bom
+
+    def mutating_fit(*args, **kwargs):
+        result = original_fit(*args, **kwargs)
+        project.sch_path.write_text(project.sch_path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(pcbai_core.parts, "fit_bom", mutating_fit)
+    report = run_gate(project, boards=1, margin=0, provider=provider)
+    assert report.source_file_sha256["blank-gate.kicad_sch"] != hashlib.sha256(project.sch_path.read_bytes()).hexdigest()
+    with pytest.raises(ValueError, match="rerun the gate"):
+        apply_signoff(project.path / "build" / "pcbai" / "gate" / "gate-report.json", "human:test")
 
 
 @pytest.mark.integration

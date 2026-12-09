@@ -211,6 +211,10 @@ def run_gate(
 
     from .project import export_bom, export_cpl, export_gerbers
 
+    # Capture the exact source files this gate run starts from. If a designer
+    # saves while validations or BOM fitting are running, signoff must compare
+    # against these hashes rather than silently blessing the newer board.
+    source_hashes = _source_file_hashes({"project": str(project.path)})
     graph = build_design_graph(project)
     reports_dir = project.path / "build" / "pcbai" / "reports"
     cli = KiCadCli.discover()
@@ -265,7 +269,7 @@ def run_gate(
             for line in bom
         ) if bom else True,
         extended_part_count=sum(1 for line in bom if line.part and line.part.library_type == LibraryType.extended),
-        source_file_sha256=_source_file_hashes({"project": str(project.path)}),
+        source_file_sha256=source_hashes,
         estimated_parts_cost=(
             CostEstimate(qty=boards, usd=round(total_cost, 4), source=f"{provider.name if provider else 'unavailable'}; supplier price tiers captured at provider fetch/snapshot time")
             if total_cost is not None
