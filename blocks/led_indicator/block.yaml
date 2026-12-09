@@ -1,0 +1,23 @@
+block: led_indicator
+spec_version: 1
+description: LED with series resistor. Port 'a' is the free end of the resistor, 'k'
+  the LED cathode.
+ports:
+  a: resistor input
+  k: LED cathode
+params:
+  color: LED color (value only)
+  r_ohms: series resistor, default 330
+layout_hints:
+  placement: free
+parts:
+- role: resistor
+  value: '330'
+  footprint: R_0603_1608Metric
+  package: '0603'
+  rationale: 330R at 3.3V gives ~5-8mA for a typical green/red LED
+- role: led
+  value: LED_green
+  footprint: LED_0603_1608Metric
+  package: '0603'
+rationale: power/user indicator

@@ -38,3 +38,6 @@ cache.zip
 .DS_Store
 .vscode/
 .idea/
+*.kicad_prl
+*-backups/
+fp-info-cache

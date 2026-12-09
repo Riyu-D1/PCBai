@@ -1,0 +1,34 @@
+block: ldo_3v3
+spec_version: 1
+description: '3.3V low-dropout regulator (AMS1117-3.3 pinout class: GND/VOUT/VIN in
+  SOT-223) with 10uF input and output capacitors.'
+ports:
+  VIN: input voltage (connect to 5V)
+  VOUT: regulated 3.3V output (power net +3V3)
+  GND: ground
+params:
+  i_max_a: maximum load current, used for spec validation only
+layout_hints:
+  placement: free
+  keep_near:
+  - cin
+  - cout
+  notes: input cap within 10mm of VIN pin, output cap within 10mm of VOUT
+parts:
+- role: regulator
+  value: AMS1117-3.3
+  footprint: SOT-223-3_TabPin2
+  package: SOT-223
+  lcsc: null
+  lcsc_note: part chosen at bom-fit time with evidence; AMS1117-3.3 pinout class
+  datasheet: https://www.advanced-monolithic.com/pdf/ds1117.pdf
+- role: cin
+  value: 10uF
+  footprint: C_0603_1608Metric
+  package: '0603'
+- role: cout
+  value: 10uF
+  footprint: C_0603_1608Metric
+  package: '0603'
+rationale: cheap, widely stocked 3.3V rail from 5V USB input; AMS1117 class is the
+  hobbyist default
