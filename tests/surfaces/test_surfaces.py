@@ -160,3 +160,20 @@ def test_api_missing_backend_is_not_implemented() -> None:
     response = respond(lambda: (_ for _ in ()).throw(RuntimeError("not_implemented: test backend absent")))
     assert response.status_code == 501
     assert response.body and b"not_implemented" in response.body
+
+
+def test_fastapi_gate_passes_project_object(monkeypatch) -> None:
+    from pcbai_api import app as api_module
+
+    seen = {}
+
+    def fake_run_gate(project, write_artifacts=False):
+        seen["project"] = project
+        seen["write_artifacts"] = write_artifacts
+        return {"status": "blocked"}
+
+    monkeypatch.setattr("pcbai_core.fab.gate.run_gate", fake_run_gate)
+    monkeypatch.setattr(api_module, "project_from_key", lambda key: "project-object")
+    response = api_module.get_registered_gate("anything")
+    assert response.status_code == 200
+    assert seen == {"project": "project-object", "write_artifacts": False}
