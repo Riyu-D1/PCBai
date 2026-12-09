@@ -217,7 +217,10 @@ ESP32_GPIO: list[tuple[str, str]] = [
     ("9", "IO16"), ("10", "IO17"), ("11", "IO18"), ("12", "IO8"), ("15", "IO3"),
     ("16", "IO46"), ("17", "IO9"), ("18", "IO10"), ("19", "IO11"), ("20", "IO12"),
     ("21", "IO13"), ("22", "IO14"), ("23", "IO21"), ("24", "IO47"), ("25", "IO48"),
-    ("26", "IO45"), ("27", "IO0"), ("28", "IO35"), ("29", "IO36"), ("30", "IO37"),
+    ("26", "IO45"), ("27", "IO0"),
+    # The ordered part is ESP32-S3-WROOM-1-N8R8. Espressif datasheet v1.8
+    # section 3.2 note b says IO35/IO36/IO37 connect to the octal PSRAM on
+    # R8/R16V modules and are not available for other uses.
     ("31", "IO38"), ("32", "IO39"), ("33", "IO40"), ("34", "IO41"), ("35", "IO42"),
     ("36", "RXD0"), ("37", "TXD0"), ("38", "IO2"), ("39", "IO1"),
 ]

@@ -213,6 +213,13 @@ class TestExpansion:
 # generation pipeline
 
 
+class TestEsp32Block:
+    def test_n8r8_psram_pins_are_not_exposed_as_gpio(self):
+        expansion = expand_block("esp32s3_wroom1", "mcu", {})
+        for pin in ("IO35", "IO36", "IO37"):
+            assert pin not in expansion.ports
+
+
 class TestPipeline:
     def test_generate_fast_test(self, tmp_path):
         spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()

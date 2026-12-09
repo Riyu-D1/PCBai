@@ -2,7 +2,7 @@
   (version 20250114)
   (generator "eeschema")
   (generator_version "10.0")
-  (uuid "c7e31f17-7913-4b7c-bbcf-a174d9626a51")
+  (uuid "d50902d8-bd52-4253-af90-f51ba9054bad")
   (paper "A3")
   (lib_symbols
     (symbol "pcbai:R"
@@ -9399,7 +9399,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "be0bf1c5-debc-48d2-92f0-d03435408d7a")
+    (uuid "630b2a02-afb5-4c96-a64b-65171d857f22")
     (property "Reference" "J1"
       (at 50.8 38.1 0)
       (effects
@@ -9435,42 +9435,42 @@
         (font
           (size 1.27 1.27))))
     (pin "A1"
-      (uuid "419cb5a3-8f66-4118-803b-2874b1d28e8c"))
+      (uuid "7e54358a-827f-4026-9736-8b35b63d68b0"))
     (pin "A4"
-      (uuid "af36ff65-2599-44d6-9f37-ed69bae23a6f"))
+      (uuid "7a7585f2-5653-485f-9fc4-6e5a75cff2c7"))
     (pin "A5"
-      (uuid "b5be42f7-6717-4193-b138-71d565e32261"))
+      (uuid "0e7a9d2c-7d4b-4747-8d0a-d480a9e71cc4"))
     (pin "A6"
-      (uuid "9258eeed-6db5-4945-ae71-19b7d5b42550"))
+      (uuid "1bcd124a-d7f2-4980-9d24-3915dc2d1964"))
     (pin "A7"
-      (uuid "cc677bb8-ffed-4ef0-867d-bf5f45911ae5"))
+      (uuid "b7839c23-cbef-4bc6-a4b2-76b7cf5319b6"))
     (pin "A8"
-      (uuid "6dad364f-52ef-445a-bf66-717f1b9a9c8d"))
+      (uuid "c690f22c-aedf-4d86-9ac0-fd7601c28e5b"))
     (pin "A9"
-      (uuid "57b61127-3b5a-4c3d-8f07-284c4a5ae59b"))
+      (uuid "c1756da8-f113-48b1-a226-921546cb11bd"))
     (pin "A12"
-      (uuid "c950af1b-62f1-4965-8621-e4d66ffbaf4d"))
+      (uuid "40c49894-26ae-48d7-bfd1-a5caa1285378"))
     (pin "B1"
-      (uuid "226a011c-8fcd-4533-a1bb-33416f422771"))
+      (uuid "3fe83358-b31c-4a2b-9876-cde52184b249"))
     (pin "B4"
-      (uuid "ff0bb1d5-9ea2-4d55-81bc-08f426f1a0c8"))
+      (uuid "31a2e1f3-0d16-4f41-876a-f49560be1ae8"))
     (pin "B5"
-      (uuid "e22874a0-5d4b-4ebd-a039-7a9b15360b5a"))
+      (uuid "4a5d2c48-32ec-44c9-b6d2-c1c32e463882"))
     (pin "B6"
-      (uuid "5570f5dd-ea34-4333-a33e-f2e98c9d8ef7"))
+      (uuid "c8d54c15-533c-4280-957f-044e410a194a"))
     (pin "B7"
-      (uuid "0befa2ff-9a95-4cf4-9208-a431d315046e"))
+      (uuid "5c9aa325-e43a-47ff-8f33-3246c59c58ed"))
     (pin "B8"
-      (uuid "c60edc9f-c6d4-4570-a82f-9bf5c11a2b89"))
+      (uuid "59522f53-f766-4005-9d36-130e974531aa"))
     (pin "B9"
-      (uuid "d1b1d48f-f3c4-4edc-b82d-50469fb1260f"))
+      (uuid "e34b3677-d330-453d-b174-1b58da0f454d"))
     (pin "B12"
-      (uuid "fb2e3518-10dc-454a-948c-fa29a4cc2661"))
+      (uuid "a1e30556-bf9f-4f5e-9d04-c020e5f3cc86"))
     (pin "SH"
-      (uuid "87593621-5781-4b04-b724-7edf658ddb4b"))
+      (uuid "f60af65d-783d-4bc2-942d-00a8973adc66"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "J1")
           (unit 1)))))
   (symbol
@@ -9483,7 +9483,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "d8db780a-40d0-4458-b007-513a9f18da0a")
+    (uuid "f2b8ba6e-d50e-4759-bb2f-15b0695e3791")
     (property "Reference" "#PWR0001"
       (at 50.8 57.15 0)
       (hide yes)
@@ -9508,10 +9508,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "bc8d3efe-3c0b-4fbb-bc2a-ffaba326179b"))
+      (uuid "c15d46df-dda4-4ac6-8022-e04f22c91ec3"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0001")
           (unit 1)))))
   (symbol
@@ -9524,7 +9524,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "b403264b-1a22-4e29-a457-1d6de83f77b0")
+    (uuid "892b6c1d-9706-464f-8916-003f47e8568c")
     (property "Reference" "#PWR0002"
       (at 66.04 19.05 0)
       (hide yes)
@@ -9549,10 +9549,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "94dfa2b2-17d3-49e0-831f-2bde8ba7d792"))
+      (uuid "0ce9526c-f565-44a8-a885-8fe40b837b14"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0002")
           (unit 1)))))
   (global_label "usb_CC1"
@@ -9561,24 +9561,24 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "af86aa40-5b30-454f-9f63-afa7aa24eac7"))
+    (uuid "640d6462-ac11-4e0d-b2fb-59b07aafeb20"))
   (global_label "mcu_USB_D+"
     (at 66.04 43.18 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "619857ef-1af4-427c-8465-1e65e5de937d"))
+    (uuid "2056adcc-5ba2-468e-a48a-eba917b99857"))
   (global_label "mcu_USB_D-"
     (at 66.04 38.1 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "59803b85-0d9b-42b9-a0df-d3f6590b58ef"))
+    (uuid "04aafb1d-4e14-4fd9-af1f-c798171cf080"))
   (no_connect
     (at 66.04 53.34)
-    (uuid "c7c293ac-747f-4116-8d6a-6869675be264"))
+    (uuid "209acca1-c0a8-408a-b656-b450759ea62f"))
   (symbol
     (lib_id "pcbai:+5V")
     (at 66.04 25.4 0)
@@ -9589,7 +9589,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "d588c2f8-8de6-4a53-bd92-52a32f9d6843")
+    (uuid "2a251d70-b39f-456d-aa84-0821fd28fa93")
     (property "Reference" "#PWR0003"
       (at 66.04 19.05 0)
       (hide yes)
@@ -9614,10 +9614,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "ded3b097-a208-4f60-9ab9-580eabb543da"))
+      (uuid "ec1cf4b2-16ca-480e-b793-c32c61b261e3"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0003")
           (unit 1)))))
   (symbol
@@ -9630,7 +9630,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "020c7866-9049-45ed-81fa-ad5560f739c7")
+    (uuid "fa6327a9-23c2-4785-9ad5-7b555e9260fe")
     (property "Reference" "#PWR0004"
       (at 50.8 57.15 0)
       (hide yes)
@@ -9655,10 +9655,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "62fed9d4-aa63-4d5c-874b-480c92110cad"))
+      (uuid "25258012-4c12-4955-8f4b-e0d71d2ba266"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0004")
           (unit 1)))))
   (symbol
@@ -9671,7 +9671,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "76a8480f-577d-416e-966a-e12b92083b50")
+    (uuid "53c8e8af-94d2-40ff-913f-e92e527ce02d")
     (property "Reference" "#PWR0005"
       (at 50.8 57.15 0)
       (hide yes)
@@ -9696,10 +9696,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "f274cc67-0a8e-484e-8be0-0cd950eab02a"))
+      (uuid "9a793431-b55e-425b-8b0d-3cf75d546075"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0005")
           (unit 1)))))
   (symbol
@@ -9712,7 +9712,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "31929da1-cc4a-4937-af43-0d2b029e832d")
+    (uuid "dbe86af6-de9d-4f06-a220-e499caa5a02e")
     (property "Reference" "#PWR0006"
       (at 66.04 19.05 0)
       (hide yes)
@@ -9737,10 +9737,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "093c5e14-229f-489b-842c-92d2b44694c3"))
+      (uuid "231fb350-7083-4a34-84de-54a154c084fb"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0006")
           (unit 1)))))
   (global_label "usb_CC2"
@@ -9749,24 +9749,24 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "14d70a5f-f454-43b3-a4de-0a1dd6d4f350"))
+    (uuid "15058abe-0abd-4923-a8a4-4ac2871843f4"))
   (global_label "mcu_USB_D+"
     (at 66.04 45.72 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "5cb458b6-bfb9-4e21-a8e5-f0ccefe0ff00"))
+    (uuid "d6d88a77-e777-4949-9849-20317e59c571"))
   (global_label "mcu_USB_D-"
     (at 66.04 40.64 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "d14b4a15-c304-4b2f-9a55-2dbb2599db28"))
+    (uuid "a58217c2-a438-4668-9cf0-de7a5184e6b6"))
   (no_connect
     (at 66.04 55.88)
-    (uuid "5fbe2e48-502e-4a84-8050-98f0b1fd06aa"))
+    (uuid "e11571f1-a971-47c5-b96e-5b034f056caf"))
   (symbol
     (lib_id "pcbai:+5V")
     (at 66.04 25.4 0)
@@ -9777,7 +9777,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "ee87bae4-03e2-46e0-99fc-ef0b8f07a845")
+    (uuid "a52ac1e7-fa9a-495d-81ce-68bcde3e7ed3")
     (property "Reference" "#PWR0007"
       (at 66.04 19.05 0)
       (hide yes)
@@ -9802,10 +9802,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "7d08175a-f5e3-427d-8113-791a54bb9399"))
+      (uuid "a477b341-7a6c-47c6-8244-fcf7d1c823a6"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0007")
           (unit 1)))))
   (symbol
@@ -9818,7 +9818,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "fdaa52d0-a637-490e-b9c6-e0766c9812a8")
+    (uuid "8f34c8f0-fea9-4d66-9aef-ac6f0144fa51")
     (property "Reference" "#PWR0008"
       (at 50.8 57.15 0)
       (hide yes)
@@ -9843,10 +9843,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "a16a3799-1f14-4766-95df-df80e3119767"))
+      (uuid "c6ce5223-93db-4449-a6ba-4fa901c05a0e"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0008")
           (unit 1)))))
   (symbol
@@ -9859,7 +9859,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "0529e3e9-8154-44dd-89d1-152cb671106b")
+    (uuid "7e42ae5c-2a3a-4f73-ba8e-ff75af50bbff")
     (property "Reference" "#PWR0009"
       (at 43.18 57.15 0)
       (hide yes)
@@ -9884,10 +9884,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "4c62dd0b-48f6-4c3a-8b44-4c165c8dc2dd"))
+      (uuid "7961b2a7-9826-4c79-8ba5-53ef23326d98"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0009")
           (unit 1)))))
   (symbol
@@ -9900,7 +9900,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "b26b1639-b248-4a86-8a97-c3b24a2cd723")
+    (uuid "995482a9-ab77-4e4c-af11-9f97e2498d97")
     (property "Reference" "R1"
       (at 50.8 55.88 0)
       (effects
@@ -9930,12 +9930,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "86603c85-a426-4968-b26c-7f4aad2ce537"))
+      (uuid "e9dd30f3-079e-44b1-bf95-84bdde449ff2"))
     (pin "2"
-      (uuid "1c373dbf-f738-4e74-8312-a6f759b7aaac"))
+      (uuid "d8ace1eb-5a0f-4c24-9ccc-5a9b049b52aa"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "R1")
           (unit 1)))))
   (global_label "usb_CC1"
@@ -9944,7 +9944,7 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "91e9790e-aeb8-47b9-a9df-637db998a67f"))
+    (uuid "b9ff82ca-28aa-4553-a356-6c286b9465b0"))
   (symbol
     (lib_id "pcbai:GND")
     (at 50.8 62.23 0)
@@ -9955,7 +9955,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "583a8dcb-c276-4c4d-9256-5e07efbbc804")
+    (uuid "8dbb0a10-ab15-44e1-b01d-795e833a01fa")
     (property "Reference" "#PWR0010"
       (at 50.8 55.88 0)
       (hide yes)
@@ -9980,10 +9980,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "77d031bd-1293-4115-a0dd-0c4994a9d435"))
+      (uuid "2db542bf-66a8-4fc9-acc8-f7e25a921547"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0010")
           (unit 1)))))
   (symbol
@@ -9996,7 +9996,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "dc777bff-6a75-42fc-8516-6b5c7d1cbdb2")
+    (uuid "55af5b43-0ef3-4155-9453-492a4c0e8aee")
     (property "Reference" "R2"
       (at 50.8 68.58 0)
       (effects
@@ -10026,12 +10026,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "94ce69b1-244c-4c30-b8a6-e3d3a5962e56"))
+      (uuid "fd993312-ddb1-40ec-a588-9111c2b27a05"))
     (pin "2"
-      (uuid "dfa25313-14bf-458d-8654-209f25e15aa8"))
+      (uuid "aac7af80-2d63-4e4c-85a7-ba5c80f69861"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "R2")
           (unit 1)))))
   (global_label "usb_CC2"
@@ -10040,7 +10040,7 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "60498ca5-3928-408c-b7a7-8b5f10efe81f"))
+    (uuid "f5faafca-5e61-4b12-a5fc-afe063e980d6"))
   (symbol
     (lib_id "pcbai:GND")
     (at 50.8 74.93 0)
@@ -10051,7 +10051,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "1503353a-f604-495e-8909-38bb38901604")
+    (uuid "b9f4cac5-bf64-404c-b0f7-a7677c500d3c")
     (property "Reference" "#PWR0011"
       (at 50.8 68.58 0)
       (hide yes)
@@ -10076,10 +10076,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "a1643569-cc61-464d-b923-f7c0c21defd3"))
+      (uuid "3b55a831-aaf7-4773-8eec-af11d4886f12"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0011")
           (unit 1)))))
   (symbol
@@ -10092,7 +10092,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "9a3adf50-0bfa-4737-972d-ca27eeabf5fa")
+    (uuid "605f8f15-fc48-4101-8c7a-64b4599f65e7")
     (property "Reference" "U1"
       (at 50.8 81.28 0)
       (effects
@@ -10122,20 +10122,20 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "c028b78f-2477-48f0-abc1-f17d09ecc04f"))
+      (uuid "e9dcc927-3581-4993-97cc-b1b251fb73a6"))
     (pin "2"
-      (uuid "6713af75-aeca-4185-a67c-fd01ff48462c"))
+      (uuid "4f876a53-4c4f-44a8-8224-8b573235dac9"))
     (pin "3"
-      (uuid "562bae41-af28-42b3-a4a9-f9327e2c6c10"))
+      (uuid "d8ca0072-72ec-48d3-840a-cda1ca05e694"))
     (pin "4"
-      (uuid "b55cb91f-4316-4652-a908-cdd84ffc46e6"))
+      (uuid "541696c5-b070-4d65-81f5-1e1896ec69b0"))
     (pin "5"
-      (uuid "f67e15ef-228f-4449-8ba0-77457a6ab6b4"))
+      (uuid "7a9dfb2c-9bce-4f59-a1d8-36d01da908fb"))
     (pin "6"
-      (uuid "246ea062-23cf-4bfd-a5cb-cd5043eabed2"))
+      (uuid "049c7637-9051-4a8d-a743-61692d3df938"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "U1")
           (unit 1)))))
   (global_label "mcu_USB_D+"
@@ -10144,20 +10144,20 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "9a926b79-540e-46aa-9924-df3dea053395"))
+    (uuid "20a73b6f-ca6a-41a2-a2ec-339c75a3eedc"))
   (no_connect
     (at 43.18 83.82)
-    (uuid "8424ecfa-9fa7-48c2-8241-50531bdd7664"))
+    (uuid "fed95696-6988-4e56-b8d3-d80d980d763b"))
   (global_label "mcu_USB_D-"
     (at 43.18 86.36 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "4bfdaea5-8cb6-4d4c-8f9f-4477ee961897"))
+    (uuid "29512429-88ce-4c02-b9bd-9be326f36253"))
   (no_connect
     (at 58.42 81.28)
-    (uuid "dcac135d-88be-40ae-976d-982f156bdb6a"))
+    (uuid "aedae046-edae-40b0-868d-008aa2999d9c"))
   (symbol
     (lib_id "pcbai:GND")
     (at 58.42 83.82 0)
@@ -10168,7 +10168,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "aec80190-7e96-48c2-9fce-726ecf81656d")
+    (uuid "b25ea423-0d20-4a73-98d3-1bcfe5026a14")
     (property "Reference" "#PWR0012"
       (at 58.42 77.47 0)
       (hide yes)
@@ -10193,15 +10193,15 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "7013d095-d8e0-4952-b2f7-4b0b0655af2d"))
+      (uuid "9bf50dc9-f206-49fe-95c0-61f12c9d9260"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0012")
           (unit 1)))))
   (no_connect
     (at 58.42 86.36)
-    (uuid "62e17c41-25c5-47db-9472-af91944db958"))
+    (uuid "35b856a5-d0fd-4f78-bb07-a1d624e402ac"))
   (symbol
     (lib_id "pcbai:LDO_3pin")
     (at 93.98 40.64 0)
@@ -10212,7 +10212,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "734ff88e-de82-4663-be4f-4e9580213280")
+    (uuid "bf81e8b3-41d7-4283-99ac-adcfcbb35091")
     (property "Reference" "U2"
       (at 93.98 38.1 0)
       (effects
@@ -10248,14 +10248,14 @@
         (font
           (size 1.27 1.27))))
     (pin "3"
-      (uuid "29d3ff99-0367-4483-a8c7-9f24251e74d4"))
+      (uuid "50d53316-9f0e-4982-85a2-f3f79f30b372"))
     (pin "1"
-      (uuid "d0b8e158-d6bf-45da-af6e-4b93c8a99921"))
+      (uuid "66910757-2681-424e-80ac-a5e8fedcfe46"))
     (pin "2"
-      (uuid "702955a1-7714-411f-92d8-1f0ed14acf66"))
+      (uuid "2c41e241-3448-427f-acd6-51a459ea94dc"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "U2")
           (unit 1)))))
   (symbol
@@ -10268,7 +10268,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "4e727ec9-aee7-4181-9bef-f4d3d7f74ca9")
+    (uuid "67f044af-b95e-48e0-8c27-a4240348e0ed")
     (property "Reference" "#PWR0013"
       (at 86.36 31.75 0)
       (hide yes)
@@ -10293,10 +10293,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "7d090922-63cd-4e3f-b29c-8d6db56f96ad"))
+      (uuid "a316f4bb-ecd8-408f-950b-c884ac68ae73"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0013")
           (unit 1)))))
   (symbol
@@ -10309,7 +10309,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "89bc2238-fa85-4e5e-be00-eb15729ff231")
+    (uuid "79f666d5-55bb-4140-83d3-8e6ffc704998")
     (property "Reference" "#PWR0014"
       (at 86.36 36.83 0)
       (hide yes)
@@ -10334,10 +10334,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "a98d9c6b-2dd5-471b-ac9e-59e50040a5bb"))
+      (uuid "87cdca57-2702-4d5e-a89f-e31a32a9d382"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0014")
           (unit 1)))))
   (symbol
@@ -10350,7 +10350,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "54ae588b-d8c3-4845-9c10-4afad95c8875")
+    (uuid "b133bc66-3f27-4c67-9cf6-ba927c343564")
     (property "Reference" "#PWR0015"
       (at 101.6 34.29 0)
       (hide yes)
@@ -10375,10 +10375,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "ea1ae0a0-2335-4034-b8a2-2f0eebfda53e"))
+      (uuid "176fc5cb-4fdb-4c25-9003-8f7df08587f7"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0015")
           (unit 1)))))
   (symbol
@@ -10391,7 +10391,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "fdd010d8-702c-4671-b77a-f965fef1a55e")
+    (uuid "92af5ab8-d571-454e-a059-e46958181f73")
     (property "Reference" "C1"
       (at 93.98 55.88 0)
       (effects
@@ -10421,12 +10421,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "cfdf4ae2-2158-4495-893b-afcc16af75f0"))
+      (uuid "60402db4-be44-473b-9700-c8fea548d90f"))
     (pin "2"
-      (uuid "e05b7e94-1a14-45e6-9da5-95b14c3a3f68"))
+      (uuid "b0ad4dc1-451e-4343-bf75-3a2851c1b5e2"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "C1")
           (unit 1)))))
   (symbol
@@ -10439,7 +10439,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "666b320f-60ee-46ba-8763-832521a3605d")
+    (uuid "cad45173-248f-44fe-9520-6ddbaf91c7e9")
     (property "Reference" "#PWR0016"
       (at 93.98 48.26 0)
       (hide yes)
@@ -10464,10 +10464,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "f074d089-5399-4168-82ad-ecc81a111024"))
+      (uuid "c4890a36-9ab7-41e2-9f00-bedbe03fa138"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0016")
           (unit 1)))))
   (symbol
@@ -10480,7 +10480,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "d111d82d-176d-4fdf-b3ab-988e03688de8")
+    (uuid "7a5e96f1-dc32-485c-b6de-a82be4e7bb1a")
     (property "Reference" "#PWR0017"
       (at 93.98 55.88 0)
       (hide yes)
@@ -10505,10 +10505,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "7dfac707-2a3d-4ebc-a7c5-e1d95b1ad6b2"))
+      (uuid "f17e1f53-d6bb-41dc-89fb-f754d2fa6acf"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0017")
           (unit 1)))))
   (symbol
@@ -10521,7 +10521,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "8bd1b7c4-56f7-43ba-85af-42b1b348a282")
+    (uuid "a9ea4aad-6920-4281-a39c-cc1faa650c34")
     (property "Reference" "C2"
       (at 93.98 68.58 0)
       (effects
@@ -10551,12 +10551,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "a937fbce-bcab-49ef-b282-4547936d77ea"))
+      (uuid "e590c9d4-e256-41c9-ad1f-1ca7a0b8e0db"))
     (pin "2"
-      (uuid "dbd24b13-425a-45c6-827b-6f53b2c3e9fd"))
+      (uuid "59eec3e5-16d1-49b1-a70d-b105e2d5f7da"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "C2")
           (unit 1)))))
   (symbol
@@ -10569,7 +10569,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "d001009a-a22d-42b3-9ff6-faee1ee53d7b")
+    (uuid "b5a6a261-d114-46a4-bc8c-0333b8899524")
     (property "Reference" "#PWR0018"
       (at 93.98 60.96 0)
       (hide yes)
@@ -10594,10 +10594,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "54100b3b-2ffe-49d3-94b6-ee4e7382b922"))
+      (uuid "497549c8-1ea6-4b37-af67-ac6c229d5c56"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0018")
           (unit 1)))))
   (symbol
@@ -10610,7 +10610,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "7bc9a05d-e755-4e99-80c6-ce7da946b4f8")
+    (uuid "1b698603-c4e9-47f5-91dd-3adaa383fd97")
     (property "Reference" "#PWR0019"
       (at 93.98 68.58 0)
       (hide yes)
@@ -10635,10 +10635,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "3ba005d8-3bce-4e6f-80e4-41c9b5165033"))
+      (uuid "2cafaf0a-476a-42c8-886e-2ab73befb760"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0019")
           (unit 1)))))
   (symbol
@@ -10651,7 +10651,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "308643df-32fc-4288-a630-b5b7ebabc284")
+    (uuid "7e947c7d-56e7-46b3-a1c9-ee064b272670")
     (property "Reference" "U3"
       (at 139.7 38.1 0)
       (effects
@@ -10687,90 +10687,90 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "0db359bb-be72-4077-b538-f0bbe27c3f0d"))
+      (uuid "cc5872bd-dc28-4e1f-9096-54a37ec5ef0f"))
     (pin "2"
-      (uuid "43de5298-5c78-42e5-a0d4-9017ef4d8913"))
+      (uuid "e124f5fa-107d-44a9-976f-6ddd94c6a967"))
     (pin "3"
-      (uuid "5147c24a-38d7-497b-b77a-45d1d84fb7a1"))
+      (uuid "8eaa9169-93e8-4a67-8bd9-e8f5a7b11610"))
     (pin "4"
-      (uuid "0ef15687-20dc-4c60-8551-077ca01bb989"))
+      (uuid "f61dcd65-0873-4fa1-8954-2ae58307ffe7"))
     (pin "5"
-      (uuid "d03280ad-d21b-4923-a88b-aa5bbfcaff5c"))
+      (uuid "080f939d-0a99-44c8-9d50-2eb42d3faf6b"))
     (pin "6"
-      (uuid "b7c08081-4b38-45e1-9b16-ed622358556a"))
+      (uuid "f6ab6faf-6c72-4dc1-a3b6-b54d8550529e"))
     (pin "7"
-      (uuid "dc853cf1-eb80-4173-983b-1245850e2e92"))
+      (uuid "65e833fd-d1a3-49c0-8b72-571e8e5aecaa"))
     (pin "8"
-      (uuid "9228a746-6e93-454b-a64e-f1e2a3abbd2a"))
+      (uuid "07b7f572-fa95-48b8-acae-1f3e73905413"))
     (pin "9"
-      (uuid "fb73ce45-681f-426a-80a0-5ac47da44500"))
+      (uuid "0b516625-b19f-4006-a323-b14b51c79219"))
     (pin "10"
-      (uuid "1c83ac63-6181-4697-bfe3-37b27e051ddb"))
+      (uuid "c4585216-0044-47c6-a35b-f6c7a49e4afe"))
     (pin "11"
-      (uuid "d3b948e9-40c8-4638-a43a-67fcad6d4182"))
+      (uuid "c3fd2a3f-75d0-4ba3-8add-4647ed431002"))
     (pin "12"
-      (uuid "78b043c8-7399-445f-acc3-a18e199ac3ca"))
+      (uuid "c52a5f04-5985-4bd5-ad02-995a7b5acd75"))
     (pin "13"
-      (uuid "5cfa122f-039a-43cd-bdd2-9e383e229c80"))
+      (uuid "6e05e124-79ff-445a-a57f-5c0d98c575d9"))
     (pin "14"
-      (uuid "5a03a8c2-a019-44c5-9885-7a1be22c310f"))
+      (uuid "39fda49d-e438-499a-a74a-067671f9d672"))
     (pin "15"
-      (uuid "d5e7f9f6-00fc-4110-8ff4-1f1e735ad24e"))
+      (uuid "dd1af1e0-6c73-408a-a35a-4d1fc9d74c2c"))
     (pin "16"
-      (uuid "0ff276a3-440a-4177-bbc6-04d067ec5c8e"))
+      (uuid "b78c34f7-bea3-4f7d-9545-ffd129c5a24f"))
     (pin "17"
-      (uuid "93dcd5cc-5565-43dd-af44-f81a2b3b45e5"))
+      (uuid "6cc7a433-e498-4983-8cb1-731b0a5f4706"))
     (pin "18"
-      (uuid "9499439c-5184-43b2-bd38-a4419b45fe55"))
+      (uuid "17712f9b-589b-4319-9dd9-5193f06db61a"))
     (pin "19"
-      (uuid "ecebfe39-1d71-4dea-a973-253eb0603174"))
+      (uuid "e167dbef-42dd-4aa6-82b3-b6e15099f628"))
     (pin "20"
-      (uuid "35d6e667-06c2-4867-9e5b-a158b8ab4830"))
+      (uuid "ae3a5e5d-1502-40bb-b8b2-18aed886f6b0"))
     (pin "21"
-      (uuid "f19683fb-67c7-4362-b675-9e80943d8030"))
+      (uuid "5cbc2b5e-d857-4903-9847-2fa26e0e76f8"))
     (pin "22"
-      (uuid "8aa55a82-bcd7-45b9-a94c-9fa2809e953e"))
+      (uuid "1beb494b-7cf3-48ef-9199-d8d42eb75e57"))
     (pin "23"
-      (uuid "a38511b2-b45c-4e2c-85a6-3d384da4ac25"))
+      (uuid "f8b6e644-f161-43e3-9381-45fc12d53968"))
     (pin "24"
-      (uuid "3c48ef17-2ec8-4e90-be27-5a06371553b3"))
+      (uuid "be96a9a8-3b45-4c6d-adb9-2dbfab223aa5"))
     (pin "25"
-      (uuid "604c50b1-f1e6-47d0-a467-966e6779d638"))
+      (uuid "bea9bd44-a75e-4447-89cb-4ea3fbd11a27"))
     (pin "26"
-      (uuid "77976ca5-bdbe-4c88-b9bf-be93a3093a0c"))
+      (uuid "ea9688f5-3d5d-4b36-804c-d375471b0845"))
     (pin "27"
-      (uuid "e44b3b84-d610-4c6d-8dbe-fed6b589be14"))
+      (uuid "072d51c7-3429-4d75-ad8e-fd7d145c967d"))
     (pin "28"
-      (uuid "f7caf9f9-75f3-45b4-88ed-c38e0e1cbb74"))
+      (uuid "8c134324-4568-4aac-ac4c-3713bcd120a1"))
     (pin "29"
-      (uuid "66a251cd-8004-4224-8490-d2f17479941f"))
+      (uuid "8fa0d000-6217-4120-864d-4dc1563669bc"))
     (pin "30"
-      (uuid "6e1216a7-3853-4a6f-8d82-2461a3531fdb"))
+      (uuid "06fb197b-0266-4377-a5ac-8105c7ebc30b"))
     (pin "31"
-      (uuid "99707220-8511-4b10-a33d-2eb089f4f50e"))
+      (uuid "49d0c39e-d728-4d9f-a22c-6d14aea72546"))
     (pin "32"
-      (uuid "8b28168f-2058-4fff-b55e-ebc3057e7db5"))
+      (uuid "affa311d-aeb5-46b1-86cb-8f9eb8fa454a"))
     (pin "33"
-      (uuid "550e3428-d38f-4f20-8df9-56f93b79d7af"))
+      (uuid "9f7ce9c3-4576-4315-9239-beb423b28308"))
     (pin "34"
-      (uuid "62777eb9-8cab-4aa4-b366-18715ede59bb"))
+      (uuid "eaaa1568-4887-44f4-aad8-68ca2a3e4950"))
     (pin "35"
-      (uuid "2f201341-5b1c-45ed-91e6-621dc04bd5b4"))
+      (uuid "46ec4eaa-83f5-4905-9e5b-6aa8322bf156"))
     (pin "36"
-      (uuid "2a54caa7-37e0-40f5-a8fc-c09b63785aea"))
+      (uuid "eef3a379-072f-4d07-b7af-e751029105f0"))
     (pin "37"
-      (uuid "652fefd2-26ba-4ba2-a300-e3071df76eb7"))
+      (uuid "19a00565-ac93-4e20-bc55-3518144bb967"))
     (pin "38"
-      (uuid "03b29f09-8152-48cc-98ff-86406357b821"))
+      (uuid "b4622746-c32f-471e-93f7-16107d87e038"))
     (pin "39"
-      (uuid "ae50954d-33cb-4b31-b374-afd5047950a2"))
+      (uuid "38d86188-4283-44a6-9f4a-63912cc3a398"))
     (pin "40"
-      (uuid "0f34c9aa-b965-4ad0-a410-2a6a7d1a2a91"))
+      (uuid "6b77aa0c-cf03-4b25-91f8-c003c73d26ac"))
     (pin "41"
-      (uuid "19103ad1-2693-443a-849a-ab0ceeaa43e1"))
+      (uuid "e261ef11-fe6c-4a55-86dc-8427d8d3ebff"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "U3")
           (unit 1)))))
   (symbol
@@ -10783,7 +10783,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "35945973-5990-472c-857e-409f9b3f2f43")
+    (uuid "8c0820ae-5b60-40d7-b648-c05772456cad")
     (property "Reference" "#PWR0020"
       (at 139.7 62.23 0)
       (hide yes)
@@ -10808,10 +10808,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "8ad06db0-9f66-4142-91bd-5f754012f668"))
+      (uuid "b13563a3-2768-4353-9abe-052f7986786f"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0020")
           (unit 1)))))
   (symbol
@@ -10824,7 +10824,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "3fd7de2b-97c4-4f21-90e8-69f999925637")
+    (uuid "a011b8da-9fd7-4531-b4b6-6a28643da97e")
     (property "Reference" "#PWR0021"
       (at 139.7 6.35 0)
       (hide yes)
@@ -10849,10 +10849,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "19578cae-c5ba-49ad-a775-4adb276a5ea7"))
+      (uuid "c01c4e67-5488-42f1-9e86-32d38768a786"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0021")
           (unit 1)))))
   (global_label "mcu_EN"
@@ -10861,259 +10861,247 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "f3d137b8-62a0-49b8-8da2-96167c4e6730"))
+    (uuid "33ed997a-db09-4207-af5c-a9cbe3d47426"))
   (global_label "hdr1_IO4"
     (at 124.46 33.02 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "67cff69d-8642-466f-9876-3e3fcd7f3fcb"))
+    (uuid "9879bfc3-8ac2-4808-9874-f671ade0bc2e"))
   (global_label "hdr1_IO5"
     (at 124.46 35.56 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "15d5fce4-d2e1-4350-9682-e3d25777ec2a"))
+    (uuid "663f249e-b1e9-4aa9-a8b1-9a790abff4e7"))
   (global_label "hdr1_IO6"
     (at 124.46 38.1 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "e6fdceb9-15bd-4a33-a311-5f547102f027"))
+    (uuid "78102c4d-6367-48ee-ad4a-6a26ddf6ca75"))
   (global_label "hdr1_IO7"
     (at 124.46 40.64 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "7e4d2bfc-e8b5-4b59-ae06-3e3833e7788e"))
+    (uuid "0a060c5d-5ae6-45f0-93af-1dc834c13351"))
   (global_label "hdr1_IO15"
     (at 124.46 60.96 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "b27f827d-880b-4414-a759-43f076205b86"))
+    (uuid "9fe89728-3d34-4fd0-850f-8f6d3e645ad4"))
   (global_label "hdr1_IO16"
     (at 124.46 63.5 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "b85f88a8-5d56-4915-8acf-38c583b1ae1c"))
+    (uuid "e2a31695-9490-45e2-a608-891bf274366d"))
   (global_label "hdr1_IO17"
     (at 154.94 22.86 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "3409f0e6-9863-4318-812b-a94605dde15c"))
+    (uuid "95bf2d15-d5ad-4208-bb32-78c0fd46a377"))
   (global_label "hdr1_IO18"
     (at 154.94 25.4 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "408db331-42b1-40f8-8798-f736e7e8787c"))
-  (global_label "i2c_sda"
+    (uuid "445caf20-ba82-433a-b128-50380c8d8f0d"))
+  (global_label "hdr2_IO8"
     (at 124.46 43.18 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "49b07e60-5df4-43e2-8e1e-d9a27d7407e7"))
+    (uuid "758caf8d-dbd7-4711-9239-79a21ec0acba"))
   (global_label "mcu_USB_D-"
     (at 154.94 27.94 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "ba312417-b638-4e24-82a8-1451fe8616a9"))
+    (uuid "cd64632f-36af-4f9c-8e43-f29c9d1a2149"))
   (global_label "mcu_USB_D+"
     (at 154.94 30.48 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "c628c31a-e847-4d90-86bc-2baf55108a19"))
+    (uuid "b4e26e18-f0ca-4792-9a95-d98b54f1e982"))
   (global_label "hdr1_IO3"
     (at 124.46 30.48 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "41d900d3-14f9-4445-9b48-ee8c6447ae13"))
+    (uuid "4bf53bbd-f3d2-4cec-bf21-343e249de083"))
   (global_label "hdr1_IO46"
     (at 154.94 58.42 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "21418c59-a140-44d8-9a70-6d61ff3d9afc"))
-  (global_label "i2c_scl"
+    (uuid "485d4526-63dd-4834-93ca-c32e61fc5ed7"))
+  (global_label "hdr2_IO9"
     (at 124.46 45.72 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "b1564677-1a8c-4206-814d-61bc48ad3ff4"))
+    (uuid "726b42be-63ba-462d-8000-6da89ec5df23"))
   (global_label "hdr1_IO10"
     (at 124.46 48.26 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "58198985-2595-436c-8bb5-d68638cffd7f"))
+    (uuid "8be40ec0-1005-4e35-9c16-573961c754f7"))
   (global_label "hdr1_IO11"
     (at 124.46 50.8 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "d31654c4-5d3e-46f6-b4f6-93c327120bac"))
+    (uuid "7e044ce0-2480-40c6-9bce-be3a2abba449"))
   (global_label "hdr1_IO12"
     (at 124.46 53.34 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "4c11cb08-8880-4cc9-b6d2-01872dd93d30"))
+    (uuid "3e9d9af3-2114-4307-a2cb-4702ceb135ec"))
   (global_label "hdr1_IO13"
     (at 124.46 55.88 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "68b55cb5-ab98-4c38-9d63-7bc3ea983c33"))
+    (uuid "a8c2c4c0-52b9-448a-9976-8f4b4d4211c4"))
   (global_label "hdr2_IO14"
     (at 124.46 58.42 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "189138e6-97f7-41f9-b79a-7bf6d02541e0"))
+    (uuid "86a2847b-dbf4-4693-934e-2248a1d267e5"))
   (global_label "hdr2_IO21"
     (at 154.94 33.02 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "c53f6248-7acc-4cfa-bcf1-c89827cb02c3"))
+    (uuid "0359d2db-6f7f-49be-81cf-ef2d01e6c108"))
   (global_label "hdr2_IO47"
     (at 154.94 60.96 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "f2e326c5-5234-471b-829e-74bbb86d3632"))
-  (global_label "mcu_IO48"
+    (uuid "fdfbac8b-5a7c-4ba1-a94d-798b85749ad0"))
+  (global_label "hdr2_IO48"
     (at 154.94 63.5 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "a4a9b46f-d5ba-4d89-887b-97a4bf24302c"))
+    (uuid "5df2b222-7bd3-4448-85ed-e6c5f7e2fcad"))
   (global_label "hdr2_IO45"
     (at 154.94 55.88 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "1f51a156-ed36-4f9e-b1ae-1cc744a24f81"))
+    (uuid "e1317c98-ace5-4c49-a259-cf8430bbab44"))
   (global_label "boot_p1"
     (at 124.46 22.86 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "d1d8031f-fc7d-49cc-95b4-ee24785186c6"))
-  (global_label "hdr2_IO35"
-    (at 154.94 35.56 0)
-    (effects
-      (font
-        (size 1.27 1.27))
-      (justify left))
-    (uuid "bde3ae66-5dde-4d6e-bc71-7d4892e5f076"))
-  (global_label "hdr2_IO36"
-    (at 154.94 38.1 0)
-    (effects
-      (font
-        (size 1.27 1.27))
-      (justify left))
-    (uuid "d8a73400-cfd9-461b-96ec-21704c35bc58"))
-  (global_label "hdr2_IO37"
-    (at 154.94 40.64 0)
-    (effects
-      (font
-        (size 1.27 1.27))
-      (justify left))
-    (uuid "3d0dff4e-285f-4aaf-929e-57bf87d4427e"))
+    (uuid "97a6b95f-a2a7-4c58-ab97-0214b4026c2b"))
+  (no_connect
+    (at 154.94 35.56)
+    (uuid "5c94b6c6-bf9b-42ac-a60f-38254f74f066"))
+  (no_connect
+    (at 154.94 38.1)
+    (uuid "3372123b-0e61-4bf9-9766-19ed0f50af76"))
+  (no_connect
+    (at 154.94 40.64)
+    (uuid "f5d08b09-672d-46f6-a20b-56ad081fa82c"))
   (global_label "hdr2_IO38"
     (at 154.94 43.18 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "a34a9014-9463-4055-bca9-9ca28495cf45"))
+    (uuid "fda80a85-98a3-41ef-b0ce-29d46c84cdd9"))
   (global_label "hdr2_IO39"
     (at 154.94 45.72 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "a4dead16-180e-44d9-8d20-79d21a4739b8"))
+    (uuid "d0cc6704-42a6-46b9-a933-7d1d96f28cee"))
   (global_label "hdr2_IO40"
     (at 154.94 48.26 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "54a1dcaa-b0c7-46f7-be6f-d83018d53a32"))
+    (uuid "7be708b5-7824-4a7a-bf19-1e7dc04e43b4"))
   (global_label "hdr2_IO41"
     (at 154.94 50.8 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "fa9925ef-877c-4544-a0c6-36b356180027"))
+    (uuid "fcfd7f02-b803-4d78-97bd-97dc5499801e"))
   (global_label "hdr2_IO42"
     (at 154.94 53.34 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "f3104f23-060a-4f44-b570-cbbfdb4a0d39"))
+    (uuid "a42d503d-efef-4693-946b-25a82e644398"))
   (global_label "mcu_RXD0"
     (at 154.94 20.32 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "bd3bd35d-2858-4cd3-a659-d03d233380b0"))
+    (uuid "e9434005-d79e-4f2c-b14a-5e24578b4bad"))
   (global_label "mcu_TXD0"
     (at 154.94 17.78 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "18b98de8-7c83-48bc-8516-18ba8c6304d4"))
+    (uuid "cdc85c8e-f2fc-487b-8052-d0813c544905"))
   (global_label "hdr2_IO2"
     (at 124.46 27.94 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "c9341973-1578-4905-bf0c-dda49b0eddb0"))
+    (uuid "eb5476d9-91b5-4a61-9329-ad74a21b81b4"))
   (global_label "hdr2_IO1"
     (at 124.46 25.4 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "3e470d11-5cd4-4c68-a04e-531d451acc5e"))
+    (uuid "a1e07960-bd60-43f9-bdb1-4ad1fa99682d"))
   (symbol
     (lib_id "pcbai:GND")
     (at 139.7 68.58 0)
@@ -11124,7 +11112,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "29d33eb6-1cf3-43fc-a726-719ed914610b")
+    (uuid "95ada7d3-ef24-4b6d-961d-2e39c6731780")
     (property "Reference" "#PWR0022"
       (at 139.7 62.23 0)
       (hide yes)
@@ -11149,10 +11137,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "2805a987-255a-4caa-91a7-9f6a54a2ae0c"))
+      (uuid "1197dfb0-4232-4764-bcc2-872848b107e9"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0022")
           (unit 1)))))
   (symbol
@@ -11165,7 +11153,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "64c2edc8-7aea-4147-8f05-1ec20a381ae1")
+    (uuid "5c579f44-da4f-494c-b585-a002531c96d5")
     (property "Reference" "#PWR0023"
       (at 139.7 62.23 0)
       (hide yes)
@@ -11190,10 +11178,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "6b40b0d7-a92d-4604-a537-88ff13845d26"))
+      (uuid "465a9db2-5797-4b1e-a0bb-b08ec55bc5e0"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0023")
           (unit 1)))))
   (symbol
@@ -11206,7 +11194,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "ea2fedfd-bf93-430c-9060-3b662de89f76")
+    (uuid "5b6c338c-e5bd-4ce3-8c2e-c8bf0ebdbcb3")
     (property "Reference" "C3"
       (at 139.7 91.44 0)
       (effects
@@ -11236,12 +11224,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "b409ae3a-c278-434c-b47b-7e99f858ab55"))
+      (uuid "6bb47698-cc2f-4979-abcc-41a3109dcc81"))
     (pin "2"
-      (uuid "287a52e5-633c-4450-a35b-3f72a77640e6"))
+      (uuid "d22170ff-dc93-4b9d-b882-c120c6c5c3c9"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "C3")
           (unit 1)))))
   (symbol
@@ -11254,7 +11242,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "2fc96057-8d52-4b77-ae72-a88646d02d52")
+    (uuid "bd660050-bc76-4f7c-9090-315485e6765f")
     (property "Reference" "#PWR0024"
       (at 139.7 83.82 0)
       (hide yes)
@@ -11279,10 +11267,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "aeca0cf7-5f41-47f0-987a-f4bfd7106ed7"))
+      (uuid "36c2eaff-b9f1-483e-9805-15701a902db9"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0024")
           (unit 1)))))
   (symbol
@@ -11295,7 +11283,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "0ef0c2a7-94cc-4618-a68c-0283cdfb717e")
+    (uuid "3de14476-9b52-400f-ae88-50b43f2ecd7a")
     (property "Reference" "#PWR0025"
       (at 139.7 91.44 0)
       (hide yes)
@@ -11320,10 +11308,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "ad1c9a64-d61b-4d04-bd2c-ba793c5ac656"))
+      (uuid "c81fb8b3-d004-4efd-83ec-3e493fe8ad62"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0025")
           (unit 1)))))
   (symbol
@@ -11336,7 +11324,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "4b902632-704e-48c2-8c21-cd969d20a17f")
+    (uuid "9ae436d1-787e-4d08-a08d-4b5d5908d9a1")
     (property "Reference" "C4"
       (at 139.7 104.14 0)
       (effects
@@ -11366,12 +11354,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "2b9babdb-1138-47b3-b887-8337e5596618"))
+      (uuid "55bdee77-80b8-4b67-afda-fb0c2ffd45e2"))
     (pin "2"
-      (uuid "fa3ade51-94b3-4fe2-b1cd-7a4a6430945c"))
+      (uuid "8a095eaf-0c01-4517-88b4-f63774114a3f"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "C4")
           (unit 1)))))
   (symbol
@@ -11384,7 +11372,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "9b2469b6-f61c-425b-88e8-60ccacd07cbc")
+    (uuid "9ce0f692-2132-4fc6-ab51-d636169329a5")
     (property "Reference" "#PWR0026"
       (at 139.7 96.52 0)
       (hide yes)
@@ -11409,10 +11397,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "a22b7343-2b81-40a3-a9f2-e11e8d7196a6"))
+      (uuid "61dab82d-33c0-44a5-947f-d934f13462e7"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0026")
           (unit 1)))))
   (symbol
@@ -11425,7 +11413,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "53fb8017-6ebf-4dcd-a81d-5ba2340a9417")
+    (uuid "a2593ffc-4742-4b16-85c9-e88ba7363a07")
     (property "Reference" "#PWR0027"
       (at 139.7 104.14 0)
       (hide yes)
@@ -11450,10 +11438,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "a58dce65-6d7e-4db3-abf9-d4fbce3b31d4"))
+      (uuid "5bcf8b3e-4fc7-4044-b65b-089fa0e7bdb2"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0027")
           (unit 1)))))
   (symbol
@@ -11466,7 +11454,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "8d2ac72e-da86-436c-8796-206cce55dc36")
+    (uuid "b5d18f16-6e7f-477d-ad57-de347577d4ad")
     (property "Reference" "R3"
       (at 139.7 116.84 0)
       (effects
@@ -11496,12 +11484,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "4ac46885-727e-4e23-8dab-4ea8a688ea8f"))
+      (uuid "a30d6c16-bc7a-451c-9f58-0b767612af87"))
     (pin "2"
-      (uuid "4d72142e-5130-48cb-94d5-e67e8e4c25db"))
+      (uuid "5bf8d9cb-3bf2-4d24-8300-f518a8e9d666"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "R3")
           (unit 1)))))
   (global_label "mcu_EN"
@@ -11510,7 +11498,7 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "244de5dc-ef85-47a2-bfc6-16d46420cad9"))
+    (uuid "a8fdd853-65d0-44b2-b971-ce99ec8e4569"))
   (symbol
     (lib_id "pcbai:+3V3")
     (at 139.7 123.19 0)
@@ -11521,7 +11509,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "34d2817d-12a4-4bdb-a16c-9e5a887a3835")
+    (uuid "d5a2eb6b-c45a-411e-af97-3b9e7ef8a9bc")
     (property "Reference" "#PWR0028"
       (at 139.7 116.84 0)
       (hide yes)
@@ -11546,10 +11534,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "9f5a53b4-3674-4fb7-a89f-85ff2f321c53"))
+      (uuid "403e8d8c-f0e7-4660-bc9c-361ba04d8f61"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0028")
           (unit 1)))))
   (symbol
@@ -11562,7 +11550,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "9dbe5cf2-5c7f-4ee2-b6d7-92fcbe894762")
+    (uuid "74d3df51-c1c1-40c4-9737-b05f03095e71")
     (property "Reference" "C5"
       (at 139.7 129.54 0)
       (effects
@@ -11592,12 +11580,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "ece36791-fab5-4af8-90e8-b1b5a1c12601"))
+      (uuid "a4da4086-ff32-4236-b7ad-8e639d34f4ce"))
     (pin "2"
-      (uuid "7d62b0a6-6bbf-4d13-90c3-2f6b3d57a17b"))
+      (uuid "12ebaac8-cd1e-4268-9082-e1bc27807139"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "C5")
           (unit 1)))))
   (global_label "mcu_EN"
@@ -11606,7 +11594,7 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "38008e50-0ba6-4634-b4b4-b1c1b757ab17"))
+    (uuid "030e1994-4852-4454-abcd-740d4a86ec51"))
   (symbol
     (lib_id "pcbai:GND")
     (at 139.7 135.89 0)
@@ -11617,7 +11605,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "f2a1566a-8856-4573-b7ed-582c6ff9394b")
+    (uuid "64052e4a-77d5-48e7-b7d8-d862e50de71b")
     (property "Reference" "#PWR0029"
       (at 139.7 129.54 0)
       (hide yes)
@@ -11642,10 +11630,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "f2424e06-35dc-4fb6-806b-592a75c7f65d"))
+      (uuid "297607d5-dc05-4b60-bfb4-936ffb67b108"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0029")
           (unit 1)))))
   (symbol
@@ -11658,7 +11646,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "31b807fe-1e65-4f26-88eb-ab0a974549b9")
+    (uuid "447f3052-17f7-49ab-ab50-a00d7369f690")
     (property "Reference" "J2"
       (at 185.42 38.1 0)
       (effects
@@ -11688,38 +11676,38 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "0b03904c-57f9-4163-a4d8-97f03e2736ea"))
+      (uuid "c91f9c83-819b-445d-a3a8-cc05d6a3d7bf"))
     (pin "2"
-      (uuid "5f090874-ee34-46fd-a007-e362abd382f0"))
+      (uuid "a1cfef32-b97e-4d51-a870-754c7033ee1e"))
     (pin "3"
-      (uuid "ba7debc8-69e3-4df0-9304-09dc4a8d10ba"))
+      (uuid "73e0d574-e0be-4b31-8932-5d2d0c6d62f8"))
     (pin "4"
-      (uuid "1e356d4b-9fb5-4f5b-8b49-b75e1a8e8aff"))
+      (uuid "a6191bcf-348b-439c-9e5d-6cff4032b11e"))
     (pin "5"
-      (uuid "25538e6f-ce87-41d8-bf81-f7d5ec3b9496"))
+      (uuid "a3e55aae-09b3-4cf1-9d4e-2d10160bdab4"))
     (pin "6"
-      (uuid "cb841fd1-40d7-4d01-a1a6-401d67cab258"))
+      (uuid "24373785-bb76-4b64-b2bf-241dcd198c88"))
     (pin "7"
-      (uuid "996776b1-ad90-4d12-bbb2-1a64f6c81360"))
+      (uuid "62cbf000-e39e-446e-ba96-9511d69f8b38"))
     (pin "8"
-      (uuid "aa1d9c9f-5620-41ee-8049-8246fa99e041"))
+      (uuid "bb185edd-d2fd-4101-8544-55b1d5d11dd7"))
     (pin "9"
-      (uuid "fca2d9bd-7936-4276-ba47-31f2abc26806"))
+      (uuid "ddb6d781-b9b8-4f94-b02a-2c0ed40e8a1e"))
     (pin "10"
-      (uuid "b2665abe-f471-44ba-a366-559e010e4d10"))
+      (uuid "eb5f8c9b-d91d-4ce8-9535-393b11c80a1f"))
     (pin "11"
-      (uuid "e86e16e1-ded1-4785-84ee-f567559288e3"))
+      (uuid "9ef8e395-dd80-4827-84a4-a4b66fb2f739"))
     (pin "12"
-      (uuid "86e4e42f-d54d-4959-98ed-9dba2e0e73b6"))
+      (uuid "159f754a-5eec-4838-bd92-f79e744a1edb"))
     (pin "13"
-      (uuid "df46cfd7-8b44-47a0-ba47-ac1cddc07e8b"))
+      (uuid "4d3edbb7-191d-41cf-ac47-c29f1f1619d6"))
     (pin "14"
-      (uuid "26e678aa-951e-4bfe-ac5b-bc2e154876d3"))
+      (uuid "462fdeac-f57b-4c90-bb3c-6f148e10e767"))
     (pin "15"
-      (uuid "72a0a4db-f8c7-4cc4-98e0-ba53b823d460"))
+      (uuid "149d1c62-73fa-4452-9892-76e967242fbd"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "J2")
           (unit 1)))))
   (global_label "hdr1_IO4"
@@ -11728,98 +11716,98 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "e3de5f17-d680-4685-9a39-68137dbbbbdc"))
+    (uuid "1dba0261-5373-41c3-bff0-d9dfcd11eb62"))
   (global_label "hdr1_IO5"
     (at 190.5 25.4 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "51409ba3-6cc6-4c2f-b1a3-4e07ce63d05e"))
+    (uuid "b4035b42-9343-4fa3-8d29-4ae0306fe112"))
   (global_label "hdr1_IO6"
     (at 190.5 27.94 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "ddd0ec1d-d88c-48af-8ac4-3d40cd32422c"))
+    (uuid "2ca005d4-2650-4ab0-aa16-5493bfb001c9"))
   (global_label "hdr1_IO7"
     (at 190.5 30.48 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "57f172fc-d090-4870-a541-aedb467a771e"))
+    (uuid "bafbd020-6074-449e-8a5d-179ea1fa11a6"))
   (global_label "hdr1_IO15"
     (at 190.5 33.02 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "0a95a550-bfa4-48f5-9dca-45e9f8971183"))
+    (uuid "affbb3ed-11a5-46d8-b7b5-5e9a82359517"))
   (global_label "hdr1_IO16"
     (at 190.5 35.56 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "18b7a93e-3174-48d7-bed0-b538eb19bb96"))
+    (uuid "e13ca48c-f1c4-4d16-a14f-84bd81ecfc19"))
   (global_label "hdr1_IO17"
     (at 190.5 38.1 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "eab05c1b-3ed3-4104-be8d-d37b7055800f"))
+    (uuid "027de2f7-797d-4ef6-b716-d2902cae5fb4"))
   (global_label "hdr1_IO18"
     (at 190.5 40.64 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "52909901-986b-4990-92ea-901d8dbd7cee"))
+    (uuid "b8731cde-a724-47d4-bbe5-06525ef9025b"))
   (global_label "hdr1_IO3"
     (at 190.5 43.18 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "8d086e94-023e-4149-a87c-8ab289ce982e"))
+    (uuid "1b66c4e7-470d-471b-b2ca-2e84c3925fdd"))
   (global_label "hdr1_IO46"
     (at 190.5 45.72 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "85ab829d-ff4c-48d0-949a-7a29f8aea3a8"))
+    (uuid "41a8745d-be82-4312-b1c4-abacd08f6524"))
   (global_label "hdr1_IO10"
     (at 190.5 48.26 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "d9c67c2e-1222-4675-a23c-179ba6aab2f9"))
+    (uuid "c8d7a5bf-9b56-4c0a-9dfb-e51142b7f8e2"))
   (global_label "hdr1_IO11"
     (at 190.5 50.8 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "b2588dbb-a8c8-429d-b9a2-69fe5f6d537a"))
+    (uuid "7e81c676-5d41-4a45-afab-d548f0c964b2"))
   (global_label "hdr1_IO12"
     (at 190.5 53.34 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "7336f4bc-276b-4ebf-892f-2a87fa12f8f6"))
+    (uuid "bcd8cb0b-99cf-4388-a62e-2971dd4c85b9"))
   (global_label "hdr1_IO13"
     (at 190.5 55.88 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "cd2fbfd9-262c-41c6-8322-630dc796ee05"))
+    (uuid "3202575a-d0f9-435b-825c-6a5c22da8dbd"))
   (symbol
     (lib_id "pcbai:GND")
     (at 190.5 58.42 0)
@@ -11830,7 +11818,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "9b425533-2bf7-4472-b601-e782536c082c")
+    (uuid "fe55b7d4-7fc0-47fd-9172-0842581a0588")
     (property "Reference" "#PWR0030"
       (at 190.5 52.07 0)
       (hide yes)
@@ -11855,10 +11843,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "3a0e5262-d78c-45c9-b12a-ffdd8eea347c"))
+      (uuid "73bf7c1e-1f83-4f54-8beb-6b7bf1441f72"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0030")
           (unit 1)))))
   (symbol
@@ -11871,7 +11859,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "eaf6defe-7f61-4a72-b191-0ac7640f9fee")
+    (uuid "6ead12c7-eef1-4f92-aeb1-f50525e5620b")
     (property "Reference" "J3"
       (at 231.14 38.1 0)
       (effects
@@ -11901,40 +11889,40 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "526d8426-baea-4085-917e-216ccee1e66a"))
+      (uuid "ea3e6c72-62a1-4319-974b-cd699576f349"))
     (pin "2"
-      (uuid "6b9426d4-297b-4ebb-a4e8-b3a96933d4e4"))
+      (uuid "d4dd31c4-8473-4a28-8dba-39ce988353ff"))
     (pin "3"
-      (uuid "88e2c10c-4391-4816-8b1f-5efdac350fa5"))
+      (uuid "de4e9be5-925c-460c-9c40-1e9646cfb77f"))
     (pin "4"
-      (uuid "3025486a-0356-4091-ab59-aaeba2cd412c"))
+      (uuid "46386112-c5c9-4e08-91be-bf10fe725d8a"))
     (pin "5"
-      (uuid "52a5c91b-5096-46d4-9df0-13b26f54ee4b"))
+      (uuid "183fe75d-d35c-41f9-a85b-9c7b8793c1c0"))
     (pin "6"
-      (uuid "1c43de24-065c-42af-acd6-70850beae530"))
+      (uuid "edf5af1b-3ca6-419e-aea4-ab2cb58e4784"))
     (pin "7"
-      (uuid "3a36624e-aed1-46ec-be71-4bc92ebea62f"))
+      (uuid "b251e456-9eba-47fa-85da-2671565eec04"))
     (pin "8"
-      (uuid "29df7def-1d46-4092-a05c-9a1df402d2ea"))
+      (uuid "630b1d6e-02fb-4fae-a73d-81423bb9081c"))
     (pin "9"
-      (uuid "4ba03539-8c4c-450f-9a0d-e380c951fe0b"))
+      (uuid "77d70ea4-01c8-4dde-9ef4-256b21a76959"))
     (pin "10"
-      (uuid "389787cf-a5d8-4b7c-a998-4262d5edbf08"))
+      (uuid "842d9b54-9e7c-4ed4-8587-9587fc8655f9"))
     (pin "11"
-      (uuid "ea45e39e-8435-4c6a-9bf3-2f1d8002efd1"))
+      (uuid "bce78a4f-438d-487d-90fb-116477330883"))
     (pin "12"
-      (uuid "3d61c39c-599a-41ad-9981-5e674aaaf424"))
+      (uuid "caba8a68-d1a4-481c-8c83-4738925bb8c9"))
     (pin "13"
-      (uuid "d965cbdf-780c-49a0-b5da-ca8fe56e9049"))
+      (uuid "52971842-1284-412e-84bb-d6887c318f84"))
     (pin "14"
-      (uuid "ee6dba01-dd30-474e-81eb-f44ccc3b432a"))
+      (uuid "caaaba46-4554-4efc-9af3-5d249f6cfc68"))
     (pin "15"
-      (uuid "91785c10-45c1-4184-ac2c-70e490883c21"))
+      (uuid "e0c30fc1-51c6-4c6c-b55a-773f1efac50c"))
     (pin "16"
-      (uuid "a2accf15-549e-4920-83e1-af00c28d33a5"))
+      (uuid "16618af5-d2d1-457f-838b-9bde08ea83c9"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "J3")
           (unit 1)))))
   (global_label "hdr2_IO14"
@@ -11943,98 +11931,98 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "17b98334-74bc-4137-9ab7-afc22d00a4ce"))
+    (uuid "257cd188-9861-4103-8c5e-a3bb8ba02c8e"))
   (global_label "hdr2_IO21"
     (at 236.22 25.4 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "9cf9a3d4-0406-40b1-bf3d-3c7edc2385e9"))
+    (uuid "a20b46cf-b653-458a-9982-6d68f698c23a"))
   (global_label "hdr2_IO47"
     (at 236.22 27.94 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "69155675-cabd-4eb2-98a7-6503ff5e6501"))
+    (uuid "3d5bde89-d220-41fa-ab03-91162df1745a"))
   (global_label "hdr2_IO45"
     (at 236.22 30.48 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "9cc669f7-7252-4527-928d-d2193c7e8f67"))
-  (global_label "hdr2_IO35"
+    (uuid "98f74171-586b-4d1e-8637-8316fba58f37"))
+  (global_label "hdr2_IO8"
     (at 236.22 33.02 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "bbeee20d-01e5-4c68-b322-505ead47e4b5"))
-  (global_label "hdr2_IO36"
+    (uuid "0efdb7d0-72a8-4439-8d11-dd1862055284"))
+  (global_label "hdr2_IO9"
     (at 236.22 35.56 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "4323c758-dcda-48a6-86de-99b6a42c5583"))
-  (global_label "hdr2_IO37"
+    (uuid "69496e44-0338-43a5-9b68-c1e80ba9e1bf"))
+  (global_label "hdr2_IO48"
     (at 236.22 38.1 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "facf1d3a-4e04-4ad7-b164-b3a8a3f23b59"))
+    (uuid "d4bf4a14-1e83-4030-add0-d894e40479c2"))
   (global_label "hdr2_IO38"
     (at 236.22 40.64 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "737f3bde-eaf9-4736-9892-77a795998101"))
+    (uuid "ca6f2f5e-0617-4a53-be05-d60900739ea3"))
   (global_label "hdr2_IO39"
     (at 236.22 43.18 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "a28a9917-e0fa-45dd-bb33-41876fe143b9"))
+    (uuid "2fe45040-965b-4a2f-9c90-3ee58319f2e5"))
   (global_label "hdr2_IO40"
     (at 236.22 45.72 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "1c6aad52-deba-4656-ba0e-c99f2c58735c"))
+    (uuid "8899a1f4-d357-40fb-951f-62f719f03d3d"))
   (global_label "hdr2_IO41"
     (at 236.22 48.26 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "454bf345-140c-4f2d-9541-dab7e17ae42f"))
+    (uuid "1b902d64-e3df-40b4-8d25-558ecc6f205b"))
   (global_label "hdr2_IO42"
     (at 236.22 50.8 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "1b6fe5b7-58da-4295-8142-cc2c7da8d876"))
+    (uuid "ebfb57f8-7e91-4788-8465-4f750270582b"))
   (global_label "hdr2_IO2"
     (at 236.22 53.34 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "f2b6868f-d63a-4f72-9cae-68ba77366484"))
+    (uuid "5598d17e-f553-45f2-bb25-dd0080df7ec5"))
   (global_label "hdr2_IO1"
     (at 236.22 55.88 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "827c122c-1f11-4c8a-8cf4-57c7ab621b53"))
+    (uuid "e16b80f2-915c-4269-8418-f9d472503231"))
   (symbol
     (lib_id "pcbai:+3V3")
     (at 236.22 58.42 0)
@@ -12045,7 +12033,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "e95a04f8-6a65-4afd-94ec-1a223c0d4682")
+    (uuid "5b404220-a94e-40ef-9a0c-a357d09eb6da")
     (property "Reference" "#PWR0031"
       (at 236.22 52.07 0)
       (hide yes)
@@ -12070,10 +12058,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "2425376f-2b3c-4819-ba5b-e049462afc50"))
+      (uuid "71ed6905-f07d-4a32-bec3-fdb34be2b71d"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0031")
           (unit 1)))))
   (symbol
@@ -12086,7 +12074,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "eb0aaa3c-3b2c-4da7-ba17-84b30d2849d9")
+    (uuid "bdfce356-290d-4116-8fa1-f8d79bb760e0")
     (property "Reference" "#PWR0032"
       (at 236.22 54.61 0)
       (hide yes)
@@ -12111,10 +12099,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "37af83ed-aeec-4759-9fe4-2b7ced38df2e"))
+      (uuid "5f405ba3-8d82-47ed-8006-50050963b5c7"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0032")
           (unit 1)))))
   (symbol
@@ -12127,7 +12115,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "31131ded-a790-4134-828a-561f8a07aa81")
+    (uuid "ca59436e-6a17-4d9f-bbf6-2182331c6c73")
     (property "Reference" "R4"
       (at 274.32 38.1 0)
       (effects
@@ -12157,12 +12145,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "a627f55a-616e-4c61-a5bd-89807b10912a"))
+      (uuid "90dbff16-898f-462d-bbf8-423683625a6c"))
     (pin "2"
-      (uuid "7f509e8b-4ed4-465c-99b8-e85b43bdc809"))
+      (uuid "5252541b-e6cc-4f67-9ae1-5a7806678330"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "R4")
           (unit 1)))))
   (symbol
@@ -12175,7 +12163,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "ff3964de-2666-448c-8456-ec98b6a06625")
+    (uuid "dddca783-ec0e-4e77-8c3e-e4cf985388fd")
     (property "Reference" "#PWR0033"
       (at 274.32 30.48 0)
       (hide yes)
@@ -12200,10 +12188,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "c72908e6-712a-46ce-b229-20aa38c60525"))
+      (uuid "fe9cd158-3eae-4d36-92a7-5998b4d3a680"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0033")
           (unit 1)))))
   (global_label "pwrled_led_a"
@@ -12212,7 +12200,7 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "66f2735d-5625-4606-ad6b-e012b4d62a42"))
+    (uuid "6109eecd-ecc4-4694-8627-52a037924a77"))
   (symbol
     (lib_id "pcbai:LED")
     (at 274.32 53.34 0)
@@ -12223,7 +12211,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "ea83c9d4-0803-4f76-90f9-8b7e4c7dc6db")
+    (uuid "11698033-1c3b-46a4-be5d-fd8004ffe995")
     (property "Reference" "D1"
       (at 274.32 50.8 0)
       (effects
@@ -12253,12 +12241,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "b0bbbffd-37ae-4e40-b349-9e967e4b9072"))
+      (uuid "ea463835-f76d-4390-83bd-9ddd2c426ba8"))
     (pin "2"
-      (uuid "ed27b781-5abd-4d93-b7ff-a8f242c84bea"))
+      (uuid "a17cc4cb-fe98-4150-be44-00850f6acac3"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "D1")
           (unit 1)))))
   (symbol
@@ -12271,7 +12259,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "e00e1c64-e106-4429-8ae5-16e629fbc1a0")
+    (uuid "11260848-d0e5-43d8-a93e-4e59a5acad46")
     (property "Reference" "#PWR0034"
       (at 270.51 46.99 0)
       (hide yes)
@@ -12296,10 +12284,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "a82a081b-437a-46f5-979e-db86becf754e"))
+      (uuid "0a26f501-cafe-4cfa-891c-2483bcd35401"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0034")
           (unit 1)))))
   (global_label "pwrled_led_a"
@@ -12308,7 +12296,7 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "20071541-99bb-4bf7-9054-312ec76f9043"))
+    (uuid "a4a719f2-ce82-4ede-9c35-70361dde8fae"))
   (symbol
     (lib_id "pcbai:R")
     (at 320.04 40.64 0)
@@ -12319,7 +12307,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "26b6d07c-b8bd-462f-8d8d-0b96a16f7bcf")
+    (uuid "4c9252ae-a297-4d3c-81a3-d04a324c1798")
     (property "Reference" "R5"
       (at 320.04 38.1 0)
       (effects
@@ -12349,28 +12337,28 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "96e9ec87-e376-4f95-af53-f19a8fbaa31d"))
+      (uuid "62dce1c8-e3be-49b7-b835-98c776a16de6"))
     (pin "2"
-      (uuid "25e88a47-b95c-48d2-a401-47cff725bad5"))
+      (uuid "f4002edb-48dd-4869-afbc-e7109bc8a3ec"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "R5")
           (unit 1)))))
-  (global_label "mcu_IO48"
+  (global_label "hdr2_IO48"
     (at 320.04 36.83 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "94aa4e40-9956-4cbd-b3d1-a5668f3289b7"))
+    (uuid "0d9e427b-7668-417b-a950-a2c639117dec"))
   (global_label "userled_led_a"
     (at 320.04 44.45 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "773df43b-bfcd-4d9d-8b45-e1a5b714c299"))
+    (uuid "f228ce91-971d-49e4-ad92-c75adce8ce26"))
   (symbol
     (lib_id "pcbai:LED")
     (at 320.04 53.34 0)
@@ -12381,7 +12369,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "41cddd2f-f317-4e3c-882b-6d5fd404f76f")
+    (uuid "093bea02-b81f-4693-8184-702926a1b6c2")
     (property "Reference" "D2"
       (at 320.04 50.8 0)
       (effects
@@ -12411,12 +12399,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "9dd5775c-e052-4cea-beb2-041323d3ed57"))
+      (uuid "1a5e3ba5-e5b7-4e1b-999f-3f1e49ef080a"))
     (pin "2"
-      (uuid "f89ac4ee-e5bb-4de8-ab27-1ad81111082a"))
+      (uuid "5c438ccd-2965-4b41-868b-77f00f9a1361"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "D2")
           (unit 1)))))
   (symbol
@@ -12429,7 +12417,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "769c0e4a-6303-429b-b96a-1565464ea452")
+    (uuid "90b837ab-6926-45ac-a895-acda17036e4a")
     (property "Reference" "#PWR0035"
       (at 316.23 46.99 0)
       (hide yes)
@@ -12454,10 +12442,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "2ea19dd7-d12a-4000-b913-c1f648e09f03"))
+      (uuid "c9b12f35-162a-4af8-9cd1-a36c7e63c14e"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0035")
           (unit 1)))))
   (global_label "userled_led_a"
@@ -12466,7 +12454,7 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "cbbe1d57-aaee-4bba-892e-ddfc8e604344"))
+    (uuid "2abb32fd-ab6f-4482-8af4-f665c9b20ecd"))
   (symbol
     (lib_id "pcbai:SW_Push")
     (at 365.76 40.64 0)
@@ -12477,7 +12465,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "74ff7dea-7ec7-49cb-b0bc-2d4d8d75e389")
+    (uuid "b77fd240-0635-446d-b0ec-4347939c479d")
     (property "Reference" "SW1"
       (at 365.76 38.1 0)
       (effects
@@ -12507,12 +12495,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "08b91d80-7da6-4088-acb9-5bf49a93f070"))
+      (uuid "2ed28779-8b18-42b2-a5e8-b3e14de45186"))
     (pin "2"
-      (uuid "6031f95d-c503-4e40-93d1-8e933d20ad0d"))
+      (uuid "079ce22d-fc3b-427e-838e-f7a038ef994f"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "SW1")
           (unit 1)))))
   (global_label "boot_p1"
@@ -12521,7 +12509,7 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "d6438512-ab33-43ad-93cb-7b4c0f0ac51d"))
+    (uuid "7ecdbcb2-53ad-4815-9020-eb3a8e872beb"))
   (symbol
     (lib_id "pcbai:GND")
     (at 370.84 40.64 0)
@@ -12532,7 +12520,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "1e66363f-5b77-42e8-858c-c6bc82e09600")
+    (uuid "9ff5fe2f-7456-4233-8aee-7cdf66a3a2dc")
     (property "Reference" "#PWR0036"
       (at 370.84 34.29 0)
       (hide yes)
@@ -12557,10 +12545,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "20db3cce-7276-4646-9f57-36633481f619"))
+      (uuid "b5d7ccf0-cbff-440a-bdc8-a7e7fa18eb70"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0036")
           (unit 1)))))
   (symbol
@@ -12573,7 +12561,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "1fb6b9f3-683e-4060-8635-491f12523478")
+    (uuid "bfabb7c1-1a65-468c-9754-35960837f09d")
     (property "Reference" "SW2"
       (at 408.94 38.1 0)
       (effects
@@ -12603,12 +12591,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "c8851995-0f84-40e5-b852-6aaef07199bf"))
+      (uuid "55bcc665-bed9-4bb2-bb84-70623a9357c7"))
     (pin "2"
-      (uuid "97754a54-78d4-4257-a63a-4176d087bd59"))
+      (uuid "e8c8ebc0-2fed-4ec3-aedc-61521729bbcf"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "SW2")
           (unit 1)))))
   (global_label "mcu_EN"
@@ -12617,7 +12605,7 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "a75a739e-8239-43d3-b456-5ce26c01b7af"))
+    (uuid "2f6553bb-43a2-4da9-b21a-73bac51cec60"))
   (symbol
     (lib_id "pcbai:GND")
     (at 414.02 40.64 0)
@@ -12628,7 +12616,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "d35a2734-9edc-45f6-9d30-836879a2112b")
+    (uuid "39611240-f704-4855-905a-29bab7071532")
     (property "Reference" "#PWR0037"
       (at 414.02 34.29 0)
       (hide yes)
@@ -12653,10 +12641,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "891dbc00-3261-4cef-81c1-e04ba5363869"))
+      (uuid "2d4df9c6-1a24-4f0e-be11-5fe022c3d691"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0037")
           (unit 1)))))
   (symbol
@@ -12669,7 +12657,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "09cece53-d3a1-4ff1-b272-97196716ebae")
+    (uuid "219d50ad-66de-4a92-a0d3-b44e40338a7c")
     (property "Reference" "R6"
       (at 454.66 38.1 0)
       (effects
@@ -12699,21 +12687,21 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "6384ec00-7515-4495-bbde-560f75f3d9fe"))
+      (uuid "16ac6f9d-a46c-457c-a580-50057c83cb09"))
     (pin "2"
-      (uuid "9ad46844-5d35-49ff-8c3f-838d027885c9"))
+      (uuid "61a62df9-d697-46f6-acf5-abb36ad1cfd0"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "R6")
           (unit 1)))))
-  (global_label "i2c_sda"
+  (global_label "hdr2_IO8"
     (at 454.66 36.83 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "8829062e-c83c-49f7-bdf4-ce6f2619fe42"))
+    (uuid "8150f4d2-ff27-4873-9382-7438f97f5ea4"))
   (symbol
     (lib_id "pcbai:+3V3")
     (at 454.66 44.45 0)
@@ -12724,7 +12712,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "3bd49f22-2dad-4636-9096-25a061d5f044")
+    (uuid "a1ad313c-40c5-4024-9ada-d4a78816e52a")
     (property "Reference" "#PWR0038"
       (at 454.66 38.1 0)
       (hide yes)
@@ -12749,10 +12737,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "058f3cd5-fef2-4149-9fb7-da2a25f0075b"))
+      (uuid "cba3cfef-f2a8-42b3-b798-024c7e567b7c"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0038")
           (unit 1)))))
   (symbol
@@ -12765,7 +12753,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "af75947c-7282-45bc-be5a-6441e13c1c56")
+    (uuid "5adf0674-c1b1-4e79-91a0-eb104547d55f")
     (property "Reference" "R7"
       (at 454.66 50.8 0)
       (effects
@@ -12795,21 +12783,21 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "fe350141-80c9-4614-b8a5-96108343c888"))
+      (uuid "4b51cb79-1043-4bcf-9323-c3023ad7d73d"))
     (pin "2"
-      (uuid "8a3580a4-f8ee-4543-99a5-e09eece2cabf"))
+      (uuid "03042850-03ea-45b4-94aa-be66526be629"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "R7")
           (unit 1)))))
-  (global_label "i2c_scl"
+  (global_label "hdr2_IO9"
     (at 454.66 49.53 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "e8353f25-e126-4dcb-b464-baec59bc4feb"))
+    (uuid "45cc1a72-9813-45f4-9d5d-772fe3264562"))
   (symbol
     (lib_id "pcbai:+3V3")
     (at 454.66 57.15 0)
@@ -12820,7 +12808,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "f6280682-4f1d-46da-98e1-960f0946be7e")
+    (uuid "6eec2263-bbc0-456b-9384-7e12a2340e55")
     (property "Reference" "#PWR0039"
       (at 454.66 50.8 0)
       (hide yes)
@@ -12845,10 +12833,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "d217345c-11c6-4da1-8f6d-244327198b05"))
+      (uuid "520e7a0a-3868-4ccc-8698-ddb268a07b06"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0039")
           (unit 1)))))
   (symbol
@@ -12861,7 +12849,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "0e691021-04ad-4ca4-8180-a9f24ab328f2")
+    (uuid "a0f14fcc-4ea4-4953-b73a-8af1b600bb61")
     (property "Reference" "J4"
       (at 500.38 38.1 0)
       (effects
@@ -12891,20 +12879,20 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "f2ac4a13-7af4-4a0a-8374-f2b78810a80f"))
+      (uuid "745b0742-996c-48ef-afa3-b0e2459f6c3a"))
     (pin "2"
-      (uuid "eafc37ae-2802-4876-bfd9-853af2e66099"))
+      (uuid "fcc7f76f-b691-4db1-b715-1da608eb6230"))
     (pin "3"
-      (uuid "b8dbb98b-eba0-46ca-9f2b-0dc8bcb207fc"))
+      (uuid "78ceaff5-076c-4065-b7be-6f422350b7a8"))
     (pin "4"
-      (uuid "fea4d945-7936-4e21-8df9-a07a160007b9"))
+      (uuid "b9411ace-a7a3-42fa-b732-063644bc5b8e"))
     (pin "5"
-      (uuid "853ab544-d895-47b0-8a51-de4a4654197f"))
+      (uuid "9ecdd149-1339-4740-a13f-4d1dd39f2ecd"))
     (pin "6"
-      (uuid "056ac7ff-0a38-4bc3-9104-a3ea885020db"))
+      (uuid "05ee3e7f-d805-4a0d-9094-5b9a8262d786"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "J4")
           (unit 1)))))
   (symbol
@@ -12917,7 +12905,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "ac258cee-452a-4cf4-bde0-b6ac321a2014")
+    (uuid "a0e448b0-3fd8-4443-80fb-0073f0685f70")
     (property "Reference" "#PWR0040"
       (at 505.46 29.21 0)
       (hide yes)
@@ -12942,10 +12930,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "74228b64-b61e-411d-a973-a0d875017867"))
+      (uuid "6acc6a98-b259-4bc5-81df-e80e3b01597f"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0040")
           (unit 1)))))
   (symbol
@@ -12958,7 +12946,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "702fc3f5-e6dc-4e43-b2a6-13f4f0dba9dc")
+    (uuid "586f76ef-6dd7-4230-8db4-7daf9dda71be")
     (property "Reference" "#PWR0041"
       (at 505.46 31.75 0)
       (hide yes)
@@ -12983,10 +12971,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "e943d048-f0a2-48fc-b61e-75d8ab461bc7"))
+      (uuid "734336ee-a5b1-481a-beb5-236fdb5fa1f5"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#PWR0041")
           (unit 1)))))
   (global_label "mcu_RXD0"
@@ -12995,28 +12983,28 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "0ae46aa7-3d99-4ec3-9bd1-f32202aa3113"))
+    (uuid "3ad51f4c-13eb-4c5b-8f3f-6fd0b8f96878"))
   (global_label "mcu_TXD0"
     (at 505.46 43.18 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "63b99ffa-52b3-4b30-9569-c6f7e6b88dc9"))
+    (uuid "3c11374b-cea9-459e-944b-d9aded548cec"))
   (global_label "mcu_EN"
     (at 505.46 45.72 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "38d398de-10ee-4c2f-8b82-cfe4fc8c2ba7"))
+    (uuid "fad739d1-90f6-486f-83f8-305c6652d525"))
   (global_label "boot_p1"
     (at 505.46 48.26 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "dbeee657-03ea-4ad4-928d-8f7769e3ccb1"))
+    (uuid "d744bdf4-0c94-4c79-804a-e66057faa048"))
   (symbol
     (lib_id "pcbai:MountingHole")
     (at 546.1 40.64 0)
@@ -13027,7 +13015,7 @@
     (on_board yes)
     (in_pos_files no)
     (dnp no)
-    (uuid "5daba894-ecd6-4937-8af1-fdddf9ce7611")
+    (uuid "4dcfcbfc-2ad0-41b4-a82f-fb1eab96f15e")
     (property "Reference" "H1"
       (at 546.1 38.1 0)
       (effects
@@ -13046,7 +13034,7 @@
           (size 1.27 1.27))))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "H1")
           (unit 1)))))
   (symbol
@@ -13059,7 +13047,7 @@
     (on_board yes)
     (in_pos_files no)
     (dnp no)
-    (uuid "b8c12afa-f62e-49af-a8e3-8f404889465f")
+    (uuid "b34c33fb-d325-4816-ac58-18e74f38ca86")
     (property "Reference" "H2"
       (at 546.1 50.8 0)
       (effects
@@ -13078,7 +13066,7 @@
           (size 1.27 1.27))))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "H2")
           (unit 1)))))
   (symbol
@@ -13091,7 +13079,7 @@
     (on_board yes)
     (in_pos_files no)
     (dnp no)
-    (uuid "d0005cc3-6a45-4666-a74b-f72d84205bbd")
+    (uuid "5bce4383-975d-470e-bc67-4f169c65f2d2")
     (property "Reference" "H3"
       (at 546.1 63.5 0)
       (effects
@@ -13110,7 +13098,7 @@
           (size 1.27 1.27))))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "H3")
           (unit 1)))))
   (symbol
@@ -13123,7 +13111,7 @@
     (on_board yes)
     (in_pos_files no)
     (dnp no)
-    (uuid "908f2c3f-3a84-4929-b3bf-2e9519e277cc")
+    (uuid "3c835c2b-1cbf-4554-b516-5b0b18b19af9")
     (property "Reference" "H4"
       (at 546.1 76.2 0)
       (effects
@@ -13142,7 +13130,7 @@
           (size 1.27 1.27))))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "H4")
           (unit 1)))))
   (symbol
@@ -13155,7 +13143,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "b2d2f713-50a8-445c-a841-f54f013c33e4")
+    (uuid "751b6d5a-a1de-4ca4-b016-1e373965cde3")
     (property "Reference" "#FLG0042"
       (at 20.32 13.97 0)
       (hide yes)
@@ -13180,10 +13168,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "e9615d27-1a69-4c7c-bd02-3a154e707c11"))
+      (uuid "6c019e62-cf24-4e03-9f1d-af8d1c721a42"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#FLG0042")
           (unit 1)))))
   (global_label "+5V"
@@ -13192,7 +13180,7 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "34c5f56b-d6a2-45f2-bcd6-c507c1e37136"))
+    (uuid "9a238954-4ded-48ec-8a51-deebdbf10452"))
   (symbol
     (lib_id "pcbai:PWR_FLAG")
     (at 20.32 30.48 0)
@@ -13203,7 +13191,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "08a7dc8d-c035-4ab7-a464-92620b86b700")
+    (uuid "7910a390-ac27-42e2-847f-a7a12b4692a4")
     (property "Reference" "#FLG0043"
       (at 20.32 24.13 0)
       (hide yes)
@@ -13228,10 +13216,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "db315be6-3c84-4976-9818-fa07c0fe0721"))
+      (uuid "d1c68342-e750-452f-a33d-3ea0a5576fe8"))
     (instances
       (project "esp32s3-usbc-breakout"
-        (path "/c7e31f17-7913-4b7c-bbcf-a174d9626a51"
+        (path "/d50902d8-bd52-4253-af90-f51ba9054bad"
           (reference "#FLG0043")
           (unit 1)))))
   (global_label "GND"
@@ -13240,7 +13228,7 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "51b26d6b-90c3-44ad-aaf2-191c1f5308d0"))
+    (uuid "c89ac338-fcee-4a2f-a780-a5678cb1ac5f"))
   (sheet_instances
     (path "/"
       (page "1"))))

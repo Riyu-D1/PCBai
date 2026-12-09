@@ -53,9 +53,9 @@ blocks:
     - IO21
     - IO47
     - IO45
-    - IO35
-    - IO36
-    - IO37
+    - IO8
+    - IO9
+    - IO48
     - IO38
     - IO39
     - IO40
@@ -164,12 +164,12 @@ connections:
   to: mcu.IO47
 - from: hdr2.IO45
   to: mcu.IO45
-- from: hdr2.IO35
-  to: mcu.IO35
-- from: hdr2.IO36
-  to: mcu.IO36
-- from: hdr2.IO37
-  to: mcu.IO37
+- from: hdr2.IO8
+  to: mcu.IO8
+- from: hdr2.IO9
+  to: mcu.IO9
+- from: hdr2.IO48
+  to: mcu.IO48
 - from: hdr2.IO38
   to: mcu.IO38
 - from: hdr2.IO39
