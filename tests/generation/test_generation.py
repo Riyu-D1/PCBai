@@ -161,6 +161,15 @@ class TestBlocks:
         values = [c.value for c in exp.components if c.prefix == "R"]
         assert values.count("5.1k") == 2
 
+    def test_usbc_esd_pinout_matches_usblc6_datasheet(self):
+        exp = expand_block("usbc_sink_5v", "usb", {})
+        esd_conns = [c for c in exp.conns if c.component == 3]
+        by_pin = {c.pin: c.endpoint for c in esd_conns}
+        assert by_pin["1"] == ("net", "dp")
+        assert by_pin["2"] == ("power", "GND")
+        assert by_pin["3"] == ("net", "dm")
+        assert by_pin["5"] == ("power", "+5V")
+
     def test_esp32_gpio_count(self):
         exp = expand_block("esp32s3_wroom1", "mcu", {})
         # module + 2 decoupling caps + EN pullup + EN cap
