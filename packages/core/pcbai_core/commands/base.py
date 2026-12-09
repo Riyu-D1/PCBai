@@ -161,16 +161,47 @@ def set_property(node: list[Node], key: str, value: str | None) -> None:
         node.append([b("property"), q(key), q(value)])
 
 
-def net_number_for(root_node: list[Node], net_name: str) -> int:
+def _walk_nodes(node: Node):
+    if isinstance(node, list):
+        yield node
+        for child in node:
+            yield from _walk_nodes(child)
+
+
+def net_reference_for(root_node: list[Node], net_name: str) -> int | str:
+    """Return KiCad's numeric net id when declared, or the KiCad 10 net name.
+
+    KiCad 10 accepts name-based ``(net "GND")`` entries on copper objects and
+    some boards do not carry a numeric net table at all. Prefer the numeric id
+    when the board declares one; otherwise validate that the net name exists
+    somewhere in the board and use the name form rather than inventing an id.
+    """
     for net in children(root_node, "net"):
         if len(net) >= 3 and str(net[2]) == net_name:
             try:
                 return int(str(net[1]))
             except ValueError:
-                continue
+                break
+    found = False
+    for node in _walk_nodes(root_node):
+        for net in children(node, "net"):
+            if len(net) >= 2 and str(net[1]) == net_name:
+                found = True
+            if len(net) >= 3 and str(net[2]) == net_name:
+                found = True
+    if found:
+        return net_name
     raise CommandError(
         f"net {net_name!r} is not declared in the pcb; sync the netlist first"
     )
+
+
+def net_atom(reference: int | str) -> SAtom:
+    return num(reference) if isinstance(reference, int) else q(reference)
+
+
+def net_number_for(root_node: list[Node], net_name: str) -> int | str:
+    return net_reference_for(root_node, net_name)
 
 
 def insert_at(parent: list[Node], index: int, node: Node) -> None:

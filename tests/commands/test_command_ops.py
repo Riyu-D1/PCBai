@@ -1,6 +1,7 @@
 """Positive and negative undo tests for every section-8.4 command type."""
 
 import json
+import re
 import shutil
 
 import pytest
@@ -491,6 +492,22 @@ def test_unknown_nodes_survive_mutations(project_dir):
     undo_last(project_dir)
     undo_last(project_dir)
     assert "future_kicad_node" in path.read_text()
+
+
+def test_routing_commands_accept_kicad10_name_only_nets(project_dir):
+    pcb_path = open_project(project_dir).pcb_path
+    text = pcb_path.read_text()
+    text = text.replace('  (net 0 "")\n', '').replace('  (net 1 "GND")\n', '').replace('  (net 2 "+3V3")\n', '')
+    pcb_path.write_text(text)
+
+    apply_command(project_dir, AddTrackCommand("GND", start=[1.0, 1.0], end=[5.0, 5.0], width=0.25))
+    apply_command(project_dir, AddViaCommand("GND", x=25.0, y=25.0))
+    apply_command(project_dir, AddZoneCommand("GND", points=[[1, 1], [49, 1], [49, 49], [1, 49]], layer="F.Cu"))
+
+    written = pcb_path.read_text()
+    assert re.search(r'\(segment\s+\(start 1 1\)[\s\S]*\(net "GND"\)', written)
+    assert re.search(r'\(via\s+\(at 25 25\)[\s\S]*\(net "GND"\)', written)
+    assert re.search(r'\(zone\s+\(net "GND"\)', written)
 
 
 # ---------------------------------------------------------------------------

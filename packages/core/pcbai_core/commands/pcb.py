@@ -14,7 +14,8 @@ from .base import (
     b,
     deserialize_node,
     insert_at,
-    net_number_for,
+    net_atom,
+    net_reference_for,
     new_uuid,
     num,
     q,
@@ -421,16 +422,16 @@ class AddZoneCommand(BaseCommand):
     def compute_inverse(self, root: Path) -> dict[str, Any]:
         _, _, root_node = _load_pcb(root)
         # Validate early so a bad net fails before any mutation.
-        net_number_for(root_node, self.net)
+        net_reference_for(root_node, self.net)
         return {"uuid": None}
 
-    def _zone_node(self, uuid: str, net_number: int) -> list[Node]:
+    def _zone_node(self, uuid: str, net_reference: int | str) -> list[Node]:
         pts: list[Node] = [b("pts")]
         for px, py in self.points:
             pts.append([b("xy"), num(px), num(py)])
         return [
             b("zone"),
-            [b("net"), num(net_number)],
+            [b("net"), net_atom(net_reference)],
             [b("net_name"), q(self.net)],
             [b("layer"), q(self.layer)],
             [b("uuid"), q(uuid)],
@@ -446,10 +447,10 @@ class AddZoneCommand(BaseCommand):
         if self.inverse is None:
             self.inverse = self.compute_inverse(root)
         project, parsed, root_node = _load_pcb(root)
-        net_number = net_number_for(root_node, self.net)
+        net_reference = net_reference_for(root_node, self.net)
         uuid = self.inverse.get("uuid") or new_uuid()
         self.inverse["uuid"] = uuid
-        root_node.append(self._zone_node(uuid, net_number))
+        root_node.append(self._zone_node(uuid, net_reference))
         write_file(project.pcb_path, parsed)
 
     def apply_inverse(self, root: Path) -> None:
@@ -505,14 +506,14 @@ class AddTrackCommand(BaseCommand):
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
         _, _, root_node = _load_pcb(root)
-        net_number_for(root_node, self.net)
+        net_reference_for(root_node, self.net)
         return {"uuid": None}
 
     def apply(self, root: Path) -> None:
         if self.inverse is None:
             self.inverse = self.compute_inverse(root)
         project, parsed, root_node = _load_pcb(root)
-        net_number = net_number_for(root_node, self.net)
+        net_reference = net_reference_for(root_node, self.net)
         uuid = self.inverse.get("uuid") or new_uuid()
         self.inverse["uuid"] = uuid
         segment: list[Node] = [
@@ -521,7 +522,7 @@ class AddTrackCommand(BaseCommand):
             [b("end"), num(self.end[0]), num(self.end[1])],
             [b("width"), num(self.width)],
             [b("layer"), q(self.layer)],
-            [b("net"), num(net_number)],
+            [b("net"), net_atom(net_reference)],
             [b("uuid"), q(uuid)],
         ]
         root_node.append(segment)
@@ -584,14 +585,14 @@ class AddViaCommand(BaseCommand):
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
         _, _, root_node = _load_pcb(root)
-        net_number_for(root_node, self.net)
+        net_reference_for(root_node, self.net)
         return {"uuid": None}
 
     def apply(self, root: Path) -> None:
         if self.inverse is None:
             self.inverse = self.compute_inverse(root)
         project, parsed, root_node = _load_pcb(root)
-        net_number = net_number_for(root_node, self.net)
+        net_reference = net_reference_for(root_node, self.net)
         uuid = self.inverse.get("uuid") or new_uuid()
         self.inverse["uuid"] = uuid
         layer_list: list[Node] = [b("layers"), *[q(layer) for layer in self.layers]]
@@ -601,7 +602,7 @@ class AddViaCommand(BaseCommand):
             [b("size"), num(self.size)],
             [b("drill"), num(self.drill)],
             layer_list,
-            [b("net"), num(net_number)],
+            [b("net"), net_atom(net_reference)],
             [b("uuid"), q(uuid)],
         ]
         root_node.append(via)
