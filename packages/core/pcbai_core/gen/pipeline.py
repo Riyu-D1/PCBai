@@ -209,7 +209,8 @@ def generate(
     design = expand_spec(spec)
 
     size = board.get("size_mm", "auto")
-    if size == "auto":
+    auto_size = size == "auto"
+    if auto_size:
         width, height = auto_board_size(design)
     else:
         width, height = float(size[0]), float(size[1])
@@ -232,10 +233,27 @@ def generate(
             ],
         )
 
-    try:
-        plan_placement(design, width, height)
-    except PlacementError as exc:
-        return GenerateResult(ok=False, project_dir=str(out), errors=[str(exc)])
+    placement_error: PlacementError | None = None
+    if auto_size:
+        # The area-based estimate cannot know how edge connectors fragment the
+        # scan-pack interior. Grow auto-sized boards deterministically until the
+        # real placement heuristic succeeds instead of emitting overlap.
+        for _ in range(12):
+            try:
+                plan_placement(design, width, height)
+                placement_error = None
+                break
+            except PlacementError as exc:
+                placement_error = exc
+                width += 5.0
+                height += 5.0
+    else:
+        try:
+            plan_placement(design, width, height)
+        except PlacementError as exc:
+            placement_error = exc
+    if placement_error is not None:
+        return GenerateResult(ok=False, project_dir=str(out), errors=[str(placement_error)])
 
     sch = build_schematic(design, project=board_name)
     sheet_uuid = child_value(sch, "uuid")
