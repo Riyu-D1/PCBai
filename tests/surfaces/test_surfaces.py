@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from pcbai_cli.main import app
 from typer.testing import CliRunner
@@ -162,18 +164,72 @@ def test_api_missing_backend_is_not_implemented() -> None:
     assert response.body and b"not_implemented" in response.body
 
 
-def test_fastapi_gate_passes_project_object(monkeypatch) -> None:
+def test_fastapi_gate_passes_project_object_and_supplier(tmp_path: Path, monkeypatch) -> None:
     from pcbai_api import app as api_module
+    from pcbai_core.parts import initialize_fixture_db
 
+    project_dir = tmp_path / "board"
+    project_dir.mkdir()
+    initialize_fixture_db(
+        project_dir / "parts.sqlite",
+        [
+            {
+                "lcsc": "C1",
+                "mpn": "x",
+                "manufacturer": "fixture",
+                "description": "fixture",
+                "package": "0603",
+                "category": "test",
+                "library_type": "Basic",
+                "stock": 1,
+                "price_tiers_json": "[]",
+                "datasheet_url": None,
+                "pin_count": 2,
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "source_url": "https://example.invalid/provenance",
+            }
+        ],
+    )
+    project_obj = SimpleNamespace(
+        path=project_dir,
+        pcbai_yaml={"parts": {"provider": "fixture", "database": "parts.sqlite"}},
+    )
     seen = {}
 
-    def fake_run_gate(project, write_artifacts=False):
+    def fake_run_gate(project, provider=None, write_artifacts=False):
         seen["project"] = project
+        seen["provider"] = provider
         seen["write_artifacts"] = write_artifacts
         return {"status": "blocked"}
 
     monkeypatch.setattr("pcbai_core.fab.gate.run_gate", fake_run_gate)
-    monkeypatch.setattr(api_module, "project_from_key", lambda key: "project-object")
+    monkeypatch.setattr(api_module, "project_from_key", lambda key: project_obj)
     response = api_module.get_registered_gate("anything")
     assert response.status_code == 200
-    assert seen == {"project": "project-object", "write_artifacts": False}
+    assert seen["project"] is project_obj
+    assert seen["provider"] is not None
+    assert seen["provider"].name == "fixture-sqlite"
+    assert seen["write_artifacts"] is False
+
+
+def test_fastapi_gate_reads_existing_signed_report_without_rerunning(tmp_path: Path, monkeypatch) -> None:
+    from pcbai_api import app as api_module
+    from pcbai_core.fab import apply_signoff, evaluate_gate, write_gate_report
+    from pcbai_core.models import GateReport
+
+    project_dir = tmp_path / "board"
+    report_path = project_dir / "build" / "pcbai" / "gate" / "gate-report.json"
+    report = evaluate_gate(GateReport(project=str(project_dir), stock_ok=True))
+    write_gate_report(report, report_path)
+    apply_signoff(report_path, "human:test")
+    project_obj = SimpleNamespace(path=project_dir, pcbai_yaml={})
+
+    def fail_run_gate(*args, **kwargs):
+        raise AssertionError("GET gate must not rerun and overwrite an existing report")
+
+    monkeypatch.setattr("pcbai_core.fab.gate.run_gate", fail_run_gate)
+    monkeypatch.setattr(api_module, "project_from_key", lambda key: project_obj)
+    response = api_module.get_registered_gate("anything")
+    assert response.status_code == 200
+    assert response.body and b"signed_off" in response.body
+    assert b"human:test" not in response.body  # signer lives in the sidecar, not the report

@@ -315,7 +315,20 @@ def get_registered_gate(key: str) -> JSONResponse:
             from pcbai_core.fab.gate import run_gate
         except ImportError as exc:
             raise RuntimeError("not_implemented: order gate backend is not present") from exc
-        return run_gate(project_from_key(key), write_artifacts=False)
+        project = project_from_key(key)
+        report_path = project.path / "build" / "pcbai" / "gate" / "gate-report.json"
+        if report_path.exists():
+            from pcbai_core.models import GateReport
+
+            return GateReport.model_validate_json(report_path.read_text(encoding="utf-8"))
+        provider = None
+        try:
+            from pcbai_core.parts.select import provider_from_project
+
+            provider = provider_from_project(project)
+        except Exception:
+            provider = None
+        return run_gate(project, provider=provider, write_artifacts=False)
 
     return respond(work)
 

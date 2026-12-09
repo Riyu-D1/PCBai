@@ -40,10 +40,9 @@ from pcbai_core.models import (
     Summary,
 )
 from pcbai_core.parts.fit import find_alternatives, score_fit
-from pcbai_core.parts.fixture import FixturePartsProvider
 from pcbai_core.parts.jlc_api import JlcOpenApiClient
 from pcbai_core.parts.provider import PartsProvider
-from pcbai_core.parts.snapshot import SnapshotPartsProvider
+from pcbai_core.parts.select import PartsProviderError
 from pcbai_core.review.fab_review import (
     generate_draft_reply,
     parse_fab_review,
@@ -268,55 +267,12 @@ def local_finding(rule: str, message: str, ref: str | None = None) -> Finding:
 
 
 def provider_for_project(project: Project) -> PartsProvider:
-    config = project.pcbai_yaml.get("parts") or {}
-    if not isinstance(config, dict):
-        raise ToolFailure("invalid_plan", "project plan parts section must be an object")
-    provider_name = str(config.get("provider") or "fixture")
-    raw_path = (
-        config.get("database")
-        or config.get("db_path")
-        or config.get("fixture_db")
-        or config.get("snapshot_db")
-    )
+    try:
+        from pcbai_core.parts.select import provider_from_project
 
-    if provider_name in {"fixture", "fixture-sqlite"}:
-        if not raw_path:
-            raise ToolFailure(
-                "backend_unavailable",
-                "the fixture parts provider requires parts.database (or db_path) in pcbai.yaml",
-            )
-        path = Path(str(raw_path)).expanduser()
-        if not path.is_absolute():
-            path = project.path / path
-        return FixturePartsProvider(path)
-
-    if provider_name in {"snapshot", "snapshot-sqlite"}:
-        if not raw_path:
-            raise ToolFailure(
-                "backend_unavailable",
-                "the snapshot parts provider requires parts.database (or snapshot_db) in pcbai.yaml",
-            )
-        path = Path(str(raw_path)).expanduser()
-        if not path.is_absolute():
-            path = project.path / path
-        return SnapshotPartsProvider(path, config.get("snapshot_date"))
-
-    if provider_name in {"jlc_api", "jlc-open-api"}:
-        app_id = os.environ.get("JLC_OPEN_APP_ID")
-        access_key = os.environ.get("JLC_OPEN_ACCESS_KEY")
-        secret_key = os.environ.get("JLC_OPEN_SECRET_KEY")
-        if not (app_id and access_key and secret_key):
-            raise ToolFailure(
-                "backend_unavailable",
-                "JLC Open API credentials are not configured in the environment",
-            )
-        return JlcOpenApiClient(app_id=app_id, access_key=access_key, secret_key=secret_key)
-
-    raise ToolFailure(
-        "backend_unavailable",
-        f"unsupported parts provider {provider_name!r}",
-        {"supported": ["fixture", "snapshot", "jlc_api"]},
-    )
+        return provider_from_project(project)
+    except PartsProviderError as exc:
+        raise ToolFailure("backend_unavailable", str(exc)) from exc
 
 
 def bom_lines_for_project(project: Project) -> tuple[list[BomLine], str | None]:

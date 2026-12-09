@@ -4,7 +4,7 @@ from .fixture import FixturePartsProvider, initialize_fixture_db
 from .jlc_api import JlcOpenApiClient, sign_request
 from .normalize import load_aliases, normalize_package, packages_match
 from .provider import PartsProvider
-from .select import PartsProviderError, provider_from_environment
+from .select import PartsProviderError, provider_from_environment, provider_from_project
 from .snapshot import (
     MIN_SNAPSHOT_ROWS,
     SnapshotCache,
@@ -38,6 +38,7 @@ __all__ = [
     "normalize_package",
     "packages_match",
     "provider_from_environment",
+    "provider_from_project",
     "score_fit",
     "sign_request",
 ]
