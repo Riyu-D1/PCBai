@@ -85,12 +85,14 @@ def apply_command(
     git_commit: bool = False,
 ) -> JournalEntry:
     root = Path(root)
+    root_existed = root.exists()
     try:
         command.apply(root)
     except Exception as exc:
         record = command.record(actor=actor)
         entry = JournalEntry(command=record, result="error", message=str(exc))
-        append_entry(root, entry)
+        if root_existed:
+            append_entry(root, entry)
         raise
     record = command.record(actor=actor)
     message = None

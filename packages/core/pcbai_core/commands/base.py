@@ -336,6 +336,7 @@ def command_classes() -> dict[str, type[BaseCommand]]:
         SwapPartCommand,
         WireCommand,
     )
+    from .generation import GenerateProjectCommand
     from .library import ImportLcscLibraryCommand as ImplementedImportLcscLibraryCommand
     from .pcb import (
         AddTrackCommand,
@@ -371,6 +372,7 @@ def command_classes() -> dict[str, type[BaseCommand]]:
         ImplementedRouteNetCommand,
         ImportLcscLibraryCommand,
         ImplementedImportLcscLibraryCommand,
+        GenerateProjectCommand,
     ]
     return {cls.type: cls for cls in classes}
 

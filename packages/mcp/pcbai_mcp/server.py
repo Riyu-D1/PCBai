@@ -875,23 +875,26 @@ def create_server() -> MCPServer:
         """Generate a KiCad project deterministically from a valid spec."""
 
         def run() -> dict[str, Any]:
-            from pcbai_core.gen.pipeline import generate as generate_project
+            from pcbai_core.commands.generation import GenerateProjectCommand
 
             _, text = read_spec_input(spec, spec_file)
             if out_dir:
                 output = Path(out_dir).expanduser()
             else:
                 output = state.require_project().path / "build" / "pcbai" / "generated"
-            result = generate_project(text, output, route=route, overwrite=overwrite)
-            if not result.ok:
-                raise ToolFailure("invalid_spec", "generation did not run because the spec is invalid", {"errors": result.errors})
+            command = GenerateProjectCommand(text, route=route, overwrite=overwrite)
+            entry = apply_command(output, command, actor="agent:mcp")
+            result = dict(command.result or {})
+            journal_entry = entry.model_dump(mode="json")
+            journal_entry["command"].pop("inverse", None)
             return {
-                "project": result.project_dir,
-                "files": result.files,
-                "warnings": result.warnings,
+                "project": result.get("project_dir"),
+                "files": result.get("files", []),
+                "warnings": result.get("warnings", []),
                 "findings": [],
-                "unrouted_nets": result.unrouted_nets,
-                "router": result.router,
+                "unrouted_nets": result.get("unrouted_nets", []),
+                "router": result.get("router"),
+                "journal_entry": journal_entry,
             }
 
         return capture(run)

@@ -583,20 +583,17 @@ def generate(spec_file: Path = typer.Argument(...), out: Path = typer.Option(...
     """Generate a KiCad project deterministically from a valid spec."""
 
     def work() -> dict[str, Any]:
-        from pcbai_core.gen.pipeline import generate as generate_project
+        from pcbai_core.commands.generation import GenerateProjectCommand
 
         if not spec_file.exists():
             raise FileNotFoundError(f"spec file not found: {spec_file}")
-        result = generate_project(spec_file.read_text(encoding="utf-8"), out, route=route, overwrite=overwrite)
-        if not result.ok:
-            raise SurfaceError("invalid_spec", "generation did not run because the spec is invalid", {"errors": result.errors})
-        return {
-            "project_dir": result.project_dir,
-            "files": result.files,
-            "warnings": result.warnings,
-            "unrouted_nets": result.unrouted_nets,
-            "router": result.router,
-        }
+        command = GenerateProjectCommand(spec_file.read_text(encoding="utf-8"), route=route, overwrite=overwrite)
+        entry = apply_command(out, command, actor="human:cli")
+        result = dict(command.result or {})
+        journal_entry = entry.model_dump(mode="json")
+        journal_entry["command"].pop("inverse", None)
+        result["journal_entry"] = journal_entry
+        return result
 
     run_surface(work, json_output)
 

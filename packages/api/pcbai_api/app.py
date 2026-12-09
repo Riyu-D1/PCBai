@@ -13,6 +13,7 @@ import hashlib
 import importlib
 import json
 import os
+import re
 import secrets
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timezone
@@ -26,6 +27,8 @@ from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
 from pcbai_core.kicad.project import init_project, open_project
 from pcbai_core.models import Project
+from pcbai_core.parts import provider_from_environment, provider_from_project
+from pcbai_core.parts.select import PartsProviderError
 from pydantic import BaseModel
 
 app = FastAPI(title="PCBai local API", version="0.1.0")
@@ -287,22 +290,27 @@ def create_project_from_spec(payload: dict[str, Any] = Body(...)) -> JSONRespons
             raise ValueError("spec YAML must be a mapping")
         overwrite = bool(payload.get("overwrite", False))
         if parsed_spec is not None:
-            from pcbai_core.gen.pipeline import generate
+            from pcbai_core.commands.generation import GenerateProjectCommand
+            from pcbai_core.commands.journal import apply_command
             from pcbai_core.kicad.project import write_pcbai_yaml
 
-            generated = generate(spec_text, path, overwrite=overwrite)
-            if not generated.ok:
-                raise ValueError("generation failed: " + "; ".join(generated.errors + generated.warnings))
+            command = GenerateProjectCommand(spec_text, overwrite=overwrite)
+            try:
+                entry = apply_command(Path(path), command, actor="human:api")
+            except Exception as exc:
+                raise ValueError(f"generation failed: {exc}") from exc
+            generated = dict(command.result or {})
             p = project(path)
             data = dict(p.pcbai_yaml)
             data["intent"] = str(payload.get("intent") or data.get("intent") or "")
             write_pcbai_yaml(p.path, data)
             payload_out = project_payload(str(p.path))
             payload_out["generation"] = {
-                "ok": generated.ok,
-                "warnings": generated.warnings,
-                "unrouted_nets": generated.unrouted_nets,
-                "router": generated.router.model_dump(mode="json") if generated.router else None,
+                "ok": generated.get("ok"),
+                "warnings": generated.get("warnings", []),
+                "unrouted_nets": generated.get("unrouted_nets", []),
+                "router": generated.get("router"),
+                "journal_entry_id": entry.command.id,
             }
             return payload_out
 
@@ -372,17 +380,32 @@ def get_registered_validation(key: str) -> JSONResponse:
 def get_registered_bom(key: str) -> JSONResponse:
     def work() -> Any:
         try:
-            from pcbai_core.parts import bom_lines_from_graph, fit_bom, provider_from_environment
+            from pcbai_core.parts import (
+                bom_lines_from_graph,
+                fit_bom,
+                provider_from_environment,
+                provider_from_project,
+            )
             from pcbai_core.parts.select import PartsProviderError
         except ImportError as exc:
             raise RuntimeError("not_implemented: BOM extraction backend is not present") from exc
-        graph = build_design_graph(project_from_key(key))
+        p = project_from_key(key)
+        graph = build_design_graph(p)
         lines = bom_lines_from_graph(graph)
+        provider_error: Exception | None = None
+        provider = None
         try:
-            provider = provider_from_environment()
-        except PartsProviderError as exc:
+            provider = provider_from_project(p)
+        except PartsProviderError as project_error:
+            provider_error = project_error
+            try:
+                provider = provider_from_environment()
+                provider_error = None
+            except PartsProviderError as env_error:
+                provider_error = PartsProviderError(f"{project_error}; environment fallback: {env_error}")
+        if provider is None:
             return [
-                line.model_copy(update={"fit": line.fit.model_copy(update={"notes": [str(exc)]})})
+                line.model_copy(update={"fit": line.fit.model_copy(update={"notes": [str(provider_error)]})})
                 for line in lines
             ]
         return fit_bom(graph, provider)
@@ -701,6 +724,22 @@ def save_visual_check(key: str, payload: dict[str, Any] = Body(...)) -> JSONResp
     return respond(work)
 
 
+@app.get("/projects/{key}/pin1/{ref}.svg")
+def get_pin1_artifact(key: str, ref: str) -> Any:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", ref):
+        return JSONResponse(err("bad_request", "invalid reference designator"), status_code=400)
+    p = project_from_key(key)
+    filename = f"pin1-{ref.upper()}.svg"
+    candidates = [p.path / "build" / "pcbai" / "order" / "pin1" / filename]
+    order_dir = p.path / "order"
+    if order_dir.exists():
+        candidates.extend(sorted(order_dir.glob(f"*/pin1/{filename}")))
+    for candidate in candidates:
+        if candidate.exists() and candidate.is_file():
+            return FileResponse(candidate, media_type="image/svg+xml")
+    return JSONResponse(err("not_found", f"pin-1 artifact missing for {ref.upper()}; run the order gate"), status_code=404)
+
+
 @app.get("/projects/{key}/artifacts/{kind}")
 def get_registered_artifact(key: str, kind: str) -> Any:
     allowed = {"gerbers_zip", "bom_csv", "cpl_csv", "manifest"}
@@ -753,14 +792,16 @@ def get_bom_alternatives(key: str, line_index: int) -> JSONResponse:
         from pcbai_core.parts import (
             alternatives_for_line,
             bom_lines_from_graph,
-            provider_from_environment,
         )
 
         graph = build_design_graph(project_from_key(key))
         lines = bom_lines_from_graph(graph)
         if line_index < 0 or line_index >= len(lines):
             raise FileNotFoundError(f"no BOM line at index {line_index}")
-        provider = provider_from_environment()
+        try:
+            provider = provider_from_project(project_from_key(key))
+        except PartsProviderError:
+            provider = provider_from_environment()
         return [
             {"part": part, "fit": fit, "approval": "proposed_only"}
             for part, fit in alternatives_for_line(lines[line_index], provider)

@@ -168,6 +168,14 @@ def test_gate_signoff_requires_human_name_and_artifact_uses_authorization(tmp_pa
     assert artifact.status_code == 200
     assert artifact.text.startswith("Comment,Designator")
 
+    pin1_dir = order_dir / "pin1"
+    pin1_dir.mkdir()
+    (pin1_dir / "pin1-U1.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
+    pin1 = client.get(f"/projects/{key}/pin1/U1.svg", headers=auth())
+    assert pin1.status_code == 200
+    assert pin1.headers["content-type"].startswith("image/svg+xml")
+    assert client.get(f"/projects/{key}/pin1/ZZ9.svg", headers=auth()).status_code == 404
+
     sch = project / "demo.kicad_sch"
     sch.write_text(sch.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     invalidated = client.get(f"/projects/{key}/gate/status", headers=auth())

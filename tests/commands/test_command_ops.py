@@ -3,6 +3,7 @@
 import json
 import re
 import shutil
+from pathlib import Path
 
 import pytest
 from pcbai_core.commands import (
@@ -14,6 +15,7 @@ from pcbai_core.commands import (
     AssignLcscCommand,
     CommandError,
     FlipFootprintCommand,
+    GenerateProjectCommand,
     LabelCommand,
     MoveFootprintCommand,
     RemoveComponentCommand,
@@ -520,6 +522,21 @@ def test_routing_commands_accept_kicad10_name_only_nets(project_dir):
     assert re.search(r'\(segment\s+\(start 1 1\)[\s\S]*\(net "GND"\)', written)
     assert re.search(r'\(via\s+\(at 25 25\)[\s\S]*\(net "GND"\)', written)
     assert re.search(r'\(zone\s+\(net "GND"\)', written)
+
+
+def test_generate_project_is_one_undoable_batch(tmp_path):
+    spec_text = Path("examples/fast-test/spec.yaml").read_text(encoding="utf-8")
+    target = tmp_path / "generated"
+    apply_command(target, GenerateProjectCommand(spec_text, route=False))
+    assert (target / "fast-test.kicad_sch").exists()
+    assert (target / "fast-test.kicad_pcb").exists()
+    undo_last(target)
+    assert not (target / "fast-test.kicad_sch").exists()
+    assert not (target / "fast-test.kicad_pcb").exists()
+    entries = read_journal(target)
+    assert entries[-1].command.type == "undo"
+    assert entries[-1].command.params["undone_type"] == "generate_project"
+
 
 
 # ---------------------------------------------------------------------------

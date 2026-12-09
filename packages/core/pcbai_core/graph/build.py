@@ -128,7 +128,10 @@ def build_design_graph(project: Project) -> DesignGraph:
 
     for symbol in schematic_symbols(project.sch_path):
         comp = _component_from_symbol(symbol)
-        if comp.ref:
+        # KiCad power symbols (#PWR..., #FLG...) are net labels, not physical
+        # BOM/placement components. Excluding them keeps validation and BOMs
+        # from reporting impossible missing footprints.
+        if comp.ref and not comp.ref.startswith("#"):
             graph.components[comp.ref] = comp
 
     for fp in pcb_footprints(project.pcb_path):

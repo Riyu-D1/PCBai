@@ -6,8 +6,6 @@ from .base import (
     COMMAND_TYPES,
     BaseCommand,
     CommandError,
-    ImportLcscLibraryCommand,
-    RouteNetCommand,
     SetSymbolPropertyCommand,  # noqa: E402
     UnsupportedCommandError,
     command_from_record,
@@ -24,7 +22,9 @@ from .component import (
     SwapPartCommand,
     WireCommand,
 )
+from .generation import GenerateProjectCommand
 from .journal import JournalError, apply_command, read_journal, undo_command, undo_last
+from .library import ImportLcscLibraryCommand as ImplementedImportLcscLibraryCommand
 from .pcb import (
     AddTrackCommand,
     AddViaCommand,
@@ -34,6 +34,10 @@ from .pcb import (
     RotateFootprintCommand,
     SetOutlineCommand,
 )
+from .pcb import RouteNetCommand as ImplementedRouteNetCommand
+
+ImportLcscLibraryCommand = ImplementedImportLcscLibraryCommand
+RouteNetCommand = ImplementedRouteNetCommand
 
 __all__ = [
     "COMMAND_TYPES",
@@ -45,6 +49,7 @@ __all__ = [
     "BaseCommand",
     "CommandError",
     "FlipFootprintCommand",
+    "GenerateProjectCommand",
     "ImportLcscLibraryCommand",
     "JournalError",
     "LabelCommand",
