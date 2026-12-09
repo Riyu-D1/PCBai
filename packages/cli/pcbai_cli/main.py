@@ -386,7 +386,20 @@ def update(url: str = typer.Option("https://z2amiller.github.io/kicad-jlcpcb-too
     """Download, reassemble, and verify a parts-provider snapshot."""
 
     def work() -> dict[str, Any]:
-        result = download_bouni_snapshot(cache_dir.expanduser(), force=force, sha256=sha256, base_url=url, variant=variant)
+        direct = url.startswith("file:") or url.lower().endswith((".sqlite", ".sqlite3", ".db"))
+        if direct:
+            from pcbai_core.parts.snapshot import SnapshotSpec, update_snapshot
+
+            result = update_snapshot(
+                SnapshotSpec(url=url, sha256=sha256, filename="parts_snapshot.sqlite", description="direct snapshot URL"),
+                cache_dir=cache_dir.expanduser(),
+                force=force,
+                validate_rows=True,
+            )
+            result["variant"] = "direct"
+            result["url"] = url
+        else:
+            result = download_bouni_snapshot(cache_dir.expanduser(), force=force, sha256=sha256, base_url=url, variant=variant)
         return {"snapshot": result["path"], "sha256": result["sha256"], "row_count": result["row_count"], "variant": result["variant"], "url": result["url"], "provenance": result["provenance"], "cache_dir": cache_dir.expanduser()}
 
     run_surface(work, json_output)

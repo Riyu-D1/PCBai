@@ -215,6 +215,30 @@ def test_every_leaf_command_help_offers_json() -> None:
         assert "--json" in re.sub(r"\s+", "", plain), command
 
 
+def test_parts_update_accepts_direct_sqlite_url(tmp_path: Path) -> None:
+    runner = CliRunner()
+    source = tmp_path / "upstream.sqlite"
+    cache = tmp_path / "cache"
+    import importlib.util
+
+    fixture_path = Path(__file__).parents[1] / "parts_fab" / "test_release_pin1_snapshot.py"
+    spec = importlib.util.spec_from_file_location("snapshot_test_helpers", fixture_path)
+    assert spec and spec.loader
+    helpers = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helpers)
+    helpers.make_snapshot_db(source, 10_000)
+
+    result = runner.invoke(
+        app,
+        ["parts", "update", "--url", source.as_uri(), "--cache-dir", str(cache), "--json"],
+    )
+    assert result.exit_code == 0, result.output
+    data = payload(result)["data"]
+    assert data["variant"] == "direct"
+    assert data["row_count"] == 10_000
+    assert Path(data["snapshot"]).exists()
+
+
 def test_backend_not_implemented_exception_maps_to_structured_code() -> None:
     body = failure(NotImplementedError("provider search is not implemented"))
     assert body["ok"] is False
