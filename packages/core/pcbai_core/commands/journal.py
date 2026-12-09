@@ -58,7 +58,18 @@ def _git_commit(root: Path, message: str) -> str | None:
         )
         if inside.returncode != 0 or inside.stdout.strip() != "true":
             return None
-        subprocess.run(["git", "add", "-A"], cwd=root, capture_output=True, check=False)
+        top_level = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=root, capture_output=True, text=True, check=False,
+        )
+        if top_level.returncode != 0:
+            return None
+        # Automatic commits are only safe when the KiCad project itself is the
+        # git worktree. In a parent repository (for example PCBai's examples)
+        # `git add -A` would sweep unrelated user files into the command batch.
+        if Path(top_level.stdout.strip()).resolve() != root.resolve():
+            return None
+        subprocess.run(["git", "add", "-A", "--", "."], cwd=root, capture_output=True, check=False)
         status = subprocess.run(
             ["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True, check=False
         )

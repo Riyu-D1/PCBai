@@ -131,3 +131,14 @@ def test_git_commit_integration(project_dir):
         ["git", "log", "--oneline"], cwd=project_dir, capture_output=True, text=True
     )
     assert "pcbai: move_footprint" in log.stdout
+
+
+def test_git_commit_integration_skips_projects_nested_in_parent_repo(project_dir):
+    import subprocess
+
+    parent = project_dir.parent
+    subprocess.run(["git", "init"], cwd=parent, capture_output=True)
+    entry = apply_command(
+        project_dir, MoveFootprintCommand("R1", 5.0, 5.0), git_commit=True
+    )
+    assert entry.message is None
