@@ -203,6 +203,51 @@ def test_legacy_move_inverse_without_zone_snapshot_leaves_zone_untouched(tmp_pat
     assert serialized_zones() == before
 
 
+def test_move_and_flip_transform_embedded_zone_arcs_and_filled_copper(tmp_path):
+    from pcbai_core.gen import generate
+    from pcbai_core.kicad.sexpr import children, first_child, parse_file, write_file
+
+    spec_text = Path("examples/esp32s3-usbc-breakout/spec.yaml").read_text(encoding="utf-8")
+    result = generate(spec_text, tmp_path / "out", route=False)
+    assert result.ok, result.errors
+    project_root = tmp_path / "out"
+    pcb_path = next(project_root.glob("*.kicad_pcb"))
+    parsed = parse_file(pcb_path)
+    fp = next(node for node in children(parsed[0], "footprint") if "ESP32-S3-WROOM-1" in str(node[1]))
+    zone = children(fp, "zone")[0]
+    polygon = first_child(zone, "polygon")
+    assert polygon is not None
+    pts = first_child(polygon, "pts")
+    assert pts is not None
+    # KiCad polygonal geometry can carry arcs through start/mid/end points;
+    # filled polygons save the poured copper separately from the outline.
+    pts.append(["arc", ["start", "21", "14.4"], ["mid", "22", "15.4"], ["end", "23", "14.4"]])
+    zone.append(["filled_polygon", ["layer", "F.Cu"], ["pts", ["xy", "21", "14.4"]]])
+    write_file(pcb_path, parsed)
+
+    apply_command(project_root, MoveFootprintCommand("U3", 55.0, 47.15, 0.0))
+    parsed = parse_file(pcb_path)
+    fp = next(node for node in children(parsed[0], "footprint") if "ESP32-S3-WROOM-1" in str(node[1]))
+    zone = children(fp, "zone")[0]
+    polygon = first_child(zone, "polygon")
+    assert polygon is not None
+    arc = next(node for node in polygon if isinstance(node, list) and node and node[0] == "pts" for node in node if isinstance(node, list) and node and node[0] == "arc")
+    assert [[str(v) for v in point[1:3]] for point in arc[1:4]] == [["31", "19.4"], ["32", "20.4"], ["33", "19.4"]]
+    filled = first_child(zone, "filled_polygon")
+    assert filled is not None
+    filled_xy = next(node for node in filled if isinstance(node, list) and node and node[0] == "pts" for node in node if isinstance(node, list) and node and node[0] == "xy")
+    assert [str(filled_xy[1]), str(filled_xy[2])] == ["31", "19.4"]
+
+    apply_command(project_root, FlipFootprintCommand("U3"))
+    parsed = parse_file(pcb_path)
+    fp = next(node for node in children(parsed[0], "footprint") if "ESP32-S3-WROOM-1" in str(node[1]))
+    zone = children(fp, "zone")[0]
+    polygon = first_child(zone, "polygon")
+    assert polygon is not None
+    arc = next(node for node in polygon if isinstance(node, list) and node and node[0] == "pts" for node in node if isinstance(node, list) and node and node[0] == "arc")
+    assert [str(point[1]) for point in arc[1:4]] == ["79", "78", "77"]
+
+
 def test_flip_footprint_matches_kicad_embedded_zone_semantics(tmp_path):
     from pcbai_core.gen import generate
     from pcbai_core.kicad.sexpr import children, first_child, parse_file

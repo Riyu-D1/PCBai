@@ -63,20 +63,27 @@ def _inverse_rotate_kicad_point(x: float, y: float, rotation_deg: float) -> tupl
     return (x * c - y * s, x * s + y * c)
 
 
-def _embedded_zone_xy_nodes(fp: list[Node]) -> list[list[Node]]:
+def _zone_coordinate_nodes(zone: list[Node]) -> list[list[Node]]:
+    """Return coordinate nodes in zone outlines and saved filled copper."""
     nodes: list[list[Node]] = []
 
-    def walk(item: list[Node], inside_polygon: bool) -> None:
+    def walk(item: list[Node], inside_geometry: bool) -> None:
         for child in item:
             if not isinstance(child, list):
                 continue
             name = str(child[0]) if child else ""
-            if inside_polygon and name == "xy" and len(child) >= 3:
+            if inside_geometry and name in {"xy", "start", "mid", "end"} and len(child) >= 3:
                 nodes.append(child)
-            walk(child, inside_polygon or name == "polygon")
+            walk(child, inside_geometry or name in {"polygon", "filled_polygon"})
 
+    walk(zone, False)
+    return nodes
+
+
+def _embedded_zone_coordinate_nodes(fp: list[Node]) -> list[list[Node]]:
+    nodes: list[list[Node]] = []
     for zone in children(fp, "zone"):
-        walk(zone, False)
+        nodes.extend(_zone_coordinate_nodes(zone))
     return nodes
 
 
@@ -92,7 +99,7 @@ def _transform_embedded_zones(
     # KiCad 10 legacy board files store footprint-embedded zone polygons in
     # absolute board coordinates. Moving the footprint therefore has to move
     # those polygons too; pads and graphics remain footprint-local.
-    for xy in _embedded_zone_xy_nodes(fp):
+    for xy in _embedded_zone_coordinate_nodes(fp):
         try:
             board_x = float(str(xy[1]))
             board_y = float(str(xy[2]))
@@ -322,15 +329,10 @@ def _flip_node_in_place(fp: list[Node]) -> None:
         if new_rotation:
             root_at.append(num(new_rotation))
 
-    def mirror_zone_xy(nodes: list[Node]) -> None:
-        for item in nodes:
-            if not isinstance(item, list):
-                continue
-            if str(item[0]) == "xy" and len(item) >= 3:
-                with contextlib.suppress(TypeError, ValueError):
-                    item[1] = num(2 * origin_x - float(str(item[1])))
-            else:
-                mirror_zone_xy(item)
+    def mirror_zone_xy(zone: list[Node]) -> None:
+        for item in _zone_coordinate_nodes(zone):
+            with contextlib.suppress(TypeError, ValueError):
+                item[1] = num(2 * origin_x - float(str(item[1])))
 
     def walk(node: list[Node], is_root: bool, parent_head: str) -> None:
         for item in node:
