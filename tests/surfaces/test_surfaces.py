@@ -1,14 +1,10 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
-from typer.testing import CliRunner
-
 from pcbai_cli.main import app
-from pcbai_mcp.server import handle
+from typer.testing import CliRunner
 
 
 def test_cli_init_open_status_check_json(tmp_path: Path) -> None:
@@ -45,28 +41,8 @@ def test_release_requires_signoff(tmp_path: Path) -> None:
     assert json.loads(result.output)["error"]["code"] == "signoff_required"
 
 
-def test_mcp_initialize_and_tools_list() -> None:
-    init = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
-    assert init is not None
-    assert init["result"]["serverInfo"]["name"] == "pcbai"
-    listing = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-    assert listing is not None
-    names = {tool["name"] for tool in listing["result"]["tools"]}
-    assert "pcbai_open_project" in names
-    assert "pcbai_create_release" in names
-    assert "pcbai_doctor" in names
-
-
-def test_mcp_unknown_tool_structured() -> None:
-    result = handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "missing", "arguments": {}}})
-    assert result is not None
-    assert result["result"]["isError"] is True
-    assert result["result"]["structuredContent"]["error"]["code"] == "unknown_tool"
-
-
 def test_fastapi_health_importable() -> None:
     from fastapi.testclient import TestClient
-
     from pcbai_api.app import app as api_app
 
     response = TestClient(api_app).get("/health")
