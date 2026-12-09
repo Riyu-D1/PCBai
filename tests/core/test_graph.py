@@ -33,11 +33,11 @@ def test_placements(project_dir):
     assert r1.side == "Top"
     c1 = graph.placements["C1"]
     assert c1.side == "Bottom"
-    # R1 rotated 90°: pad 1 at local (-0.8, 0) -> rotated to (0, -0.8)
+    # KiCad positive rotation is clockwise in screen coordinates: pad 1 at local (-0.8, 0) -> (0, +0.8)
     pad1 = [p for p in graph.nets["GND"].pins if p.component_ref == "R1"][0]
     assert pad1.position_mm is not None
     assert abs(pad1.position_mm[0] - 10.0) < 1e-4
-    assert abs(pad1.position_mm[1] - 9.2) < 1e-4
+    assert abs(pad1.position_mm[1] - 10.8) < 1e-4
 
 
 def test_blank_project_empty_graph(blank_project_dir):
