@@ -31,7 +31,7 @@ The manager owns `<project>/.pcbai/PLAN.md`. Required sections:
 5. Decisions
 6. Open questions for human
 
-The current MCP `plan_read`/`plan_update` helpers operate on `pcbai.yaml`, not on this Markdown plan. That limitation is intentional in the documentation: agents must not claim that MCP currently manages `.pcbai/PLAN.md` for them.
+The MCP `plan_read`/`plan_update` helpers operate on this Markdown plan. Non-manager actors are append-only; project metadata remains in `pcbai.yaml`.
 
 ## The loop
 
@@ -69,52 +69,38 @@ Operational rules:
 | Firmware → hardware | pin conflicts: strapping, input-only, USB, voltage, pull-up/down, boot/reset |
 | Reviewer → manager | `ready for human sign-off` or numbered blockers with evidence |
 
-## Worked example: what was actually run
+## Worked example: what was actually run on the ESP32-S3 example
 
-This example is **not** a generated-board success story. It is a real smoke run performed on 2026-12-09 against a temporary test project containing only `R1` and `C1`, intentionally incomplete connectivity, and a fixture parts database. Its purpose is to show how the roles consume real outputs.
+This run was performed on 2026-12-09 against `examples/esp32s3-usbc-breakout`, the generated and routed example committed in this repository. It is evidence that the role loop can consume real PCBai outputs; it is not a generated-board success story, not a claim that six separate agents were run, and not evidence that the board works on hardware.
 
 Actual commands run:
 
 ```bash
-pcbai status /tmp/pcbai-evidence/demo --json
-pcbai check /tmp/pcbai-evidence/demo --json
-pcbai parts search 10k --project /tmp/pcbai-evidence/demo --json
-pcbai bom fit /tmp/pcbai-evidence/demo --json
-pcbai bom export /tmp/pcbai-evidence/demo --json
-pcbai cpl export /tmp/pcbai-evidence/demo --json
-pcbai erc /tmp/pcbai-evidence/demo --json
-pcbai drc /tmp/pcbai-evidence/demo --json
-pcbai render /tmp/pcbai-evidence/demo --json
-pcbai gerbers export /tmp/pcbai-evidence/demo --json
-pcbai gate run /tmp/pcbai-evidence/demo --json
-pcbai gate status /tmp/pcbai-evidence/demo --json
-pcbai pinmap /tmp/pcbai-evidence/demo --json
-pcbai fab-review /tmp/pcbai-evidence/demo --message /tmp/pcbai-evidence/demo/fab-message.txt --json
+pcbai status examples/esp32s3-usbc-breakout --json
+pcbai check examples/esp32s3-usbc-breakout --json
+pcbai bom fit examples/esp32s3-usbc-breakout --json
+pcbai gate status examples/esp32s3-usbc-breakout --json
+pcbai pinmap examples/esp32s3-usbc-breakout --json
+pcbai journal examples/esp32s3-usbc-breakout --json
 ```
 
 Actual facts returned:
 
-- `status`: 2 components, 2 nets, 2 placements, no journal entries, gate missing before the gate run.
-- `check`: 0 errors, 1 warning: `C1 (100nF) has no LCSC part number`.
-- `parts search 10k`: one fixture row `C25804` / `RC0603FR-0710KL`, package `0603`, stock field `123`, `source.fixture: true`.
-- `bom fit`: `R1` fitted to fixture `C25804`; `C1` remained unfitted because it had no LCSC assignment.
-- `bom export` and `cpl export`: real CSVs were written under `build/pcbai/order/`.
-- `erc`/`drc`/`render`/`gerbers export`: KiCad 10.0.8 was actually invoked; render and fabrication files were produced.
-- `gate run`: the gate was **blocked**, because DRC reported unconnected pads and the BOM had an unfitted line.
-- `pinmap`: files were written, but rows were empty because the test project has no `U1`; no MCU pinout was guessed.
-- `fab-review`: message text `R1 annular ring is too small.` produced an error finding for `R1` and a draft reply explicitly marked for human review.
+- `status`: 27 components, a generated project configuration, the stored `spec`, fixture provider configuration (`provider: fixture`, `database: fixture-parts.sqlite`), and existing firmware/gate/order/report artifact directories.
+- `check`: 0 errors and 7 warnings. All 7 warnings were `review_single_pin_net` for intentionally single-pin nets on USB-C SBU pins, USBLC6 pins, and the ESP32-S3R8-reserved IO35/IO36/IO37 pins.
+- `bom fit`: 19 BOM lines, all 19 `fitted`. The first line grouped C1/C2/C4 to fixture part `C19702` (`CL10A106KP8NNNC`) with `provider: fixture-sqlite` and `fixture: true` provenance. No live stock or price claim follows from that row.
+- `gate status`: `ready_for_signoff`, unsigned, with the report at `build/pcbai/gate/gate-report.json`. Because report/artifact files had changed after earlier artifact generation, the response also carried `invalidated_by: report or artifacts changed`; this is a caution state, not approval.
+- `pinmap`: wrote `pinmap.json`, `pins.h`, and `BOARD.md` under `build/pcbai/firmware/`; `pinmap.json` contained 53 rows for MCU ref `U3`, including repeated uses of the module's common pad 41 GND connections.
+- `journal`: 2 entries, both `generate_project` batches. The generation history is inspectable and undoable as whole batches rather than as opaque file edits.
 
-### How the roles would use those facts
+### How the six shipped roles use those facts
 
-The following role narration is a **worked interpretation of the actual outputs above**, not a claim that six separate agents were run:
-
-1. **Manager** records the goal, target quantity, and constraints in `.pcbai/PLAN.md`; current state is copied from `status` and `check`, including the C1 warning.
-2. **Cost** notes that `R1` has a fitted fixture part but fixture provenance means no live availability claim. `C1` cannot be costed until hardware assigns or selects a real LCSC part. Savings are `not estimated`.
-3. **Hardware** inspects the unfitted line and ERC/DRC findings. It does not approve ordering. If proposing a capacitor, it must use provider/search evidence and datasheet/package fit rather than guessing.
-4. **Coder** waits for an exact command-level change request. In this checkout, property/footprint/component/wire/label/outline/zone/track/via mutation commands are implemented with inverses; routing and LCSC library import remain explicitly unsupported rather than improvised.
-5. **Firmware** reads the generated pinmap files, sees empty rows because no MCU exists, and reports that there is no firmware pin scope in this test project.
-6. **Reviewer** reports `blocked`: unconnected DRC pads, unfitted C1, no valid signoff, and no proof that generated fabrication outputs are acceptable. The Gerber zip existing does not change that verdict.
-7. **Manager** stops before ordering or signing. The next specialist task would be bounded, for example: "Hardware: determine whether C1 should be assigned a 0603 100nF LCSC part; provide evidence and exact coder instructions."
+1. **Manager** records the current evidence in `.pcbai/PLAN.md`: strict KiCad ERC/DRC evidence is in `docs/progress.md`; `check` has no errors but 7 explicit single-pin-net warnings; the gate is ready but unsigned.
+2. **Hardware** reviews the warnings rather than treating zero errors as proof. In particular, IO35/IO36/IO37 are intentionally unavailable on the selected ESP32-S3R8 module variant, so single-pin nets there are expected rather than a routing instruction.
+3. **Cost** reports all 19 lines fitted only against frozen fixture data. It must repeat the fit with a current snapshot or configured live provider before any real purchasing decision.
+4. **Coder** has no mutation task in this run. If hardware requests one, it must use journalable commands and re-run ERC/DRC; the two existing `generate_project` journal entries show the expected batching model.
+5. **Firmware** consumes the 53-row pinmap and checks strapping/USB/PSRAM pins before writing pin definitions. Duplicate pad-41 rows represent multiple physical GND pads with the same pad number, not separate GPIOs.
+6. **Reviewer** would recommend human review, not automatic ordering: the fixture data is frozen, the gate is unsigned, the invalidation caution must be explained, and hardware has never been powered.
 
 ## Honest boundaries
 
@@ -122,4 +108,4 @@ The following role narration is a **worked interpretation of the actual outputs 
 - The generated artifacts were file outputs only; they were not accepted by JLCPCB.
 - The fixture part data is provenance-bearing test data, not live supplier data.
 - The blocked gate is the correct outcome. A ready gate would still require human review and explicit `gate sign`.
-- The deterministic generator, spec expander, router bridge, and LCSC library importer are not implemented in this checkout; CLI and MCP expose structured `not_implemented` failures for those surfaces.
+- The deterministic generator, spec expander, autorouter bridge, and undoable LCSC library importer are implemented, but their outputs remain drafts requiring KiCad/human review.

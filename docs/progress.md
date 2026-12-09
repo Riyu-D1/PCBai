@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-09 20:16 UTC
+Last updated: 2026-12-09 20:49 UTC
 
 ## Current status
 
@@ -32,7 +32,7 @@ The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiC
 - [x] Parts providers and fit scoring — fixture, snapshot reader/update flow, Open API client adapter, package normalization, fit scoring, provenance, and wiped-snapshot guards exist; public Bouni snapshot downloads were checksum/row-count verified locally, but the example gate uses the labelled fixture database
 - [x] Fab outputs — BOM/CPL/gerber helpers and a versioned release package with manifest/report copies exist and were produced for the ESP32-S3 example
 - [x] Gate — report, signoff, invalidation, stock blocking, artifact regeneration, pin-1 visual artifacts, missing-supplier findings, and project-configured provider selection exist; the example reached `ready_for_signoff` using fixture data
-- [x] Generation pipeline and block library — deterministic generation, placement, copper pours, autorouting, zone refill, and project-local symbol/footprint libraries implemented
+- [x] Generation pipeline and block library — deterministic generation, placement, copper pours, autorouting, zone refill, and project-local symbol/footprint libraries implemented; dense explicit-size placement fails explicitly rather than writing known footprint/keepout overlap (ADR 0009)
 - [x] Pinmap extraction and `pins.h`/`BOARD.md` generation — ESP32 example exports 53 rows using real U3 pin numbers/names
 - [x] Fab review deterministic parser and draft reply — covered by MCP/API tests
 - [x] CLI and MCP server — MCP has all required tool names through the official SDK; generation/routing/import are implemented rather than structured stubs
@@ -59,14 +59,14 @@ The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiC
 
 ## What passed locally
 
-- `PYTHONPATH=packages/core:packages/api:packages/cli:packages/mcp python3 -m pytest -q` → **329 passed, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 52.71 s.
+- `PYTHONPATH=packages/core:packages/api:packages/cli:packages/mcp python3 -m pytest -q` → **331 passed, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 42.17 s.
 - `python3 -m ruff check .` → **passed** after the generation-undo test import fix.
 - `python3 -m mypy` → **Success: no issues found in 66 source files**.
 - `cd packages/web && pnpm test` → **14 passed** in 0.859 s.
 - `cd packages/web && pnpm build` → production build **passed**, with only Vite chunk-size warnings.
 - `cd packages/router-bridge && node test/selftest.js` → **selftest passed**; bridge routed 2/2 test nets without degradation.
 - MCP exact inventory test confirms all 30 required tool names and the three required resource URIs are registered.
-- CI workflows now run the strict ESP32 ERC/DRC acceptance commands, the reusable `action.yml` check, fixture-backed gate/artifact verification, order-artifact upload, and a Playwright nine-screen capture as CI artifacts. The first GitHub run exposed two workflow/product issues (missing `.kicad_prl` when `pcbnew` is absent, and a curl-dependent server wait in the KiCad container); both are fixed locally but the updated workflow still has to prove itself on GitHub Actions.
+- CI workflows now run the strict ESP32 ERC/DRC acceptance commands, the reusable `action.yml` check, fixture-backed gate/artifact verification, order-artifact upload, and a Playwright nine-screen capture as CI artifacts. The first GitHub run exposed two workflow/product issues (missing `.kicad_prl` when `pcbnew` is absent, and a curl-dependent server wait in the KiCad container); both were fixed, and all three GitHub workflows passed on `b0e78b2` (`ci`, `kicad`, and `e2e`).
 
 ## ESP32-S3 example evidence
 
@@ -120,6 +120,7 @@ It captured all nine files `docs/screenshots/web-01-projects.png` through `web-0
 - Fifth Devin Review round: nine open findings handled (eight fixed, PLAN.md role finding rejected as the same local stdio trust model); fixes pushed through `686ca485f2a4c5a88ff07013e3cf8cfb6cc1294f`.
 - Sixth Devin Review round: two InteractiveHtmlBom findings fixed; fixes pushed through `5f610413b83dec275b59385de3f25bc3e9e862fb`.
 - Seventh Devin Review round: three open findings fixed (sanitized BOM filename, inline absolute parts database, mounting-hole dry-fit exclusion); fixes pushed through `f3c5d0ef0af4a128e35c31b03ffcdb75a0a2e29f`.
+- Eighth Devin Review round: three open findings fixed (move/rotate carrying embedded footprint zones, rotated keepout geometry passed to the autorouter, dense explicit-size placement failing explicitly instead of violating keepouts); fixes pushed through `b0e78b28421dacce6ca1cea8ad20fe3d5fc06f12`.
 
 ## Phase 3 evidence
 
@@ -169,7 +170,7 @@ Observed output on this VM: **507 components**, **761 nets**, **507 placements**
 - KiCanvas selection callbacks are not wired; the web component dropdown uses PCBai's real design graph instead.
 - Missing per-footprint 3D model reporting is unavailable because the exported GLB does not preserve a reliable model-source manifest.
 - Windows/macOS path handling is covered only by Linux-hosted unit tests; no real Windows or macOS host was available in this session.
-- Agent skills have not yet been exercised end-to-end by an external coding agent on a real hardware change.
+- Agent skills now have an ESP32-example run log in `docs/agents.md`, but they have not yet been exercised end-to-end by a separate external coding agent on a real hardware change.
 
 ## Next
 

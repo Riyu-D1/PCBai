@@ -122,6 +122,6 @@ def test_agents_doc_has_loop_and_honestly_labelled_worked_example() -> None:
     assert "Work example" not in text  # exact heading is "Worked example"
     assert "## Worked example: what was actually run" in text
     assert "generated-board success story" in text
-    assert "gate was **blocked**" in text
+    assert "`ready_for_signoff`, unsigned" in text
     assert "fixture" in text
     assert "six separate agents were run" in text
