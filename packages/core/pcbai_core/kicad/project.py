@@ -67,7 +67,8 @@ def init_project(path: str | Path, name: str | None = None, overwrite: bool = Fa
     sch = root / f"{board_name}.kicad_sch"
     pcb = root / f"{board_name}.kicad_pcb"
     pro = root / f"{board_name}.kicad_pro"
-    for target in (sch, pcb, pro):
+    pcbai_yaml = root / "pcbai.yaml"
+    for target in (sch, pcb, pro, pcbai_yaml):
         if target.exists() and not overwrite:
             raise ProjectError(f"refusing to overwrite existing file: {target}")
     shutil.copyfile(TEMPLATE_DIR / "blank.kicad_sch", sch)
