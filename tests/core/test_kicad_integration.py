@@ -51,3 +51,15 @@ def test_failed_report_run_removes_stale_output(tmp_path):
     out.write_text("{\"violations\":[]}", encoding="utf-8")
     cli.erc(tmp_path / "missing.kicad_sch", out)
     assert not out.exists()
+
+
+def test_bottom_render_uses_kicad10_side_flag(tmp_path):
+    fake = tmp_path / "kicad-cli"
+    fake.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake.chmod(0o755)
+    cli = KiCadCli(fake)
+    proc = cli.render(tmp_path / "board.kicad_pcb", tmp_path / "bottom.png", side="bottom")
+    args = proc.args
+    assert "--side" in args
+    assert "bottom" in args
+    assert "--bottom" not in args

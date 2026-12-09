@@ -143,7 +143,7 @@ class KiCadCli:
     def render(self, pcb: Path, output: Path, side: str = "top", width: int = 1600) -> subprocess.CompletedProcess[str]:
         args = ["pcb", "render", "--width", str(width), "--output", str(output)]
         if side == "bottom":
-            args.append("--bottom")
+            args.extend(["--side", "bottom"])
         args.append(str(pcb))
         return self.run(args, check=True)
 
