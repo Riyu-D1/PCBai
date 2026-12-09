@@ -357,6 +357,28 @@ def test_signoff_invalidated_when_source_file_changes(tmp_path):
     assert not validate_signoff(report_path)
 
 
+def test_signoff_rejects_source_files_edited_after_gate_run(tmp_path):
+    project = tmp_path / "proj"
+    project.mkdir()
+    sch = project / "proj.kicad_sch"
+    pcb = project / "proj.kicad_pcb"
+    sch.write_text("(kicad_sch (version 1))", encoding="utf-8")
+    pcb.write_text("(kicad_pcb (version 1))", encoding="utf-8")
+    from pcbai_core.fab.gate import _source_file_hashes
+
+    report = evaluate_gate(
+        GateReport(
+            project=str(project),
+            stock_ok=True,
+            source_file_sha256=_source_file_hashes({"project": str(project)}),
+        )
+    )
+    report_path = write_gate_report(report, tmp_path / "gate.json")
+    sch.write_text("(kicad_sch (version 2))", encoding="utf-8")
+    with pytest.raises(ValueError, match="rerun the gate"):
+        apply_signoff(report_path, "human:test")
+
+
 def test_signoff_valid_when_sources_unchanged(tmp_path):
     project = tmp_path / "proj"
     project.mkdir()

@@ -279,6 +279,7 @@ class GateReport(PCBaiModel):
     extended_part_count: int = 0
     estimated_parts_cost: CostEstimate | None = None
     artifacts: ArtifactSet = Field(default_factory=ArtifactSet)
+    source_file_sha256: dict[str, str] = Field(default_factory=dict)
     blocking: list[Finding] = Field(default_factory=list)
     status: GateStatus = GateStatus.blocked
 

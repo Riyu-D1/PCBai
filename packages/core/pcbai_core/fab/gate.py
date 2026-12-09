@@ -78,8 +78,21 @@ def _source_file_hashes(report: dict) -> dict[str, str]:
     return hashes
 
 
+def _source_files_match_report(report: dict) -> bool:
+    expected = report.get("source_file_sha256") or {}
+    return not expected or expected == _source_file_hashes(report)
+
+
+def _require_source_files_current(report: dict) -> None:
+    if not _source_files_match_report(report):
+        raise ValueError(
+            "source KiCad files changed after the gate report and fabrication artifacts were generated; rerun the gate before signing"
+        )
+
+
 def _write_signoff(report_path: Path, signer: str, output: Path) -> Path:
     report = json.loads(report_path.read_text(encoding="utf-8"))
+    _require_source_files_current(report)
     payload = {
         "signer": signer,
         "signed_at": datetime.now(timezone.utc).isoformat(),
@@ -108,6 +121,7 @@ def apply_signoff(report_path: str | Path, signer: str) -> GateReport:
     report = GateReport.model_validate_json(Path(report_path).read_text(encoding="utf-8"))
     if report.status != GateStatus.ready_for_signoff:
         raise ValueError("gate is not ready for signoff")
+    _require_source_files_current(report.model_dump(mode="json"))
     report.status = GateStatus.signed_off
     write_gate_report(report, report_path)
     rp = Path(report_path)
@@ -130,6 +144,7 @@ def validate_signoff(report_path: str | Path) -> bool:
         signoff.get("canonical_report_sha256") == _canonical_report_hash(report)
         and signoff.get("artifact_sha256") == _artifact_hashes(report, rp)
         and signoff.get("source_file_sha256", {}) == _source_file_hashes(report)
+        and _source_files_match_report(report)
         and report.get("status") == GateStatus.signed_off.value
     )
     return bool(valid)
@@ -250,6 +265,7 @@ def run_gate(
             for line in bom
         ) if bom else True,
         extended_part_count=sum(1 for line in bom if line.part and line.part.library_type == LibraryType.extended),
+        source_file_sha256=_source_file_hashes({"project": str(project.path)}),
         estimated_parts_cost=(
             CostEstimate(qty=boards, usd=round(total_cost, 4), source=f"{provider.name if provider else 'unavailable'}; supplier price tiers captured at provider fetch/snapshot time")
             if total_cost is not None
