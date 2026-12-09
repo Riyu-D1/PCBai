@@ -112,6 +112,13 @@ def test_parts_and_bom_commands_use_fixture_provider(tmp_path: Path) -> None:
     assert bom_csv.read_text().startswith("Comment,Designator,Footprint,LCSC Part #")
 
 
+    variant_result = runner.invoke(app, ["bom", "export", str(project), "--variant", "alt", "--json"])
+    assert variant_result.exit_code == 0, variant_result.output
+    variant_csv = Path(payload(variant_result)["data"]["bom_csv"])
+    assert variant_csv.name == "jlc-bom-alt.csv"
+    assert variant_csv != bom_csv
+
+
 def test_cpl_and_fab_review_are_real_file_producing_commands(tmp_path: Path) -> None:
     runner = CliRunner()
     project = make_project(tmp_path)

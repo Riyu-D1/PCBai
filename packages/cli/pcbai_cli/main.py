@@ -484,7 +484,7 @@ def bom_export(path: Path = PathArg, output: Path | None = typer.Option(None), b
 
     def work() -> dict[str, Any]:
         project = project_at(path)
-        target = output or artifact_dir(path, "order") / "jlc-bom.csv"
+        target = output or artifact_dir(path, "order") / (f"jlc-bom-{variant}.csv" if variant else "jlc-bom.csv")
         return {**export_bom(project, target, provider_for(project), boards=boards, margin=margin, variant=variant)}
 
     run_surface(work, json_output)
