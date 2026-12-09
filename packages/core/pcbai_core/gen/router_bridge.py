@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..models import RouterResult
@@ -49,7 +49,7 @@ def build_route_input(
     placements: dict[str, Placement],
     width: float,
     height: float,
-) -> dict:
+) -> dict[str, object]:
     """Serialize the board into the SimpleRouteJson-ish shape the bridge consumes."""
     pads = []
     comp_by_ref = {c.ref: c for c in design.components}
@@ -92,21 +92,33 @@ def build_route_input(
     }
 
 
+@dataclass
+class BridgeOutcome:
+    result: RouterResult
+    # raw router traces: [{net, points: [[x, y], ...], width_mm, layer}]
+    traces: list[dict[str, object]] = field(default_factory=list)
+
+
 def run_router(
     design: ExpandedDesign,
     placements: dict[str, Placement],
     width: float,
     height: float,
     timeout_s: int = 120,
-) -> RouterResult:
+) -> BridgeOutcome:
+    def unavailable(message: str) -> BridgeOutcome:
+        return BridgeOutcome(
+            RouterResult(
+                ok=False,
+                router="tscircuit",
+                unrouted_nets=sorted(design.nets.keys()),
+                message=message,
+            )
+        )
+
     ok, reason = bridge_available()
     if not ok:
-        return RouterResult(
-            ok=False,
-            router="tscircuit",
-            unrouted_nets=sorted(design.nets.keys()),
-            message=f"router unavailable: {reason}; board left as unrouted ratsnest",
-        )
+        return unavailable(f"router unavailable: {reason}; board left as unrouted ratsnest")
     entry = BRIDGE_DIR / "index.js"
     payload = build_route_input(design, placements, width, height)
     try:
@@ -119,32 +131,22 @@ def run_router(
             check=False,
         )
     except (subprocess.TimeoutExpired, OSError) as exc:
-        return RouterResult(
-            ok=False,
-            router="tscircuit",
-            unrouted_nets=sorted(design.nets.keys()),
-            message=f"router invocation failed: {exc}; board left as unrouted ratsnest",
-        )
+        return unavailable(f"router invocation failed: {exc}; board left as unrouted ratsnest")
     try:
         result = json.loads(proc.stdout or "{}")
     except json.JSONDecodeError:
-        return RouterResult(
-            ok=False,
-            router="tscircuit",
-            unrouted_nets=sorted(design.nets.keys()),
-            message=f"router returned invalid JSON: {(proc.stderr or proc.stdout)[:200]}",
-        )
+        return unavailable(f"router returned invalid JSON: {(proc.stderr or proc.stdout)[:200]}")
     if result.get("degraded"):
-        return RouterResult(
-            ok=False,
+        return unavailable(str(result.get("message", "router dependencies unavailable")))
+    raw_traces = result.get("traces")
+    traces: list[dict[str, object]] = list(raw_traces) if isinstance(raw_traces, list) else []
+    return BridgeOutcome(
+        RouterResult(
+            ok=bool(result.get("ok")),
             router="tscircuit",
-            unrouted_nets=sorted(design.nets.keys()),
-            message=str(result.get("message", "router dependencies unavailable")),
-        )
-    return RouterResult(
-        ok=bool(result.get("ok")),
-        router="tscircuit",
-        routed_nets=list(result.get("routed_nets", [])),
-        unrouted_nets=list(result.get("unrouted_nets", [])),
-        message=str(result.get("message", "")),
+            routed_nets=list(result.get("routed_nets", [])),
+            unrouted_nets=list(result.get("unrouted_nets", [])),
+            message=str(result.get("message", "")),
+        ),
+        traces,
     )

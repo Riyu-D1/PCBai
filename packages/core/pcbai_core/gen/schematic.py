@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid as uuidlib
 from dataclasses import dataclass
+from typing import cast
 
 from ..kicad.sexpr import Node, SAtom
 from .expand import ExpandedDesign
@@ -184,7 +185,7 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
                      ["at", str(ex), str(ey), "0"],
                      ["hide", "yes"],
                      ["effects", ["font", ["size", "1.27", "1.27"]]]],
-                    *[["pin", Q(pp.number), ["uuid", Q(_uuid())]] for pp in pinfo.pins],
+                    *cast(list[Node], [["pin", Q(pp.number), ["uuid", Q(_uuid())]] for pp in pinfo.pins]),
                     ["instances", ["project", Q(project),
                         ["path", Q("/" + root_uuid), ["reference", Q(f"#PWR{power_counter:04d}")], ["unit", "1"]]]],
                 ])
@@ -212,8 +213,8 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
                 driven.add(net)
     flag_x, flag_y = 20.32, 20.32
     for net in sorted(n for n in design.power_nets if n not in driven):
-        pinfo = lib.get("pcbai:PWR_FLAG")
-        if pinfo is None:
+        flag_info = lib.get("pcbai:PWR_FLAG")
+        if flag_info is None:
             break
         power_counter += 1
         ref = f"#FLG{power_counter:04d}"
@@ -244,7 +245,7 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
              ["at", str(flag_x), str(flag_y), "0"],
              ["hide", "yes"],
              ["effects", ["font", ["size", "1.27", "1.27"]]]],
-            *[["pin", Q(pp.number), ["uuid", Q(_uuid())]] for pp in pinfo.pins],
+            *cast(list[Node], [["pin", Q(pp.number), ["uuid", Q(_uuid())]] for pp in flag_info.pins]),
             ["instances", ["project", Q(project),
                 ["path", Q("/" + root_uuid), ["reference", Q(ref)], ["unit", "1"]]]],
         ])

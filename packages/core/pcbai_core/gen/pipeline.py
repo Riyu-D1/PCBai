@@ -12,7 +12,7 @@ from ..kicad.project import project_file_template
 from ..kicad.sexpr import child_value, write_file
 from ..models import RouterResult
 from .expand import expand_spec
-from .pcb import auto_board_size, build_pcb
+from .pcb import apply_traces, auto_board_size, build_pcb
 from .router_bridge import run_router
 from .schematic import build_schematic
 from .spec import validate_spec_text
@@ -68,8 +68,6 @@ def generate(
         sheetfile=sch_path.name,
         sheet_uuid=sheet_uuid,
     )
-    write_file(pcb_path, [pcb])
-    pro_path.write_text(json.dumps(project_file_template(board_name), indent=2) + "\n", encoding="utf-8")
 
     pcbai_yaml = {
         "version": 1,
@@ -88,15 +86,20 @@ def generate(
     )
 
     if route:
-        router = run_router(design, placements, width, height)
+        outcome = run_router(design, placements, width, height)
+        router = outcome.result
         result.router = router
         result.unrouted_nets = router.unrouted_nets
         if router.message:
             result.warnings.append(router.message)
-        # traces are only written back when the router produced them; an
-        # honest unrouted ratsnest is better than invented copper.
-        if router.ok and router.routed_nets:
-            pass  # trace write-back lands in a later milestone
+        # traces are written back only when the router actually produced
+        # them; an honest unrouted ratsnest is better than invented copper.
+        if router.ok and outcome.traces:
+            added = apply_traces(pcb, outcome.traces)
+            result.warnings.append(f"router wrote {added} trace segments")
     else:
         result.unrouted_nets = sorted(design.nets.keys())
+
+    write_file(pcb_path, [pcb])
+    pro_path.write_text(json.dumps(project_file_template(board_name), indent=2) + "\n", encoding="utf-8")
     return result

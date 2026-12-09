@@ -99,7 +99,7 @@ async function main() {
     const output = solved && solved.traces ? solved.traces : (autorouter.solvedRoutes || []);
     for (const trace of autorouter.getSolvedRoutes ? autorouter.getSolvedRoutes() : output) {
       if (!trace) continue;
-      const net = trace.connection?.name || trace.connectionName || "";
+      const net = (trace.connection && trace.connection.name) || trace.connectionName || "";
       if (net) routed.add(net);
       for (const wire of trace.route || trace.wires || []) {
         if (!wire.layer) continue;

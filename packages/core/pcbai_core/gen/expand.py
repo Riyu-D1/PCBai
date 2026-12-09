@@ -95,37 +95,44 @@ def expand_spec(spec: ValidatedSpec) -> ExpandedDesign:
                 uf.union(pk, ek)
 
     # spec-level connections merge ports
-    for conn in spec.connections:
-        a = ("__port__", conn["from"])
-        b = ("__port__", conn["to"])
+    for connection in spec.connections:
+        a = ("__port__", connection["from"])
+        b = ("__port__", connection["to"])
         uf.union(a, b)
 
     # resolve group names: prefer power net names, then port names, then internal
-    groups: dict[tuple[str, str], dict[str, set[str] | set[tuple[str, str]]]] = {}
+    class Group:
+        def __init__(self) -> None:
+            self.power: set[str] = set()
+            self.ports: set[str] = set()
+            self.nets: set[str] = set()
+            self.pins: set[tuple[str, str]] = set()
+
+    groups: dict[tuple[str, str], Group] = {}
 
     all_keys = set(uf.parent.keys())
     for key in sorted(all_keys):
         root = uf.find(key)
-        grp = groups.setdefault(root, {"power": set(), "port": set(), "net": set(), "pins": set()})
-        kind, name = key
-        if kind == "__power__":
-            grp["power"].add(name)  # type: ignore[index]
-        elif kind == "__port__":
-            grp["port"].add(name)  # type: ignore[index]
-        elif kind == "__net__":
-            grp["net"].add(name)  # type: ignore[index]
+        grp = groups.setdefault(root, Group())
+        kkey, kname = key
+        if kkey == "__power__":
+            grp.power.add(kname)
+        elif kkey == "__port__":
+            grp.ports.add(kname)
+        elif kkey == "__net__":
+            grp.nets.add(kname)
         else:
-            grp["pins"].add((kind, name))  # type: ignore[index]
+            grp.pins.add((kkey, kname))
 
     nets: dict[str, list[tuple[str, str]]] = {}
     pin_net: dict[tuple[str, str], str] = {}
     power_nets: set[str] = set()
     used_names: set[str] = set()
 
-    def pick_name(grp: dict[str, set[str] | set[tuple[str, str]]]) -> str:
-        power = sorted(grp["power"])  # type: ignore[arg-type]
-        ports = sorted(grp["port"])  # type: ignore[arg-type]
-        locals_ = sorted(grp["net"])  # type: ignore[arg-type]
+    def pick_name(grp: Group) -> str:
+        power = sorted(grp.power)
+        ports = sorted(grp.ports)
+        locals_ = sorted(grp.nets)
         if power:
             return power[0]
         if ports:
@@ -135,25 +142,25 @@ def expand_spec(spec: ValidatedSpec) -> ExpandedDesign:
         return "NET"
 
     for _root, grp in sorted(groups.items(), key=lambda kv: str(kv[0])):
-        pins = sorted(grp["pins"])  # type: ignore[arg-type]
-        if not pins:
+        grp_pins = sorted(grp.pins)
+        if not grp_pins:
             continue
         base = pick_name(grp)
-        name = base
+        net_name = base
         n = 2
-        while name in used_names:
-            name = f"{base}_{n}"
+        while net_name in used_names:
+            net_name = f"{base}_{n}"
             n += 1
-        used_names.add(name)
-        if grp["power"]:
-            power_nets.add(name)
-            if len(grp["power"]) > 1:
+        used_names.add(net_name)
+        if grp.power:
+            power_nets.add(net_name)
+            if len(grp.power) > 1:
                 warnings.append(
-                    f"net {name} merges multiple power nets: {sorted(grp['power'])} — check the spec connections"  # type: ignore[index]
+                    f"net {net_name} merges multiple power nets: {sorted(grp.power)} — check the spec connections"
                 )
-        nets[name] = [(ref, pin) for ref, pin in pins]
-        for ref, pin in pins:
-            pin_net[(ref, pin)] = name
+        nets[net_name] = [(ref, pin) for ref, pin in grp_pins]
+        for ref, pin in grp_pins:
+            pin_net[(ref, pin)] = net_name
 
     return ExpandedDesign(
         components=components,
