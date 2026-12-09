@@ -9,19 +9,27 @@ raw bytes.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Iterator, TypeAlias
+from typing import TypeAlias
 
-class Atom(str):
-    """String atom with its source quoting style preserved."""
 
-    def __new__(cls, value: str, quoted: bool = False) -> "Atom":
-        obj = str.__new__(cls, value)
-        obj.quoted = quoted
+class SAtom(str):
+    """A string atom that remembers whether it was quoted in the source file.
+
+    KiCad's grammar distinguishes quoted strings from bare symbols, so losing
+    this distinction produces files KiCad cannot read. SAtom compares equal to
+    plain strings, so existing comparisons and tests are unaffected.
+    """
+
+    def __new__(cls, value: str, quoted: bool = False) -> SAtom:
+        obj = super().__new__(cls, value)
+        obj.quoted = quoted  # type: ignore[attr-defined]
         return obj
 
 
+Atom: TypeAlias = str
 Node: TypeAlias = Atom | list["Node"]
 
 
@@ -112,7 +120,7 @@ def parse(text: str) -> list[Node]:
                 raise SexprError(f"unmatched ')' at {token.line}:{token.column}")
             stack.pop()
         else:
-            stack[-1].append(Atom(token.value, token.quoted))
+            stack[-1].append(SAtom(token.value, token.quoted))
     if len(stack) != 1:
         raise SexprError("unclosed '(' at end of file")
     return root
@@ -130,12 +138,33 @@ def quote(atom: str) -> str:
     return '"' + atom.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
 
+_NUMERIC_RE = None
+
+
+def _looks_numeric(atom: str) -> bool:
+    try:
+        float(atom)
+        return True
+    except ValueError:
+        return False
+
+
+_BARE_WORDS = {"yes", "no"}
+
+
 def atom_text(atom: str) -> str:
     if not atom:
         return '""'
-    if getattr(atom, "quoted", False) or needs_quote(atom):
+    if needs_quote(atom):
         return quote(atom)
-    return atom
+    if isinstance(atom, SAtom):
+        # Preserve the original quoting exactly; the source file knew best.
+        return quote(atom) if getattr(atom, "quoted", False) else atom
+    # New atoms (created by commands, not parsed): numbers and yes/no stay bare,
+    # everything else is quoted because most KiCad value positions expect strings.
+    if _looks_numeric(atom) or atom in _BARE_WORDS:
+        return atom
+    return quote(atom)
 
 
 def _inline(node: list[Node]) -> bool:
@@ -144,15 +173,24 @@ def _inline(node: list[Node]) -> bool:
     return all(not isinstance(item, list) for item in node)
 
 
+def head_text(atom: str) -> str:
+    """Render the keyword in head position of a node: always bare when possible."""
+    if isinstance(atom, SAtom) and getattr(atom, "quoted", False):
+        return quote(atom)
+    return quote(atom) if needs_quote(atom) else atom
+
+
 def write_node(node: Node, indent: int = 0) -> str:
-    pad = "  " * indent
+    "  " * indent
     if not isinstance(node, list):
         return atom_text(node)
     if not node:
         return "()"
     if _inline(node):
-        return "(" + " ".join(write_node(x, indent) for x in node) + ")"
-    lines = ["(" + write_node(node[0], indent)]
+        parts = [head_text(node[0]) if isinstance(node[0], str) else write_node(node[0], indent)]
+        parts.extend(write_node(x, indent) for x in node[1:])
+        return "(" + " ".join(parts) + ")"
+    lines = ["(" + (head_text(node[0]) if isinstance(node[0], str) else write_node(node[0], indent))]
     for item in node[1:]:
         if isinstance(item, list):
             rendered = write_node(item, indent + 1)

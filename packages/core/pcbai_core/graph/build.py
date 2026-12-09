@@ -10,7 +10,6 @@ from ..kicad.project import (
     footprint_reference,
     pcb_footprints,
     position,
-    property_value,
     schematic_symbols,
     symbol_reference,
 )
