@@ -408,7 +408,7 @@ def get_registered_bom(key: str, variant: str | None = None) -> JSONResponse:
                 line.model_copy(update={"fit": line.fit.model_copy(update={"notes": [str(provider_error)]})})
                 for line in lines
             ]
-        return fit_bom(graph, provider)
+        return fit_bom(graph, provider, variant=variant)
 
     return respond(work)
 

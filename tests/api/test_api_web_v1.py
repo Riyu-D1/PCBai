@@ -206,7 +206,17 @@ def test_bom_uses_configured_fixture_provider_and_preserves_provenance(tmp_path:
     project = tmp_path / "demo"
     assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
     fixtures = fixture_module()
-    (project / "demo.kicad_sch").write_text(fixtures.SCH_WITH_PARTS, encoding="utf-8")
+    sch = fixtures.SCH_WITH_PARTS
+    needle = '    (property "LCSC" "C25804" (at 100 106 0))\n'
+    sch = sch.replace(needle, needle + '''    (instances
+      (project "demo"
+        (path "/11111111-1111-1111-1111-111111111111"
+          (reference "R1")
+          (unit 1)
+          (variant (name "alt")
+            (field (name "LCSC") (value "C999999"))))))
+''', 1)
+    (project / "demo.kicad_sch").write_text(sch, encoding="utf-8")
     (project / "demo.kicad_pcb").write_text(fixtures.PCB_WITH_PARTS, encoding="utf-8")
     db = tmp_path / "parts.db"
     from pcbai_core.parts.fixture import initialize_fixture_db
@@ -227,3 +237,9 @@ def test_bom_uses_configured_fixture_provider_and_preserves_provenance(tmp_path:
     assert r1["fit"]["status"] == "fitted"
     assert r1["part"]["source"]["fixture"] is True
     assert r1["part"]["source"]["provider"] == "fixture-sqlite"
+
+    variant_response = client.get(f"/projects/{key}/bom?variant=alt", headers=auth())
+    assert variant_response.status_code == 200, variant_response.text
+    variant_r1 = next(line for line in variant_response.json()["data"] if line["designators"] == ["R1"])
+    assert variant_r1["lcsc"] == "C999999"
+    assert variant_r1["fit"]["status"] == "unfitted"
