@@ -150,8 +150,14 @@ class RouteNetCommand(BaseCommand):
             params["target_path"] = self.target_path
         return params
 
+    def _target(self, root: Path) -> Path:
+        if not self.target_path:
+            return root
+        target = Path(self.target_path)
+        return target if target.is_absolute() else root / target
+
     def _project(self, root: Path) -> Any:
-        return open_project(self.target_path or root)
+        return open_project(self._target(root))
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
         project = self._project(root)
@@ -180,7 +186,7 @@ class RouteNetCommand(BaseCommand):
         from ..gen.pipeline import route_project
 
         try:
-            self.result = route_project(self.target_path or root, router=self.router)
+            self.result = route_project(self._target(root), router=self.router)
         except BaseException:
             # Routing strips existing copper before invoking an external solver.
             # Cancellation or a solver crash is not a completed route command,

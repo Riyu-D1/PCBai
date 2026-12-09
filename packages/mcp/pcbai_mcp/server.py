@@ -934,7 +934,7 @@ def create_server() -> MCPServer:
             from pcbai_core.commands.pcb import RouteNetCommand
 
             project = state.require_project()
-            command = RouteNetCommand(router=router, target_path=str(project.pcb_path))
+            command = RouteNetCommand(router=router, target_path=project.pcb_path.name)
             entry = apply_command(project.path, command, actor="agent:mcp")
             result = dict(command.result or {})
             journal_entry = entry.model_dump(mode="json")
