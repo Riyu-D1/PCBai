@@ -501,6 +501,22 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, mo
     readonly_dir.chmod(0o755)
 
 
+def test_generate_project_cancellation_removes_new_project_root(tmp_path, monkeypatch):
+    import pcbai_core.gen.pipeline as pipeline
+
+    target = tmp_path / "new-project"
+
+    def cancelled_generate(spec_text, out_dir, route=True, overwrite=False):
+        out_dir.mkdir(parents=True)
+        (out_dir / "partial.txt").write_text("partial", encoding="utf-8")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pipeline, "generate", cancelled_generate)
+    with pytest.raises(KeyboardInterrupt):
+        GenerateProjectCommand("spec_version: 1").apply(target)
+    assert not target.exists()
+
+
 def test_generate_project_cancellation_in_current_directory(project_dir, monkeypatch):
     import pcbai_core.gen.pipeline as pipeline
 

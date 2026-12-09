@@ -234,6 +234,8 @@ def _rollback_failed_apply(root: Path, inverse: dict[str, Any]) -> None:
             _restore_tree(root, str(snapshot))
     else:
         _remove_tree(root)
+        with contextlib.suppress(FileNotFoundError):
+            root.rmdir()
 
 
 class GenerateProjectCommand(BaseCommand):
