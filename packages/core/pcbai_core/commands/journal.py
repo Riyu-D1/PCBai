@@ -29,7 +29,9 @@ KICAD_PROJECT_SUFFIXES = {".kicad_sch", ".kicad_pcb", ".kicad_pro"}
 
 def command_journal_root(root: Path) -> Path:
     path = Path(root)
-    return path.parent if path.suffix in KICAD_PROJECT_SUFFIXES else path
+    if path.suffix in KICAD_PROJECT_SUFFIXES and path.exists() and path.is_file():
+        return path.parent
+    return path
 
 
 def reject_ambiguous_undo_root(root: Path) -> None:

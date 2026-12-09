@@ -692,6 +692,16 @@ def test_generate_project_is_one_undoable_batch(tmp_path):
     assert entries[-1].command.params["undone_type"] == "generate_project"
 
 
+def test_generation_directory_with_kicad_suffix_journals_in_target(tmp_path):
+    spec_text = Path("examples/fast-test/spec.yaml").read_text(encoding="utf-8")
+    target = tmp_path / "generated.kicad_pcb"
+    apply_command(target, GenerateProjectCommand(spec_text, route=False))
+    assert (target / ".pcbai" / "journal.jsonl").exists()
+    undo_last(target)
+    assert not (target / "fast-test.kicad_sch").exists()
+    assert not (tmp_path / ".pcbai" / "journal.jsonl").exists()
+
+
 def test_generation_undo_preserves_files_added_after_generation(tmp_path):
     spec_text = Path("examples/fast-test/spec.yaml").read_text(encoding="utf-8")
     target = tmp_path / "generated"
