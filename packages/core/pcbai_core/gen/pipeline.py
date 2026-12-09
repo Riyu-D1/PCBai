@@ -16,7 +16,7 @@ from ..kicad.sexpr import Node, child_value, children, first_child, parse_file, 
 from ..models import RouterResult
 from .expand import ExpandedDesign, expand_spec
 from .pcb import Placement as GenPlacement
-from .pcb import apply_traces, auto_board_size, build_pcb
+from .pcb import PlacementError, apply_traces, auto_board_size, build_pcb, plan_placement
 from .router_bridge import run_router
 from .schematic import build_schematic
 from .spec import safe_project_filename_stem, validate_spec_text
@@ -231,6 +231,11 @@ def generate(
                 + "; choose an empty output directory or pass overwrite=True"
             ],
         )
+
+    try:
+        plan_placement(design, width, height)
+    except PlacementError as exc:
+        return GenerateResult(ok=False, project_dir=str(out), errors=[str(exc)])
 
     sch = build_schematic(design, project=board_name)
     sheet_uuid = child_value(sch, "uuid")

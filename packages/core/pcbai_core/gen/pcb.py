@@ -16,7 +16,7 @@ from typing import cast
 from ..kicad.sexpr import Node, children, first_child, node_name
 from .expand import ExpandedDesign
 from .schematic import B, Q
-from .symbols import load_footprint, load_library, rotate_kicad_point
+from .symbols import FootprintInfo, load_footprint, load_library, rotate_kicad_point
 
 
 def _uuid() -> str:
@@ -26,6 +26,10 @@ def _uuid() -> str:
 def _mm(value: float) -> str:
     text = f"{value:.4f}".rstrip("0").rstrip(".")
     return text if text != "-0" else "0"
+
+
+class PlacementError(ValueError):
+    """Raised when a spec cannot be placed without component/keepout overlap."""
 
 
 @dataclass
@@ -45,9 +49,9 @@ def plan_placement(
     The heuristic is intentionally simple: mounting holes in corners,
     connectors/headers along requested edges, modules near the centre, and
     everything else scan-packed on a coarse grid. Scan-packing tracks the
-    bounding boxes of parts already placed; when a dense design cannot be
-    packed without overlap, the fallback still stays inside the outline and
-    leaves DRC to report the overlap honestly.
+    bounding boxes and footprint keepouts of parts already placed. If a dense
+    design cannot be packed without overlap, placement fails explicitly rather
+    than silently writing a board that violates the keepout.
     """
     placements: dict[str, Placement] = {}
     margin = 5.0
@@ -58,8 +62,10 @@ def plan_placement(
 
     comps = sorted(design.components, key=sort_key)
     sizes: dict[str, tuple[float, float]] = {}
+    footprints: dict[str, FootprintInfo] = {}
     for comp in comps:
         fp = load_footprint(comp.footprint.split(":")[-1])
+        footprints[comp.ref] = fp
         sizes[comp.ref] = (max(fp.width_mm, 2.0), max(fp.height_mm, 2.0))
 
     def axis_size(ref: str, rotation: float) -> tuple[float, float]:
@@ -87,9 +93,29 @@ def plan_placement(
 
     occupied: list[tuple[float, float, float, float]] = []
 
-    def remember(ref: str, placement: Placement) -> None:
+    def placement_rects(ref: str, placement: Placement) -> list[tuple[float, float, float, float]]:
         w, h = axis_size(ref, placement.rotation)
-        occupied.append(bbox(placement.x, placement.y, w, h))
+        rects = [bbox(placement.x, placement.y, w, h)]
+        fp = footprints[ref]
+        # Keepout zones are exclusion geometry in their own right. They often
+        # sit inside the module bbox (as on ESP32 antenna areas), but treating
+        # them separately means a foreign pad can never be placed there even
+        # when a denser board defeats the simple scan-packer.
+        for keepout in fp.keepouts:
+            local_cx = (keepout.min_x + keepout.max_x) / 2
+            local_cy = (keepout.min_y + keepout.max_y) / 2
+            rel_x = local_cx - fp.center_x
+            rel_y = local_cy - fp.center_y
+            rx, ry = rotate_kicad_point(rel_x, rel_y, placement.rotation)
+            kw = keepout.max_x - keepout.min_x
+            kh = keepout.max_y - keepout.min_y
+            if int(placement.rotation) % 180:
+                kw, kh = kh, kw
+            rects.append(bbox(placement.x + rx, placement.y + ry, kw, kh))
+        return rects
+
+    def remember(ref: str, placement: Placement) -> None:
+        occupied.extend(placement_rects(ref, placement))
 
     # corner mounting holes first; extra holes use midpoint positions on the
     # left/right edges rather than pretending a fifth corner exists.
@@ -264,11 +290,13 @@ def plan_placement(
                 x += 1.0
             y += 1.0
         if scan_placement is None:
-            px = min(max(scan_x0, margin + w / 2), max(margin + w / 2, width - margin - w / 2))
-            py = min(max(scan_y0, margin + h / 2), max(margin + h / 2, height - margin - h / 2))
-            scan_placement = Placement(comp.ref, round(px, 3), round(py, 3), scan_rotation)
+            raise PlacementError(
+                f"cannot place {comp.ref} ({comp.footprint}) on a {width:g} × {height:g} mm board "
+                "without overlapping another footprint or keepout; increase board.size_mm"
+            )
         placements[comp.ref] = scan_placement
         remember(comp.ref, scan_placement)
+
     return placements
 
 def auto_board_size(design: ExpandedDesign) -> tuple[float, float]:

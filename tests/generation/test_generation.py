@@ -440,7 +440,7 @@ class TestBlocksStandalone:
             ]
         spec = {
             "spec_version": 1,
-            "board": {"name": "t", "size_mm": [30, 30], "layers": 2},
+            "board": {"name": "t", "size_mm": "auto", "layers": 2},
             "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.5, "source": "ldo"}]},
             "blocks": blocks,
             # VIN of the LDO must be driven or ERC (correctly) complains
@@ -705,3 +705,14 @@ def test_expanded_parts_fit_excludes_mounting_holes(tmp_path) -> None:
     rows = parts_fit_for_expanded_design(expand_spec(spec), FixturePartsProvider(db))
     assert rows
     assert all(not ref.startswith("H") for row in rows for ref in row["refs"])
+
+
+def test_too_dense_board_fails_instead_of_placing_parts_in_keepout(tmp_path):
+    from pcbai_core.gen.pipeline import generate
+
+    spec_text = (REPO / "examples" / "esp32s3-usbc-breakout" / "spec.yaml").read_text(encoding="utf-8")
+    spec_text = spec_text.replace("  - 90\n  - 70", "  - 90\n  - 60")
+    result = generate(spec_text, tmp_path / "out", route=False)
+    assert not result.ok
+    assert any("without overlapping another footprint or keepout" in error for error in result.errors)
+    assert not list((tmp_path / "out").glob("*.kicad_pcb"))
