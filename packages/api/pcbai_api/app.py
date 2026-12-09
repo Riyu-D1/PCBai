@@ -960,8 +960,9 @@ def route_board(path: str, router: str = "auto") -> JSONResponse:
         from pcbai_core.commands.journal import apply_command
         from pcbai_core.commands.pcb import RouteNetCommand
 
+        p = project(path)
         command = RouteNetCommand(router=router)
-        entry = apply_command(Path(path).expanduser(), command, actor="human:api")
+        entry = apply_command(p.path, command, actor="human:api")
         result = dict(command.result or {})
         result["journal_entry_id"] = entry.command.id
         return result

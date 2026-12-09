@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 from pathlib import Path
 
 import yaml
@@ -243,6 +244,19 @@ def test_bom_uses_configured_fixture_provider_and_preserves_provenance(tmp_path:
     variant_r1 = next(line for line in variant_response.json()["data"] if line["designators"] == ["R1"])
     assert variant_r1["lcsc"] == "C999999"
     assert variant_r1["fit"]["status"] == "unfitted"
+
+
+def test_legacy_route_accepts_kicad_file_path_and_journals_undo(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "fast-test"
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("build", "order", "fixture-parts.sqlite"))
+
+    response = client.post("/route", params={"path": str(target / "fast-test.kicad_pcb")}, headers=auth())
+    assert response.status_code == 200, response.text
+    journal = target / ".pcbai" / "journal.jsonl"
+    assert journal.exists()
+    assert "route_net" in journal.read_text(encoding="utf-8")
 
 
 def test_legacy_pinmap_library_and_fab_review_endpoints_are_real(tmp_path: Path, monkeypatch) -> None:
