@@ -54,13 +54,15 @@ def _component_from_footprint(fp: list) -> Component:
         if len(prop) >= 3 and isinstance(prop[1], str) and isinstance(prop[2], str):
             fields[prop[1]] = prop[2]
     uuid_node = first_child(fp, "uuid")
+    attr = first_child(fp, "attr") or []
+    attrs = {str(item) for item in attr[1:]}
     return Component(
         ref=ref,
         value=fields.get("Value", ""),
         footprint=footprint_name(fp),
-        dnp=first_child(fp, "dnp") is not None,
-        in_bom=not falsey(fields.get("in_bom", "yes")),
-        in_pos=not falsey(fields.get("in_pos", "yes")),
+        dnp=first_child(fp, "dnp") is not None or "dnp" in attrs,
+        in_bom=not falsey(fields.get("in_bom", "yes")) and "exclude_from_bom" not in attrs,
+        in_pos=not falsey(fields.get("in_pos", "yes")) and "exclude_from_pos_files" not in attrs,
         fields={k: v for k, v in fields.items() if k not in {"Reference", "Value"}},
         pcb_uuid=str(uuid_node[1]) if uuid_node and len(uuid_node) > 1 else None,
     )
