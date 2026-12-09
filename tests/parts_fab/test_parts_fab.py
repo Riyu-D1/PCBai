@@ -463,6 +463,31 @@ def test_run_gate_blank_project_writes_report_and_artifacts(tmp_path, monkeypatc
     assert gate_status(report_path)["status"] == "ready_for_signoff"
 
 
+@pytest.mark.integration
+def test_run_gate_without_supplier_still_writes_design_findings(tmp_path, monkeypatch):
+    from pcbai_core.fab import run_gate
+    from pcbai_core.kicad.project import open_project
+
+    monkeypatch.delenv("PCBAI_PARTS_FIXTURE", raising=False)
+    monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+    import runpy
+
+    fixtures = runpy.run_path(Path(__file__).parents[1] / "core" / "conftest.py")
+    project_dir = tmp_path / "demo"
+    project_dir.mkdir()
+    (project_dir / "demo.kicad_sch").write_text(fixtures["SCH_WITH_PARTS"], encoding="utf-8")
+    (project_dir / "demo.kicad_pcb").write_text(fixtures["PCB_WITH_PARTS"], encoding="utf-8")
+    (project_dir / "demo.kicad_pro").write_text(json.dumps(fixtures["PRO"]), encoding="utf-8")
+
+    report = run_gate(open_project(project_dir), boards=1, margin=0)
+    assert report.status == GateStatus.blocked
+    assert (project_dir / "build" / "pcbai" / "gate" / "gate-report.json").exists()
+    assert report.erc is not None
+    assert report.drc is not None
+    assert report.bom
+    assert any("parts provider unavailable" in note for note in report.bom[0].fit.notes)
+
+
 def test_jlc_adapter_omits_unknown_prices() -> None:
     from pcbai_core.parts.jlc_api import part_from_api
 

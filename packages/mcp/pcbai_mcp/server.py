@@ -742,16 +742,8 @@ def create_server() -> MCPServer:
             project = state.require_project()
             try:
                 provider = provider_for_project(project)
-            except ToolFailure as plan_error:
-                try:
-                    from pcbai_core.parts.select import provider_from_environment
-
-                    provider = provider_from_environment()
-                except Exception as env_error:
-                    raise ToolFailure(
-                        "backend_unavailable",
-                        f"no parts provider is configured in pcbai.yaml or the environment: {plan_error}; {env_error}",
-                    ) from env_error
+            except ToolFailure:
+                provider = None
             report = core_run_gate(project, boards=boards, margin=margin, provider=provider, write_artifacts=True)
             findings = report.erc.findings + report.drc.findings + report.parity.findings + report.dfm
             state.record_findings("gate", findings)

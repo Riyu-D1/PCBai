@@ -186,7 +186,12 @@ def run_gate(
     from pcbai_core.graph.build import build_design_graph
     from pcbai_core.kicad.cli import KiCadCli
     from pcbai_core.models import CostEstimate, LibraryType, Summary
-    from pcbai_core.parts import fit_bom, provider_from_environment
+    from pcbai_core.parts import (
+        bom_lines_from_graph,
+        fit_bom,
+        provider_from_environment,
+        provider_from_project,
+    )
     from pcbai_core.validators import check_dfm, check_parity, run_drc, run_erc
 
     from .project import export_bom, export_cpl, export_gerbers
@@ -198,8 +203,24 @@ def run_gate(
     drc = run_drc(cli, project.pcb_path, reports_dir, schematic_parity=True)
     parity = check_parity(graph)
     dfm = check_dfm(project.pcb_path, graph)
-    provider = provider or provider_from_environment()
-    bom = fit_bom(graph, provider, boards=boards, margin=margin)
+    provider_error: str | None = None
+    if provider is None:
+        try:
+            provider = provider_from_project(project)
+        except Exception as project_provider_error:
+            try:
+                provider = provider_from_environment()
+            except Exception as env_provider_error:
+                provider_error = (
+                    f"no parts provider is configured in pcbai.yaml or the environment: "
+                    f"{project_provider_error}; {env_provider_error}"
+                )
+    if provider is None:
+        bom = bom_lines_from_graph(graph)
+        for line in bom:
+            line.fit.notes.append(f"parts provider unavailable: {provider_error}")
+    else:
+        bom = fit_bom(graph, provider, boards=boards, margin=margin)
 
     total_cost: float | None = 0.0
     for line in bom:
@@ -230,7 +251,7 @@ def run_gate(
         ) if bom else True,
         extended_part_count=sum(1 for line in bom if line.part and line.part.library_type == LibraryType.extended),
         estimated_parts_cost=(
-            CostEstimate(qty=boards, usd=round(total_cost, 4), source=f"{provider.name}; supplier price tiers captured at provider fetch/snapshot time")
+            CostEstimate(qty=boards, usd=round(total_cost, 4), source=f"{provider.name if provider else 'unavailable'}; supplier price tiers captured at provider fetch/snapshot time")
             if total_cost is not None
             else None
         ),
