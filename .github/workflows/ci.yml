@@ -61,8 +61,8 @@ jobs:
         shell: bash
         run: |
           if [ -f packages/web/package.json ]; then
-            pnpm --filter pcbai-web test
-            pnpm --filter pcbai-web build
+            pnpm --filter @pcbai/web test
+            pnpm --filter @pcbai/web build
           else
             echo "packages/web does not exist yet; web checks skipped."
           fi

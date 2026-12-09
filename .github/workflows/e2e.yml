@@ -63,7 +63,7 @@ jobs:
         run: |
           if [ -f pnpm-lock.yaml ] && [ -f packages/web/package.json ]; then
             pnpm install --frozen-lockfile
-            pnpm --filter pcbai-web build
+            pnpm --filter @pcbai/web build
           else
             echo "Web package or lockfile absent; web end-to-end checks are not applicable."
           fi

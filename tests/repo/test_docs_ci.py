@@ -123,3 +123,12 @@ def test_docs_do_not_overclaim_validation():
     for phrase in forbidden:
         assert phrase not in combined
     assert "No PCBai-generated board has been ordered, assembled, or powered" in combined
+
+
+def test_ci_web_filter_matches_workspace_package():
+    package_name = '"@pcbai/web"'
+    assert package_name in read("packages/web/package.json")
+    for workflow in [".github/workflows/ci.yml", ".github/workflows/e2e.yml"]:
+        text = read(workflow)
+        assert "--filter pcbai-web" not in text
+        assert "--filter @pcbai/web" in text
