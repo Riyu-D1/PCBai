@@ -102,6 +102,7 @@ async function main() {
         center: { x: keepout.x, y: keepout.y },
         width: keepout.width || 1,
         height: keepout.height || 1,
+        ccwRotationDegrees: keepout.rotation || 0,
         connectedTo: [],
       });
     }

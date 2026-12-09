@@ -62,28 +62,22 @@ def build_route_input(
         origin_x = placement.x - rcx
         origin_y = placement.y - rcy
         for keepout_index, keepout in enumerate(fp.keepouts):
-            corners = [
-                (keepout.min_x, keepout.min_y),
-                (keepout.max_x, keepout.min_y),
-                (keepout.max_x, keepout.max_y),
-                (keepout.min_x, keepout.max_y),
-            ]
-            transformed = []
-            for lx, ly in corners:
-                rx, ry = rotate_kicad_point(lx, ly, rot)
-                if placement.side != "Top":
-                    rx = -rx
-                transformed.append((origin_x + rx, origin_y + ry))
-            min_x = min(x for x, _ in transformed)
-            max_x = max(x for x, _ in transformed)
-            min_y = min(y for _, y in transformed)
-            max_y = max(y for _, y in transformed)
+            local_cx = (keepout.min_x + keepout.max_x) / 2
+            local_cy = (keepout.min_y + keepout.max_y) / 2
+            rx, ry = rotate_kicad_point(local_cx, local_cy, rot)
+            if placement.side != "Top":
+                rx = -rx
+            # KiCad positive rotation is clockwise in the x/right, y/down PCB
+            # coordinate plane; tscircuit's ccwRotationDegrees uses the opposite
+            # numeric sign. A bottom-side mirror flips that sign again.
+            ccw_rotation = -rot if placement.side == "Top" else rot
             keepouts.append({
                 "id": f"{ref}.keepout{keepout_index}",
-                "x": round((min_x + max_x) / 2, 4),
-                "y": round((min_y + max_y) / 2, 4),
-                "width": round(max_x - min_x, 4),
-                "height": round(max_y - min_y, 4),
+                "x": round(origin_x + rx, 4),
+                "y": round(origin_y + ry, 4),
+                "width": round(keepout.max_x - keepout.min_x, 4),
+                "height": round(keepout.max_y - keepout.min_y, 4),
+                "rotation": round(ccw_rotation, 6),
                 "layers": keepout.layers,
             })
         for pad_index, pad in enumerate(fp.pads):

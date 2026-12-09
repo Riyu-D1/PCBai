@@ -643,7 +643,14 @@ def test_route_input_includes_footprint_keepout_obstacles(tmp_path):
     assert len(keepouts) == 1
     assert keepouts[0]["width"] == pytest.approx(48.0)
     assert keepouts[0]["height"] == pytest.approx(21.0)
+    assert keepouts[0]["rotation"] == pytest.approx(0.0)
     assert keepouts[0]["layers"] == ("F.Cu", "B.Cu")
+
+    rotated = {ref: Placement(p.ref, p.x, p.y, 45.0 if ref == "U3" else p.rotation, p.side) for ref, p in placements.items()}
+    rotated_keepout = build_route_input(design, rotated, 90, 70)["keepouts"][0]
+    assert rotated_keepout["width"] == pytest.approx(48.0)
+    assert rotated_keepout["height"] == pytest.approx(21.0)
+    assert rotated_keepout["rotation"] == pytest.approx(-45.0)
 
 
 def test_generated_project_contains_self_contained_libraries(tmp_path):
