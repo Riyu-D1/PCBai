@@ -55,6 +55,17 @@ def _type_name(value: Any) -> str:
     return type(value).__name__
 
 
+def safe_project_filename_stem(name: str) -> bool:
+    """Whether a project name is a single portable file-name stem."""
+    return (
+        bool(name.strip())
+        and name not in {".", ".."}
+        and "/" not in name
+        and "\\" not in name
+        and ":" not in name
+    )
+
+
 def validate_spec(data: Any) -> tuple[ValidatedSpec | None, list[str]]:
     errors: list[SpecError] = []
 
@@ -77,8 +88,14 @@ def validate_spec(data: Any) -> tuple[ValidatedSpec | None, list[str]]:
     if not isinstance(board, dict):
         err("board", "missing or not a mapping; expected e.g. board: {name: my-board, layers: 2}")
         board = {}
-    if not board.get("name"):
+    board_name = board.get("name")
+    if not board_name:
         err("board.name", "missing; give the board a name (used for file names)")
+    elif not isinstance(board_name, str) or not safe_project_filename_stem(board_name):
+        err(
+            "board.name",
+            "must be a plain file-name stem without path separators or ':'; it is not allowed to contain '/', '\\', or be '.'/'..'",
+        )
     size = board.get("size_mm", "auto")
     if size != "auto":
         if (

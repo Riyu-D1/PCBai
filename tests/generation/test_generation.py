@@ -225,6 +225,16 @@ class TestPipeline:
             assert result.unrouted_nets
             assert "ratsnest" in result.router.message or "unrouted" in result.router.message
 
+
+    def test_spec_board_name_cannot_escape_output_directory(self, tmp_path):
+        spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+        spec_text = spec_text.replace("name: fast-test", "name: ../escape")
+        result = generate(spec_text, tmp_path / "out", route=False)
+        assert not result.ok
+        assert "plain file-name stem" in result.errors[0]
+        assert not (tmp_path / "escape.kicad_sch").exists()
+        assert not (tmp_path / "out").exists()
+
     def test_generate_invalid_spec_reports_errors(self, tmp_path):
         result = generate("spec_version: 99\n", tmp_path / "out")
         assert not result.ok

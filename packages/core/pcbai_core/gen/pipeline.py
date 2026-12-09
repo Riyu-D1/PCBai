@@ -19,7 +19,7 @@ from .pcb import Placement as GenPlacement
 from .pcb import apply_traces, auto_board_size, build_pcb
 from .router_bridge import run_router
 from .schematic import build_schematic
-from .spec import validate_spec_text
+from .spec import safe_project_filename_stem, validate_spec_text
 from .symbols import FOOTPRINT_DIR, SYMBOL_LIB, load_footprint, rotate_kicad_point
 
 
@@ -193,6 +193,12 @@ def generate(
 
     board = spec.board
     board_name = name or str(board.get("name") or "pcbai-board")
+    if not safe_project_filename_stem(board_name):
+        return GenerateResult(
+            ok=False,
+            project_dir=str(out),
+            errors=["board.name must be a plain file-name stem without path separators or ':'"],
+        )
     design = expand_spec(spec)
 
     size = board.get("size_mm", "auto")
