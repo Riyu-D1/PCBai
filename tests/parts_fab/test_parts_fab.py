@@ -442,3 +442,22 @@ def test_project_bom_and_cpl_exports_use_real_project_data(tmp_path, monkeypatch
     text = cpl["cpl_csv"].read_text()
     assert "Designator,Mid X,Mid Y,Layer,Rotation" in text
     assert "R1" in text and "180" in text
+
+
+@pytest.mark.integration
+def test_run_gate_blank_project_writes_report_and_artifacts(tmp_path, monkeypatch):
+    from pcbai_core.fab import gate_status, run_gate
+    from pcbai_core.kicad.project import init_project
+
+    db = tmp_path / "gate-parts.sqlite"
+    initialize_fixture_db(db, [fixture_row()])
+    monkeypatch.setenv("PCBAI_PARTS_SNAPSHOT", str(db))
+    project_root = tmp_path / "blank-gate"
+    report = run_gate(init_project(project_root, name="blank-gate"), boards=1, margin=0)
+    assert report.status == GateStatus.ready_for_signoff
+    report_path = project_root / "build" / "pcbai" / "gate" / "gate-report.json"
+    assert report_path.exists()
+    assert Path(report.artifacts.bom_csv).exists()
+    assert Path(report.artifacts.cpl_csv).exists()
+    assert Path(report.artifacts.gerbers_zip).exists()
+    assert gate_status(report_path)["status"] == "ready_for_signoff"

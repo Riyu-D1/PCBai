@@ -2,7 +2,9 @@ from .export import export_fabrication_files
 from .gate import (
     apply_signoff,
     evaluate_gate,
+    gate_status,
     invalidate_signoff,
+    run_gate,
     signoff_gate,
     validate_signoff,
     write_gate_report,
@@ -23,6 +25,7 @@ __all__ = [
     "export_cpl",
     "export_fabrication_files",
     "export_gerbers",
+    "gate_status",
     "invalidate_signoff",
     "ReleasePackage",
     "parse_kicad_pos_csv",
@@ -33,5 +36,6 @@ __all__ = [
     "write_jlc_bom",
     "write_jlc_cpl",
     "rotation_corrections",
+    "run_gate",
     "write_manifest",
 ]

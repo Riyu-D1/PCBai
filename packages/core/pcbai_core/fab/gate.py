@@ -130,3 +130,113 @@ def invalidate_signoff(report_path: str | Path) -> GateReport:
 
 def artifact_set_from_paths(**kwargs: str | None) -> ArtifactSet:
     return ArtifactSet(**kwargs)
+
+
+def _price_for_qty(part: Any, qty: int) -> float | None:
+    if not part.price_tiers:
+        return None
+    tiers = sorted(part.price_tiers, key=lambda tier: tier.qty)
+    unit = None
+    for tier in tiers:
+        if qty >= tier.qty:
+            unit = tier.usd
+        else:
+            break
+    if unit is None:
+        unit = tiers[0].usd
+    return round(unit * qty, 6)
+
+
+def run_gate(
+    project: Any,
+    boards: int = 5,
+    margin: float = 0.2,
+    provider: Any | None = None,
+    write_artifacts: bool = True,
+) -> GateReport:
+    """Run the real pre-order gate for a KiCad project.
+
+    ERC/DRC remain delegated to external kicad-cli. Parts data comes only from
+    the configured provider and keeps fixture/snapshot provenance. Artifacts are
+    exported only when the first gate evaluation is not blocked.
+    """
+    from pcbai_core.graph.build import build_design_graph
+    from pcbai_core.kicad.cli import KiCadCli
+    from pcbai_core.models import CostEstimate, LibraryType, Summary
+    from pcbai_core.parts import fit_bom, provider_from_environment
+    from pcbai_core.validators import check_dfm, check_parity, run_drc, run_erc
+
+    from .project import export_bom, export_cpl, export_gerbers
+
+    graph = build_design_graph(project)
+    reports_dir = project.path / "build" / "pcbai" / "reports"
+    cli = KiCadCli.discover()
+    erc = run_erc(cli, project.sch_path, reports_dir)
+    drc = run_drc(cli, project.pcb_path, reports_dir, schematic_parity=True)
+    parity = check_parity(graph)
+    dfm = check_dfm(project.pcb_path, graph)
+    provider = provider or provider_from_environment()
+    bom = fit_bom(graph, provider, boards=boards, margin=margin)
+
+    total_cost: float | None = 0.0
+    for line in bom:
+        if line.part is None:
+            continue
+        qty = int(line.qty * boards * (1 + margin) + 0.999)
+        line_cost = _price_for_qty(line.part, qty)
+        if line_cost is None:
+            total_cost = None
+        elif total_cost is not None:
+            total_cost += line_cost
+    if total_cost == 0.0 and not any(line.part and line.part.price_tiers for line in bom):
+        total_cost = None
+
+    report = GateReport(
+        project=str(project.path),
+        kicad_version=str(project.kicad_version) if project.kicad_version else None,
+        erc=Summary.from_findings(erc),
+        drc=Summary.from_findings(drc),
+        parity=Summary.from_findings(parity),
+        dfm=dfm,
+        bom=bom,
+        stock_ok=all(line.fit.status == FitStatus.fitted or line.fit.status == FitStatus.dnp for line in bom),
+        extended_part_count=sum(1 for line in bom if line.part and line.part.library_type == LibraryType.extended),
+        estimated_parts_cost=(
+            CostEstimate(qty=boards, usd=round(total_cost, 4), source=f"{provider.name}; supplier price tiers captured at provider fetch/snapshot time")
+            if total_cost is not None
+            else None
+        ),
+    )
+    evaluate_gate(report)
+    if write_artifacts and report.status == GateStatus.ready_for_signoff:
+        artifact_dir = project.path / "build" / "pcbai" / "order"
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        bom_result = export_bom(project, artifact_dir / "jlc-bom.csv", provider, boards, margin)
+        cpl_result = export_cpl(project, artifact_dir / "jlc-cpl.csv")
+        gerbers = export_gerbers(project, artifact_dir)
+        report.artifacts = ArtifactSet(
+            gerbers_zip=str(gerbers["zip"]),
+            bom_csv=str(bom_result["bom_csv"]),
+            cpl_csv=str(cpl_result["cpl_csv"]),
+        )
+    gate_dir = project.path / "build" / "pcbai" / "gate"
+    write_gate_report(report, gate_dir / "gate-report.json")
+    return report
+
+
+def gate_status(report_path: str | Path) -> dict[str, Any]:
+    rp = Path(report_path)
+    if not rp.exists():
+        return {"status": "missing", "signed_off": False, "invalidated_by": "no gate report"}
+    if not validate_signoff(rp):
+        report = invalidate_signoff(rp)
+        invalidated = "report or artifacts changed" if report.status != GateStatus.signed_off else None
+    else:
+        report = GateReport.model_validate_json(rp.read_text(encoding="utf-8"))
+        invalidated = None
+    return {
+        "status": report.status.value,
+        "signed_off": report.status == GateStatus.signed_off,
+        "invalidated_by": invalidated,
+        "report": str(rp),
+    }
