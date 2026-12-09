@@ -8,6 +8,152 @@ import pytest
 
 TEMPLATE_DIR = Path(__file__).parents[2] / "packages" / "core" / "pcbai_core" / "kicad" / "templates"
 
+DEVICE_SYMBOL_LIBRARY = """(kicad_symbol_lib
+  (version 20251024)
+  (generator "pcbai-test-fixture")
+  (symbol "R"
+  	(pin_numbers
+  		(hide yes)
+  	)
+  	(pin_names
+  		(offset 0)
+  	)
+  	(exclude_from_sim no)
+  	(in_bom yes)
+  	(on_board yes)
+  	(in_pos_files yes)
+  	(duplicate_pin_numbers_are_jumpers no)
+  	(property "Reference" "R"
+  		(at 2.032 0 90)
+  		(show_name no)
+  		(do_not_autoplace no)
+  		(effects
+  			(font
+  				(size 1.27 1.27)
+  			)
+  		)
+  	)
+  	(property "Value" "R"
+  		(at 0 0 90)
+  		(show_name no)
+  		(do_not_autoplace no)
+  		(effects
+  			(font
+  				(size 1.27 1.27)
+  			)
+  		)
+  	)
+  	(property "Footprint" ""
+  		(at -1.778 0 90)
+  		(show_name no)
+  		(do_not_autoplace no)
+  		(hide yes)
+  		(effects
+  			(font
+  				(size 1.27 1.27)
+  			)
+  		)
+  	)
+  	(property "Datasheet" ""
+  		(at 0 0 0)
+  		(show_name no)
+  		(do_not_autoplace no)
+  		(hide yes)
+  		(effects
+  			(font
+  				(size 1.27 1.27)
+  			)
+  		)
+  	)
+  	(property "Description" "Resistor"
+  		(at 0 0 0)
+  		(show_name no)
+  		(do_not_autoplace no)
+  		(hide yes)
+  		(effects
+  			(font
+  				(size 1.27 1.27)
+  			)
+  		)
+  	)
+  	(property "ki_keywords" "R res resistor"
+  		(at 0 0 0)
+  		(show_name no)
+  		(do_not_autoplace no)
+  		(hide yes)
+  		(effects
+  			(font
+  				(size 1.27 1.27)
+  			)
+  		)
+  	)
+  	(property "ki_fp_filters" "R_*"
+  		(at 0 0 0)
+  		(show_name no)
+  		(do_not_autoplace no)
+  		(hide yes)
+  		(effects
+  			(font
+  				(size 1.27 1.27)
+  			)
+  		)
+  	)
+  	(symbol "R_0_1"
+  		(rectangle
+  			(start -1.016 -2.54)
+  			(end 1.016 2.54)
+  			(stroke
+  				(width 0.254)
+  				(type default)
+  			)
+  			(fill
+  				(type none)
+  			)
+  		)
+  	)
+  	(symbol "R_1_1"
+  		(pin passive line
+  			(at 0 3.81 270)
+  			(length 1.27)
+  			(name ""
+  				(effects
+  					(font
+  						(size 1.27 1.27)
+  					)
+  				)
+  			)
+  			(number "1"
+  				(effects
+  					(font
+  						(size 1.27 1.27)
+  					)
+  				)
+  			)
+  		)
+  		(pin passive line
+  			(at 0 -3.81 90)
+  			(length 1.27)
+  			(name ""
+  				(effects
+  					(font
+  						(size 1.27 1.27)
+  					)
+  				)
+  			)
+  			(number "2"
+  				(effects
+  					(font
+  						(size 1.27 1.27)
+  					)
+  				)
+  			)
+  		)
+  	)
+  	(embedded_fonts no)
+  )
+)
+"""
+
 SCH_WITH_PARTS = """(kicad_sch
   (version 20250114)
   (generator "eeschema")
@@ -97,6 +243,7 @@ def project_dir(tmp_path: Path) -> Path:
     (root / "demo.kicad_sch").write_text(SCH_WITH_PARTS, encoding="utf-8")
     (root / "demo.kicad_pcb").write_text(PCB_WITH_PARTS, encoding="utf-8")
     (root / "demo.kicad_pro").write_text(json.dumps(PRO), encoding="utf-8")
+    (root / "Device.kicad_sym").write_text(DEVICE_SYMBOL_LIBRARY, encoding="utf-8")
     (root / ".pcbai").mkdir()
     return root
 
@@ -108,5 +255,6 @@ def blank_project_dir(tmp_path: Path) -> Path:
     shutil.copyfile(TEMPLATE_DIR / "blank.kicad_sch", root / "blank.kicad_sch")
     shutil.copyfile(TEMPLATE_DIR / "blank.kicad_pcb", root / "blank.kicad_pcb")
     (root / "blank.kicad_pro").write_text(json.dumps(PRO), encoding="utf-8")
+    (root / "Device.kicad_sym").write_text(DEVICE_SYMBOL_LIBRARY, encoding="utf-8")
     (root / ".pcbai").mkdir()
     return root

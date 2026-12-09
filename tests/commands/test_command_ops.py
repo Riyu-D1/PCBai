@@ -190,9 +190,12 @@ def test_add_component_and_undo(project_dir):
     )
     text = sch_text(project_dir)
     assert '"R2"' in text and "C23186" in text
+    assert '(symbol "Device:R"' in text
+    assert '(pin passive line' in text
     undo_last(project_dir)
     text = sch_text(project_dir)
     assert '"R2"' not in text
+    assert '(symbol "Device:R"' not in text
 
 
 def test_add_component_duplicate_ref_raises(project_dir):

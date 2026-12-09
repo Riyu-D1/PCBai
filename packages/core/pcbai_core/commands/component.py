@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import os
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +25,85 @@ from .base import (
     serialize_node,
     set_property,
 )
+
+
+def _embedded_symbol_definition(sch_root: list[Node], lib_id: str) -> list[Node] | None:
+    lib_symbols = first_child(sch_root, "lib_symbols")
+    if lib_symbols is None:
+        return None
+    for symbol in children(lib_symbols, "symbol"):
+        if len(symbol) >= 2 and str(symbol[1]) == lib_id:
+            return symbol
+    return None
+
+
+def _symbol_library_candidates(project_root: Path, library: str) -> list[Path]:
+    names = []
+    for base in (
+        project_root,
+        project_root / "symbols",
+        *[Path(p) for p in (os.environ.get("KICAD_SYMBOL_DIR"), os.environ.get("KICAD10_SYMBOL_DIR")) if p],
+        Path("/usr/share/kicad/symbols"),
+        Path("/usr/local/share/kicad/symbols"),
+        Path("/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols"),
+    ):
+        names.append(base / f"{library}.kicad_sym")
+    return names
+
+
+def _load_symbol_definition(project_root: Path, lib_id: str) -> list[Node]:
+    if ":" not in lib_id:
+        raise CommandError(f"lib_id {lib_id!r} must be in Library:Symbol form")
+    library, symbol_name = lib_id.split(":", 1)
+    for candidate in _symbol_library_candidates(project_root, library):
+        if not candidate.exists():
+            continue
+        try:
+            parsed = parse_file(candidate)
+        except Exception as exc:
+            raise CommandError(f"cannot parse symbol library {candidate}: {exc}") from exc
+        root_node = parsed[0]
+        if not isinstance(root_node, list):
+            continue
+        for symbol in children(root_node, "symbol"):
+            if len(symbol) >= 2 and str(symbol[1]) == symbol_name:
+                definition = copy.deepcopy(symbol)
+                definition[1] = q(lib_id)
+                return definition
+    raise CommandError(
+        f"symbol definition for {lib_id!r} was not found in the schematic, project, or installed KiCad symbol libraries"
+    )
+
+
+def _ensure_lib_symbols(sch_root: list[Node]) -> list[Node]:
+    lib_symbols = first_child(sch_root, "lib_symbols")
+    if lib_symbols is not None:
+        return lib_symbols
+    lib_symbols = [b("lib_symbols")]
+    first_symbol = next((node for node in sch_root if isinstance(node, list) and node and node[0] == "symbol"), None)
+    sheet_instances = first_child(sch_root, "sheet_instances")
+    anchor = first_symbol if first_symbol is not None else sheet_instances
+    insert_at(sch_root, sch_root.index(anchor) if anchor is not None else len(sch_root), lib_symbols)
+    return lib_symbols
+
+
+def _ensure_symbol_definition(project_root: Path, sch_root: list[Node], lib_id: str) -> bool:
+    if _embedded_symbol_definition(sch_root, lib_id) is not None:
+        return False
+    lib_symbols = _ensure_lib_symbols(sch_root)
+    lib_symbols.append(_load_symbol_definition(project_root, lib_id))
+    return True
+
+
+def _remove_symbol_definition(sch_root: list[Node], lib_id: str) -> None:
+    lib_symbols = first_child(sch_root, "lib_symbols")
+    if lib_symbols is None:
+        return
+    for symbol in list(children(lib_symbols, "symbol")):
+        if len(symbol) >= 2 and str(symbol[1]) == lib_id:
+            lib_symbols.remove(symbol)
+            return
+
 
 # Keys that must not be mirrored onto the pcb footprint node: "Footprint" is
 # schematic-only metadata (the pcb's footprint link is the node head itself).
@@ -446,7 +527,13 @@ class AddComponentCommand(BaseCommand):
         assert isinstance(sch_root, list)
         if find_symbol(sch_root, self.ref) is not None:
             raise CommandError(f"component {self.ref} already exists in the schematic")
-        return {"ref": self.ref, "sch_uuid": None}
+        if _embedded_symbol_definition(sch_root, self.lib_id) is None:
+            # Validate before mutating that the definition can actually be embedded.
+            _load_symbol_definition(project.path, self.lib_id)
+            added_lib_symbol = True
+        else:
+            added_lib_symbol = False
+        return {"ref": self.ref, "sch_uuid": None, "added_lib_symbol": added_lib_symbol}
 
     def _symbol_node(self, uuid: str) -> list[Node]:
         node: list[Node] = [
@@ -479,6 +566,9 @@ class AddComponentCommand(BaseCommand):
         assert isinstance(sch_root, list)
         if find_symbol(sch_root, self.ref) is not None:
             raise CommandError(f"component {self.ref} already exists in the schematic")
+        added_lib_symbol = _ensure_symbol_definition(project.path, sch_root, self.lib_id)
+        if "added_lib_symbol" not in self.inverse:
+            self.inverse["added_lib_symbol"] = added_lib_symbol
         uuid = self.inverse.get("sch_uuid") or new_uuid()
         self.inverse["sch_uuid"] = uuid
         sheet_instances = first_child(sch_root, "sheet_instances")
@@ -495,6 +585,8 @@ class AddComponentCommand(BaseCommand):
         assert isinstance(sch_root, list)
         if not remove_by_uuid(sch_root, "symbol", self.inverse["sch_uuid"]):
             raise CommandError(f"cannot undo add_component: symbol uuid {self.inverse['sch_uuid']} not found")
+        if self.inverse.get("added_lib_symbol"):
+            _remove_symbol_definition(sch_root, self.lib_id)
         write_file(project.sch_path, parsed)
 
     @classmethod
