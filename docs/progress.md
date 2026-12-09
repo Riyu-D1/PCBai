@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-09 19:12 UTC
+Last updated: 2026-12-09 20:05 UTC
 
 ## Current status
 
@@ -48,16 +48,24 @@ The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiC
 - [~] Structured edit coverage, SSE behavior, and interactive depth have tests but still need broader real-project use review
 
 ### Phase 3 — Hardening and breadth
-- [ ] Second example, diff, performance, platform tests — not complete
+- [x] Second example — `examples/fast-test` is generated and KiCad-validated; evidence below
+- [x] KiKit panelization option — `pcbai panelize` invokes external KiKit; locally validated with KiKit 1.8.1 in `/tmp/kikit-venv`
+- [x] InteractiveHtmlBom option — `pcbai ibom` invokes external `generate_interactive_bom`; locally validated with InteractiveHtmlBom 2.12.0 in `/tmp/kikit-venv`
+- [x] Netlist/placement diff between git revisions — `pcbai diff <rev>` compares authoritative KiCad-exported schematic netlists, PCB pad connectivity, placements, values, and footprints; hierarchical child sheets are staged from git revisions
+- [x] KiCad 10 design-variant BOM read support — component-level `dnp`, BOM/POS flags, Value/Footprint/LCSC field overrides are applied through CLI/API BOM fitting; sheet-level variants and pin-map overrides are documented limitations
+- [x] KiCad 11 IPC adapter detection + docs — `pcbai doctor` reports socket/pipe environment, `kipy`, and CLI `api-server` availability; local KiCad 10.0.8 does not provide the IPC server
+- [x] Performance — reproducible 507-component benchmark script exists at `scripts/benchmark-performance.py`; measured numbers below
+- [x] Windows/macOS path handling — unit coverage exists for spaces/unicode, `~`, project-relative databases, and platform-native candidate paths; actual Windows/macOS hosts were not available here
 
 ## What passed locally
 
-- `PYTHONPATH=packages/core:packages/api:packages/cli:packages/mcp python3 -m pytest -q` → **301 passed, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 37.23 s.
+- `PYTHONPATH=packages/core:packages/api:packages/cli:packages/mcp python3 -m pytest -q` → **325 passed, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 43.98 s.
 - `python3 -m ruff check .` → **passed** after the generation-undo test import fix.
-- `python3 -m mypy` → **Success: no issues found in 62 source files**.
+- `python3 -m mypy` → **Success: no issues found in 66 source files**.
 - `cd packages/web && pnpm test` → **14 passed** in 0.859 s.
 - `cd packages/web && pnpm build` → production build **passed**, with only Vite chunk-size warnings.
 - MCP exact inventory test confirms all 30 required tool names and the three required resource URIs are registered.
+- CI workflows now run the strict ESP32 ERC/DRC acceptance commands, the reusable `action.yml` check, fixture-backed gate/artifact verification, order-artifact upload, and a Playwright nine-screen capture as CI artifacts; this workflow change still has to prove itself on GitHub Actions.
 
 ## ESP32-S3 example evidence
 
@@ -109,6 +117,47 @@ It captured all nine files `docs/screenshots/web-01-projects.png` through `web-0
 - Third Devin Review round: all ten findings resolved; fixes pushed through `4be8d0a0cbdddd0693bdd3bd8f8f654da9f74993`.
 - Fourth Devin Review round: eight open findings handled (seven fixed, security signoff finding rejected as the specified local MCP trust model); fixes pushed through `63472bfe4f1135b2bf6e497883a08b59f8bc3f21`.
 - Fifth Devin Review round: nine open findings handled (eight fixed, PLAN.md role finding rejected as the same local stdio trust model); fixes pushed through `686ca485f2a4c5a88ff07013e3cf8cfb6cc1294f`.
+- Sixth Devin Review round: two InteractiveHtmlBom findings fixed; fixes pushed through `5f610413b83dec275b59385de3f25bc3e9e862fb`.
+- Seventh Devin Review round: three open findings fixed (sanitized BOM filename, inline absolute parts database, mounting-hole dry-fit exclusion); fixes pushed through `f3c5d0ef0af4a128e35c31b03ffcdb75a0a2e29f`.
+
+## Phase 3 evidence
+
+Commands/tests run on 2026-12-09:
+
+```bash
+cd examples/fast-test
+kicad-cli sch erc fast-test.kicad_sch --output /tmp/fast-erc.json --format json
+kicad-cli pcb drc fast-test.kicad_pcb --output /tmp/fast-drc.json --format json
+```
+
+Both commands exited **0**; ERC violations **0**, DRC violations **0**, DRC unconnected items **0**, schematic parity items **0**.
+
+Integration commands validated locally with explicit executables:
+
+```bash
+PCBAI_KIKIT=/tmp/kikit-venv/bin/kikit pcbai panelize examples/fast-test --json
+PCBAI_INTERACTIVE_HTML_BOM=/tmp/kikit-venv/bin/generate_interactive_bom pcbai ibom examples/fast-test --json
+```
+
+They wrote `build/pcbai/order/fast-test-panel.kicad_pcb` and `build/pcbai/order/ibom/fast-test.html` respectively. These generated paths are gitignored.
+
+Diff/variant/path coverage commands:
+
+```bash
+python3 -m pytest -q tests/core/test_diff.py
+python3 -m pytest -q tests/parts_fab/test_parts_fab.py::test_kicad10_component_variants_are_applied_to_bom
+python3 -m pytest -q tests/core/test_paths.py
+```
+
+At the points run, these reported **5 passed**, **1 passed**, and **4 passed** respectively. The diff tests require local `kicad-cli` because the implementation uses KiCad's own exported netlist rather than PCBai's connectivity guess.
+
+Performance command:
+
+```bash
+PYTHONPATH=packages/core python3 scripts/benchmark-performance.py --led-count 250 --runs 5
+```
+
+Observed output on this VM: **507 components**, **761 nets**, **507 placements**; generation **23.305 s**; design-graph parse median **1.328 s** over five runs (`1.751, 1.375, 1.328, 1.324, 1.253`); KiCad render **1.45 s** to a **76,815-byte** PNG. The board/render were temporary benchmark outputs, not hardware validation.
 
 ## What failed / is not yet proven
 
@@ -116,15 +165,15 @@ It captured all nine files `docs/screenshots/web-01-projects.png` through `web-0
 - The ESP32-S3 example still has one KiCad `lib_footprint_mismatch` warning; it is documented rather than suppressed.
 - No JLC Open API live access; no credentials were provided or used. Recorded/public snapshot/fixture tests only.
 - The example gate uses the labelled fixture SQLite database, not live stock or pricing.
-- `spec_expand` returns an empty `parts_fit` list because dry-run expansion currently has no supplier-provider context.
+- `spec_expand.parts_fit` uses fixture/project/environment provider configuration when available. If none is configured or the database is unavailable, it still reports a warning and an empty fit list rather than inventing supplier data.
 - KiCanvas selection callbacks are not wired; the web component dropdown uses PCBai's real design graph instead.
 - Missing per-footprint 3D model reporting is unavailable because the exported GLB does not preserve a reliable model-source manifest.
-- Second example, diff workflow, performance matrix, and cross-platform validation remain incomplete.
+- Windows/macOS path handling is covered only by Linux-hosted unit tests; no real Windows or macOS host was available in this session.
 - Agent skills have not yet been exercised end-to-end by an external coding agent on a real hardware change.
 
 ## Next
 
-Commit and push the validated generation/routing/library/web/docs work, check CI on the pull request, then continue Phase 3: second example, diff workflow, performance/platform coverage, and broader real-agent use review.
+Keep the pull request green through the current CI/review rounds, then assess the remaining Definition-of-Done gaps honestly: hardware unproven, the ESP32 footprint-library warning, real-agent skill use, and platform validation outside Linux.
 
 ## Open questions
 

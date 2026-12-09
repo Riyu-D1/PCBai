@@ -2,6 +2,7 @@ name: e2e
 
 on:
   workflow_dispatch:
+  pull_request:
   push:
     branches: [main]
     paths:
@@ -14,10 +15,11 @@ permissions:
   contents: read
 
 jobs:
-  example-projects:
+  web-example:
     runs-on: ubuntu-latest
     container:
       image: kicad/kicad:10.0-full
+      options: --user root
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -40,30 +42,68 @@ jobs:
       - name: Install PCBai packages
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e packages/core -e packages/cli
+          python -m pip install -e packages/core -e packages/cli -e packages/api
 
-      - name: Check example projects when present
+      - name: Build web package
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @pcbai/web build
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @pcbai/web exec playwright install --with-deps chromium
+
+      - name: Prepare example fixture data and order artifacts
+        run: |
+          python scripts/build-fixture-db.py examples/esp32s3-usbc-breakout/fixture-parts.sql examples/esp32s3-usbc-breakout/fixture-parts.sqlite
+          pcbai gate run examples/esp32s3-usbc-breakout --boards 5 --json >/tmp/gate.json
+          python - <<'PY'
+          import json
+          body = json.load(open('/tmp/gate.json'))
+          assert body['ok'] is True, body
+          assert body['data']['status'] == 'ready_for_signoff', body['data']['status']
+          PY
+
+      - name: Start local API and web servers
         shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          examples=(examples/*)
-          if [ ${#examples[@]} -eq 0 ]; then
-            echo "No examples exist yet; end-to-end example validation is not applicable."
-            exit 0
-          fi
-          for example in "${examples[@]}"; do
-            [ -d "$example" ] || continue
-            echo "Checking $example"
-            pcbai check "$example" --json
+          export PCBAI_API_TOKEN=screenshot-token
+          pcbai serve --host 127.0.0.1 --port 8765 >/tmp/pcbai-api.log 2>&1 &
+          echo $! >/tmp/pcbai-api.pid
+          pnpm --filter @pcbai/web dev --host 127.0.0.1 --port 5173 >/tmp/pcbai-web.log 2>&1 &
+          echo $! >/tmp/pcbai-web.pid
+          for url in http://127.0.0.1:8765/health http://127.0.0.1:5173/projects; do
+            for attempt in $(seq 1 60); do
+              if curl -fsS "$url" >/dev/null 2>&1; then break; fi
+              if [ "$attempt" = 60 ]; then
+                echo "server did not start: $url"
+                cat /tmp/pcbai-api.log /tmp/pcbai-web.log
+                exit 1
+              fi
+              sleep 1
+            done
           done
 
-      - name: Build web e2e prerequisites when present
+      - name: Capture all nine web screens with Playwright
+        env:
+          PCBAI_API_TOKEN: screenshot-token
+          PCBAI_API_URL: http://127.0.0.1:8765
+          PCBAI_WEB_URL: http://127.0.0.1:5173
+          PCBAI_SCREENSHOT_DIR: /tmp/pcbai-screenshots
+        working-directory: packages/web
+        run: node scripts/capture-example-screenshots.mjs
+
+      - name: Upload web screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-screenshots
+          path: /tmp/pcbai-screenshots
+          if-no-files-found: error
+
+      - name: Stop local servers
+        if: always()
         shell: bash
         run: |
-          if [ -f pnpm-lock.yaml ] && [ -f packages/web/package.json ]; then
-            pnpm install --frozen-lockfile
-            pnpm --filter @pcbai/web build
-          else
-            echo "Web package or lockfile absent; web end-to-end checks are not applicable."
-          fi
+          for pidfile in /tmp/pcbai-api.pid /tmp/pcbai-web.pid; do
+            if [ -f "$pidfile" ]; then kill "$(cat "$pidfile")" 2>/dev/null || true; fi
+          done

@@ -91,7 +91,7 @@ def test_workflows_and_action_are_valid_yaml():
 
 
 def test_workflows_use_required_tooling():
-    for relative in ["ci", "kicad", "e2e"]:
+    for relative in ["ci", "e2e"]:
         text = read(f".github/workflows/{relative}.yml")
         assert 'python-version: "3.12"' in text
         assert "actions/setup-node@v4" in text
@@ -99,6 +99,7 @@ def test_workflows_use_required_tooling():
 
     for relative in ["kicad", "e2e"]:
         text = read(f".github/workflows/{relative}.yml")
+        assert 'python-version: "3.12"' in text
         assert "kicad/kicad:10.0-full" in text
 
 
@@ -134,6 +135,10 @@ def test_ci_web_filter_matches_workspace_package():
         assert "--filter @pcbai/web" in text
 
 
-def test_kicad_smoke_accepts_kicad10_erc_shape():
+def test_kicad_workflow_runs_example_acceptance_and_uploads_order():
     text = read(".github/workflows/kicad.yml")
-    assert 'erc.get("violations") or erc.get("sheets")' in text
+    assert "--severity-error --exit-code-violations" in text
+    assert "--schematic-parity" in text
+    assert "pcbai gate run examples/esp32s3-usbc-breakout --boards 5 --json" in text
+    assert "actions/upload-artifact@v4" in text
+    assert "uses: ./" in text
