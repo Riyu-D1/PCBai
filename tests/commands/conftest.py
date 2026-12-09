@@ -5,12 +5,14 @@ not cross directory boundaries without a shared parent conftest.
 """
 
 import json
+import runpy
 import shutil
 from pathlib import Path
 
 import pytest
 
 TEMPLATE_DIR = Path(__file__).parents[2] / "packages" / "core" / "pcbai_core" / "kicad" / "templates"
+DEVICE_SYMBOL_LIBRARY = runpy.run_path(Path(__file__).parents[1] / "core" / "conftest.py")["DEVICE_SYMBOL_LIBRARY"]
 
 SCH_WITH_PARTS = """(kicad_sch
   (version 20250114)
@@ -101,6 +103,7 @@ def project_dir(tmp_path: Path) -> Path:
     (root / "demo.kicad_sch").write_text(SCH_WITH_PARTS, encoding="utf-8")
     (root / "demo.kicad_pcb").write_text(PCB_WITH_PARTS, encoding="utf-8")
     (root / "demo.kicad_pro").write_text(json.dumps(PRO), encoding="utf-8")
+    (root / "Device.kicad_sym").write_text(DEVICE_SYMBOL_LIBRARY, encoding="utf-8")
     (root / ".pcbai").mkdir()
     return root
 
@@ -112,5 +115,6 @@ def blank_project_dir(tmp_path: Path) -> Path:
     shutil.copyfile(TEMPLATE_DIR / "blank.kicad_sch", root / "blank.kicad_sch")
     shutil.copyfile(TEMPLATE_DIR / "blank.kicad_pcb", root / "blank.kicad_pcb")
     (root / "blank.kicad_pro").write_text(json.dumps(PRO), encoding="utf-8")
+    (root / "Device.kicad_sym").write_text(DEVICE_SYMBOL_LIBRARY, encoding="utf-8")
     (root / ".pcbai").mkdir()
     return root

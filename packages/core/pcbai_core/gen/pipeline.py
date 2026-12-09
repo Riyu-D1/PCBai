@@ -145,7 +145,10 @@ def refill_zones(pcb_path: Path) -> tuple[bool, str]:
         return False, f"zone refill failed: {exc}"
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip().splitlines()
-        return False, "zone refill failed: " + (detail[-1] if detail else f"exit {proc.returncode}")
+        message = detail[-1] if detail else f"exit {proc.returncode}"
+        if "No module named 'pcbnew'" in message or "No module named \"pcbnew\"" in message:
+            return False, "zone refill unavailable: Python module pcbnew is not installed"
+        return False, "zone refill failed: " + message
     return True, "copper zones refilled"
 
 
@@ -282,7 +285,7 @@ def generate(
     write_file(pcb_path, [pcb])
     filled, fill_message = refill_zones(pcb_path)
     result.warnings.append(fill_message)
-    if not filled:
+    if not filled and not fill_message.startswith("zone refill unavailable:"):
         result.ok = False
         result.errors.append(fill_message)
     pro_path.write_text(json.dumps(project_file_template(board_name), indent=2) + "\n", encoding="utf-8")

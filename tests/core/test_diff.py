@@ -2,7 +2,20 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 from pcbai_core.diff import diff_project
+from pcbai_core.kicad.cli import KiCadCli, KiCadError
+
+
+def _kicad_available() -> bool:
+    try:
+        KiCadCli.discover()
+    except KiCadError:
+        return False
+    return True
+
+
+pytestmark = pytest.mark.skipif(not _kicad_available(), reason="diff netlist export requires kicad-cli")
 
 REPO = Path(__file__).parents[2]
 
