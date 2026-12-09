@@ -561,6 +561,10 @@ def test_snapshot_provider_reads_bouni_parts_database_schema(tmp_path):
     assert [(tier.qty, tier.usd) for tier in part.price_tiers] == [(1, 0.01), (100, 0.005)]
     assert part.source.fixture is False
     assert provider.search("10k", package="0603", part_class="basic", in_stock=True, limit=1)[0].lcsc == "C25804"
+    conn = sqlite3.connect(db)
+    plan = conn.execute('EXPLAIN QUERY PLAN SELECT * FROM parts WHERE "LCSC Part" MATCH ?', ("C25804",)).fetchall()
+    conn.close()
+    assert "INDEX" in str(plan).upper()
 
 
 def test_project_provider_accepts_documented_jlcpcb_env_names(tmp_path, monkeypatch):

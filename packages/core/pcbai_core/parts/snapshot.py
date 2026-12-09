@@ -256,7 +256,7 @@ class SnapshotPartsProvider:
 
         with self._connect() as conn:
             row = conn.execute(
-                'SELECT * FROM parts WHERE upper("LCSC Part") = ?', (normalize_lcsc(lcsc),)
+                'SELECT * FROM parts WHERE "LCSC Part" MATCH ?', (normalize_lcsc(lcsc),)
             ).fetchone()
             fetched = self._snapshot_timestamp(conn)
         return self._bouni_row_to_part(row, fetched) if row else None
