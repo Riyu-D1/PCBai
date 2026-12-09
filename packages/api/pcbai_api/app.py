@@ -26,7 +26,7 @@ from fastapi import Body, FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
-from pcbai_core.kicad.project import init_project, open_project
+from pcbai_core.kicad.project import init_project, open_project, project_file_stems
 from pcbai_core.models import Project
 from pcbai_core.parts import provider_from_environment, provider_from_project
 from pcbai_core.parts.select import PartsProviderError
@@ -539,11 +539,7 @@ def require_unambiguous_command_target(p: Any) -> None:
     so the safe behavior is an explicit error until commands carry a project
     hint through the journal layer.
     """
-    stems = sorted({
-        path.name[: -len(suffix)]
-        for suffix in (".kicad_sch", ".kicad_pcb", ".kicad_pro")
-        for path in p.path.glob(f"*{suffix}")
-    })
+    stems = sorted(project_file_stems(p.path))
     if len(stems) > 1:
         names = ", ".join(stems)
         raise ValueError(

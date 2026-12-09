@@ -135,6 +135,19 @@ def init_project(path: str | Path, name: str | None = None, overwrite: bool = Fa
     return open_project(root)
 
 
+
+def project_file_stems(root: Path) -> set[str]:
+    """Return plausible KiCad project stems without counting child sheets.
+
+    A hierarchical child sheet is only a ``.kicad_sch`` file. Treat a stem as
+    a project when it has a project file or a matching schematic/board pair.
+    """
+    path = Path(root)
+    pros = {item.name[: -len(".kicad_pro")] for item in path.glob("*.kicad_pro")}
+    schematics = {item.name[: -len(".kicad_sch")] for item in path.glob("*.kicad_sch")}
+    boards = {item.name[: -len(".kicad_pcb")] for item in path.glob("*.kicad_pcb")}
+    return pros | (schematics & boards)
+
 def find_project_files(root: Path, hint: Path | None = None) -> tuple[Path, Path, Path]:
     if hint is not None and hint.suffix in {".kicad_sch", ".kicad_pcb", ".kicad_pro"}:
         suffix = hint.suffix

@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from ..kicad.project import project_file_stems
 from ..models import Command as CommandRecord
 from ..models import JournalEntry
 from .base import BaseCommand, command_from_record
@@ -29,14 +30,6 @@ KICAD_PROJECT_SUFFIXES = {".kicad_sch", ".kicad_pcb", ".kicad_pro"}
 def command_journal_root(root: Path) -> Path:
     path = Path(root)
     return path.parent if path.suffix in KICAD_PROJECT_SUFFIXES else path
-
-
-def project_file_stems(root: Path) -> set[str]:
-    stems: set[str] = set()
-    for suffix in KICAD_PROJECT_SUFFIXES:
-        for path in root.glob(f"*{suffix}"):
-            stems.add(path.name[: -len(suffix)])
-    return stems
 
 
 def reject_ambiguous_undo_root(root: Path) -> None:

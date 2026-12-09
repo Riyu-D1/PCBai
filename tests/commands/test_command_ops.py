@@ -742,6 +742,13 @@ def test_refused_generation_does_not_rewrite_existing_project(tmp_path):
     assert linked.is_symlink()
 
 
+def test_hierarchical_child_sheet_does_not_block_undo(project_dir) -> None:
+    (project_dir / "child.kicad_sch").write_text("(kicad_sch (version 20250114))", encoding="utf-8")
+    apply_command(project_dir, SetValueCommand("R1", "4.7k"))
+    undo_last(project_dir)
+    assert '"Value" "10k' in sch_text(project_dir)
+
+
 def test_route_target_cannot_escape_project(project_dir) -> None:
     cmd = RouteNetCommand(target_path="../outside.kicad_pcb")
     with pytest.raises(CommandError, match="inside the project"):
