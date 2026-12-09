@@ -124,6 +124,19 @@ def test_project_state_graph_checks_plan_and_resources(mcp_project_dir: Path) ->
     assert missing_gate["error"]["code"] == "not_found"
 
 
+def test_plan_update_does_not_confuse_shared_heading_prefixes(mcp_project_dir: Path) -> None:
+    server = create_server()
+    open_project(server, mcp_project_dir)
+    first = call(server, "plan_update", {"section": "Board bring-up", "content": "check power", "actor": "manager"})
+    assert first["ok"] is True
+    second = call(server, "plan_update", {"section": "Board", "content": "board scope", "actor": "manager"})
+    assert second["ok"] is True, second
+    content = second["data"]["content"]
+    assert "## Board bring-up" in content
+    assert "## Board\n" in content
+    assert "board scope" in content
+
+
 def test_commands_apply_and_undo_are_journaled(mcp_project_dir: Path) -> None:
     server = create_server()
     open_project(server, mcp_project_dir)

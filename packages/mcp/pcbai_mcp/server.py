@@ -156,9 +156,9 @@ def update_plan(project: Project, section: str, content: str, actor: str, append
     existing = path.read_text(encoding="utf-8") if path.exists() else "# PCBai plan\n"
     heading = f"## {section.strip()}"
     block = content.rstrip() + "\n"
-    if heading in existing:
-        lines = existing.splitlines(keepends=True)
-        start = next(i for i, line in enumerate(lines) if line.strip() == heading)
+    lines = existing.splitlines(keepends=True)
+    start = next((i for i, line in enumerate(lines) if line.strip() == heading), None)
+    if start is not None:
         end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
         if append:
             lines.insert(end, block)
