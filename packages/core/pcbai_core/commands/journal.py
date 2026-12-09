@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from ..kicad.project import project_file_stems
+from ..kicad.project import open_project, project_file_stems
 from ..models import Command as CommandRecord
 from ..models import JournalEntry
 from .base import BaseCommand, command_from_record
@@ -30,7 +30,10 @@ KICAD_PROJECT_SUFFIXES = {".kicad_sch", ".kicad_pcb", ".kicad_pro"}
 def command_journal_root(root: Path) -> Path:
     path = Path(root)
     if path.suffix in KICAD_PROJECT_SUFFIXES and path.exists() and path.is_file():
-        return path.parent
+        try:
+            return open_project(path).path
+        except Exception:
+            return path.parent
     return path
 
 

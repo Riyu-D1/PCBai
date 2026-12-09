@@ -18,6 +18,24 @@ from pcbai_core.commands.journal import JournalError, journal_path
 from pcbai_core.kicad.project import open_project, pcb_footprints, position
 
 
+def test_apply_through_standalone_link_journals_in_target_project(tmp_path: Path) -> None:
+    source = Path("examples/fast-test")
+    real = tmp_path / "real"
+    links = tmp_path / "links"
+    real.mkdir()
+    links.mkdir()
+    for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro"):
+        shutil.copyfile(source / f"fast-test.{suffix}", real / f"alpha.{suffix}")
+    link = links / "standalone.kicad_sch"
+    link.symlink_to(real / "alpha.kicad_sch")
+
+    apply_command(link, SetSymbolPropertyCommand("R1", "Value", "4.7k"))
+    assert (real / ".pcbai" / "journal.jsonl").exists()
+    assert not (links / ".pcbai" / "journal.jsonl").exists()
+    undo_last(link)
+    assert '"Value" "5.1k' in (real / "alpha.kicad_sch").read_text(encoding="utf-8")
+
+
 def test_standalone_schematic_symlink_opens_complete_target_project(tmp_path: Path) -> None:
     source = Path("examples/fast-test")
     real = tmp_path / "real"
