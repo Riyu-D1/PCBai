@@ -79,6 +79,18 @@ def test_undo_appends_entry_not_rewrite(project_dir):
     assert entries[-1].command.type == "undo"
 
 
+def test_repeated_undo_walks_back_distinct_commands(project_dir):
+    apply_command(project_dir, SetSymbolPropertyCommand("R1", "Value", "100"))
+    apply_command(project_dir, SetSymbolPropertyCommand("R1", "LCSC", "C11111"))
+    undo_last(project_dir)
+    undo_last(project_dir)
+    sch_text = open_project(project_dir).sch_path.read_text()
+    assert "C11111" not in sch_text
+    assert '(property "Value" "10k"' in sch_text
+    with pytest.raises(JournalError):
+        undo_last(project_dir)
+
+
 def test_undo_empty_journal_raises(project_dir):
     with pytest.raises(JournalError):
         undo_last(project_dir)

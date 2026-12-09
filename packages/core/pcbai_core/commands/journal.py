@@ -107,12 +107,19 @@ def undo_last(root: Path, actor: str = "agent:unknown") -> JournalEntry:
     """Undo the most recent successful non-undo command. Returns the undo entry."""
     root = Path(root)
     entries = read_journal(root)
+    undone_ids = {
+        str(entry.command.params.get("undone_command_id"))
+        for entry in entries
+        if entry.result == "ok" and entry.command.type == "undo"
+    }
     for entry in reversed(entries):
         if entry.result != "ok":
             continue
         if entry.command.type == "undo":
             continue
         record = entry.command
+        if record.id in undone_ids:
+            continue
         if record.inverse is None:
             raise JournalError(f"command {record.id} ({record.type}) has no inverse; cannot undo")
         target = command_from_record(record)
