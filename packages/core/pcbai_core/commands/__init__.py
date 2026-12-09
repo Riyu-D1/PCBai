@@ -7,7 +7,6 @@ from .base import (
     BaseCommand,
     CommandError,
     SetSymbolPropertyCommand,  # noqa: E402
-    UnsupportedCommandError,
     command_from_record,
 )
 from .component import (
@@ -64,7 +63,6 @@ __all__ = [
     "SetValueCommand",
     "SetOutlineCommand",
     "SwapPartCommand",
-    "UnsupportedCommandError",
     "WireCommand",
     "apply_command",
     "command_from_record",

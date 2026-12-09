@@ -95,7 +95,7 @@ class GenerateProjectCommand(BaseCommand):
 
         try:
             result = generate(self.spec_text, root, route=self.route, overwrite=self.overwrite)
-        except Exception:
+        except BaseException:
             if self.inverse is not None:
                 _rollback_failed_apply(root, self.inverse)
             raise

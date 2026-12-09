@@ -100,7 +100,7 @@ export const api = {
       method: "POST",
     }),
   initFromSpec: (path: string, spec: string, intent: string) =>
-    request<Project & { generation?: string }>(`/projects/init-spec`, {
+    request<Project & { generation?: { ok?: boolean; unrouted_nets?: string[] } }>(`/projects/init-spec`, {
       method: "POST",
       body: JSON.stringify({ path, spec, intent }),
     }),

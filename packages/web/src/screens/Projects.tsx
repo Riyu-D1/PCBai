@@ -32,7 +32,9 @@ export default function Projects() {
     setInitMessage(null);
     try {
       const created = await api.initFromSpec(newPath.trim(), spec, intent);
-      setInitMessage(`Created ${created.name}. Generation was not run because the deterministic generator is not implemented in this checkout.`);
+      const unrouted = created.generation?.unrouted_nets?.length ?? 0;
+      const status = created.generation?.ok === false ? "generation failed" : "generation completed";
+      setInitMessage(`Created ${created.name}; ${status}${unrouted ? ` with ${unrouted} unrouted nets` : " with no unrouted nets reported"}.`);
       setReloadKey((value) => value + 1);
     } catch (exc) {
       setOpenError(exc instanceof Error ? exc.message : "could not initialise project");

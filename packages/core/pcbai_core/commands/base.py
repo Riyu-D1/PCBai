@@ -32,20 +32,6 @@ class CommandError(RuntimeError):
     pass
 
 
-class UnsupportedCommandError(CommandError):
-    """Raised for command types that are specified but not implemented yet.
-
-    The error is intentionally explicit so callers (MCP, CLI) can surface a
-    structured "unsupported" failure instead of a fake success.
-    """
-
-    code = "unsupported_command"
-
-    def __init__(self, command_type: str, reason: str) -> None:
-        self.command_type = command_type
-        super().__init__(f"command type {command_type!r} is not implemented: {reason}")
-
-
 # ---------------------------------------------------------------------------
 # Shared atom/node helpers
 
@@ -241,29 +227,6 @@ class BaseCommand:
         return command_from_record(record)
 
 
-class UnsupportedCommand(BaseCommand):
-    """Explicit stub for specified-but-unimplemented command types."""
-
-    reason: str = "not part of this implementation slice"
-
-    def __init__(self, *_args: Any, **_kwargs: Any) -> None:
-        raise UnsupportedCommandError(self.type, self.reason)
-
-    @classmethod
-    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> BaseCommand:
-        raise UnsupportedCommandError(cls.type, cls.reason)
-
-
-class RouteNetCommand(UnsupportedCommand):
-    type = "route_net"
-    reason = "routing depends on the router bridge slice; use add_track/add_via for manual routing"
-
-
-class ImportLcscLibraryCommand(UnsupportedCommand):
-    type = "import_lcsc_library"
-    reason = "library import depends on the parts/library slice (external easyeda2kicad)"
-
-
 # ---------------------------------------------------------------------------
 # Legacy schematic property command (kept for journal backwards compatibility)
 
@@ -368,9 +331,7 @@ def command_classes() -> dict[str, type[BaseCommand]]:
         AddZoneCommand,
         AddTrackCommand,
         AddViaCommand,
-        RouteNetCommand,
         ImplementedRouteNetCommand,
-        ImportLcscLibraryCommand,
         ImplementedImportLcscLibraryCommand,
         GenerateProjectCommand,
     ]

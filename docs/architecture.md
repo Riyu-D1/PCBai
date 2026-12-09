@@ -1,6 +1,6 @@
 # PCBai architecture
 
-Architecture decision date: 2026-12-09. This is the target architecture; some packages and boundaries shown here are not implemented yet and must not be read as current capabilities.
+Architecture decision date: 2026-12-09. The package boundaries and trust model below describe the implemented v1 architecture; remaining unproven hardware/process limitations are tracked in `docs/progress.md` rather than represented as missing architecture.
 
 PCBai is a local-first orderability engine for KiCad projects. The architecture separates deterministic project mutation and validation from agent orchestration and user interfaces. KiCad remains the source of truth for board semantics; PCBai files and models are working views, not replacements for KiCad files.
 
