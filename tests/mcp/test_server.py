@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import anyio
+import pytest
 from pcbai_core.fab import evaluate_gate, write_gate_report
 from pcbai_core.models import GateReport, GateStatus
 from pcbai_core.parts import initialize_fixture_db
@@ -280,6 +282,7 @@ def test_gate_sign_requires_exact_human_and_nonempty_name(mcp_project_dir: Path)
     assert status["data"]["report"]["status"] == "signed_off"
 
 
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
 def test_schematic_render_returns_current_export_not_older_svg(mcp_project_dir: Path) -> None:
     server = create_server()
     open_project(server, mcp_project_dir)

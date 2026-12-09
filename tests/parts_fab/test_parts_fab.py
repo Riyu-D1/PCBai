@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -445,6 +446,7 @@ def test_project_bom_and_cpl_exports_use_real_project_data(tmp_path, monkeypatch
 
 
 @pytest.mark.integration
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
 def test_run_gate_blank_project_writes_report_and_artifacts(tmp_path, monkeypatch):
     from pcbai_core.fab import gate_status, run_gate
     from pcbai_core.kicad.project import init_project
@@ -464,6 +466,7 @@ def test_run_gate_blank_project_writes_report_and_artifacts(tmp_path, monkeypatc
 
 
 @pytest.mark.integration
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
 def test_run_gate_without_supplier_still_writes_design_findings(tmp_path, monkeypatch):
     from pcbai_core.fab import run_gate
     from pcbai_core.kicad.project import open_project

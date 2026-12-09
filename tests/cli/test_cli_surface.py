@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 import sqlite3
 from pathlib import Path
@@ -204,7 +205,8 @@ def test_every_leaf_command_help_offers_json() -> None:
     for command in commands:
         result = runner.invoke(app, [*command, "--help"])
         assert result.exit_code == 0, (command, result.output)
-        assert "--json" in result.output, command
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+        assert "--json" in re.sub(r"\s+", "", plain), command
 
 
 def test_backend_not_implemented_exception_maps_to_structured_code() -> None:
