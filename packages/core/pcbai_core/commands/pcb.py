@@ -154,9 +154,10 @@ class RouteNetCommand(BaseCommand):
         if not self.target_path:
             return root
         target = Path(self.target_path)
-        candidate = target if target.is_absolute() else root / target
+        base = root.parent if root.suffix in {".kicad_sch", ".kicad_pcb", ".kicad_pro"} else root
+        candidate = target if target.is_absolute() else base / target
         resolved = candidate.resolve()
-        if not resolved.is_relative_to(root.resolve()):
+        if not resolved.is_relative_to(base.resolve()):
             raise CommandError("route target must stay inside the project directory")
         return resolved
 
