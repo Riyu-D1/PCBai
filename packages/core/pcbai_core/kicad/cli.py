@@ -20,7 +20,7 @@ class KiCadCli:
     executable: Path
 
     @classmethod
-    def discover(cls) -> "KiCadCli":
+    def discover(cls) -> KiCadCli:
         candidates: list[Path] = []
         env = os.environ.get("PCBAI_KICAD_CLI")
         if env:
@@ -47,8 +47,7 @@ class KiCadCli:
             [str(self.executable), *args],
             cwd=str(cwd) if cwd else None,
             text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             check=False,
         )
         if check and proc.returncode != 0:
