@@ -201,7 +201,7 @@ def test_parse_pos_csv_accepts_kicad_headers(tmp_path):
 
 
 def test_gate_signoff_requires_ready_state_and_invalidation(tmp_path):
-    report = evaluate_gate(GateReport(project="x"))
+    report = evaluate_gate(GateReport(project="x", stock_ok=True))
     assert report.status == GateStatus.ready_for_signoff
     path = write_gate_report(report, tmp_path / "gate.json")
     signed = signoff_gate(path, "human:test")
