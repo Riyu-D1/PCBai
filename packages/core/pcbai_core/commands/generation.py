@@ -16,6 +16,10 @@ from typing import Any
 from .base import BaseCommand, CommandError
 
 TAR_SNAPSHOT_PREFIX = "tar.gz:"
+DIR_MODE_MASK = 0o7777
+# Ownership cannot be reconstructed by an unprivileged rollback. Never
+# recreate setuid/setgid executables under the rollback user's account.
+FILE_MODE_MASK = 0o777
 
 
 def _snapshot_tree(path: Path) -> str | None:
@@ -100,7 +104,7 @@ def _validated_tar_entries(tf: tarfile.TarFile) -> tuple[list[tuple[tarfile.TarI
         relative = _archive_relative_name(member.name)
         if relative is None:
             if member.isdir():
-                root_mode = member.mode & 0o7777
+                root_mode = member.mode & DIR_MODE_MASK
             continue
         if not (member.isfile() or member.isdir() or member.issym() or member.islnk()):
             raise CommandError(f"unsupported file type in project snapshot: {member.name}")
@@ -135,14 +139,14 @@ def _restore_tree(path: Path, snapshot: str) -> None:
                 target = root / relative
                 if member.isdir():
                     target.mkdir(parents=True, exist_ok=True)
-                    directory_modes.append((target, member.mode & 0o7777))
+                    directory_modes.append((target, member.mode & DIR_MODE_MASK))
                 elif member.isfile():
                     target.parent.mkdir(parents=True, exist_ok=True)
                     file_stream = tf.extractfile(member)
                     if file_stream is None:
                         raise CommandError(f"unreadable file in project snapshot: {member.name}")
                     target.write_bytes(file_stream.read())
-                    target.chmod(member.mode & 0o7777)
+                    target.chmod(member.mode & FILE_MODE_MASK)
                 elif member.issym():
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.symlink_to(member.linkname)
@@ -212,7 +216,7 @@ def _restore_snapshot_file(path: Path, snapshot: str, relative: str) -> bool:
             if source is None:
                 return False
             target.write_bytes(source.read())
-            target.chmod(member.mode & 0o7777)
+            target.chmod(member.mode & FILE_MODE_MASK)
             return True
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         try:
