@@ -120,6 +120,8 @@ def build_design_graph(project: Project) -> DesignGraph:
             net_name = None
             if net_node and len(net_node) >= 3:
                 net_name = str(net_node[2])
+            elif net_node and len(net_node) == 2:
+                net_name = str(net_node[1])
             pos = pad_position(fp, pad)
             if pos:
                 pad_centers.append(pos)
