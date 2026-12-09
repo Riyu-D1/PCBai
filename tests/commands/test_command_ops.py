@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import os
 import re
 import shutil
 import tarfile
@@ -498,6 +499,61 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, mo
     assert readonly_file.read_text(encoding="utf-8") == "read only"
     assert readonly_dir.stat().st_mode & 0o777 == 0o555
     readonly_dir.chmod(0o755)
+
+
+def test_generate_project_cancellation_in_current_directory(project_dir, monkeypatch):
+    import pcbai_core.gen.pipeline as pipeline
+
+    original = pcb_text(project_dir)
+    monkeypatch.chdir(project_dir)
+
+    def cancelled_generate(spec_text, out_dir, route=True, overwrite=False):
+        open_project(Path(".")).pcb_path.write_text("partial", encoding="utf-8")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pipeline, "generate", cancelled_generate)
+    with pytest.raises(KeyboardInterrupt):
+        GenerateProjectCommand("spec_version: 1").apply(Path("."))
+    assert pcb_text(project_dir) == original
+    assert project_dir.is_dir()
+
+
+def test_generate_project_cancellation_through_symlink_preserves_root_mode(project_dir, tmp_path, monkeypatch):
+    import pcbai_core.gen.pipeline as pipeline
+
+    original = pcb_text(project_dir)
+    project_dir.chmod(0o750)
+    link = tmp_path / "linked-project"
+    link.symlink_to(project_dir, target_is_directory=True)
+
+    def cancelled_generate(spec_text, out_dir, route=True, overwrite=False):
+        open_project(project_dir).pcb_path.write_text("partial", encoding="utf-8")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pipeline, "generate", cancelled_generate)
+    with pytest.raises(KeyboardInterrupt):
+        GenerateProjectCommand("spec_version: 1").apply(link)
+    assert link.is_symlink()
+    assert pcb_text(project_dir) == original
+    assert project_dir.stat().st_mode & 0o777 == 0o750
+
+
+def test_remove_tree_does_not_chmod_writable_directories(tmp_path, monkeypatch):
+    from pcbai_core.commands.generation import _remove_tree
+
+    root = tmp_path / "project"
+    nested = root / "nested"
+    nested.mkdir(parents=True)
+    (nested / "file.txt").write_text("x", encoding="utf-8")
+    calls = []
+
+    def spy_chmod(path, mode):
+        calls.append((str(path), mode))
+
+    monkeypatch.setattr(os, "chmod", spy_chmod)
+    _remove_tree(root)
+    assert list(root.iterdir()) == []
+    assert calls == []
 
 
 def test_generation_snapshot_rejects_symlink_traversal_before_delete(tmp_path):

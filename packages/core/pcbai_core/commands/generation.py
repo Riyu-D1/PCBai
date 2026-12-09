@@ -7,6 +7,7 @@ import contextlib
 import io
 import os
 import shutil
+import stat
 import tarfile
 import zipfile
 from pathlib import Path
@@ -24,8 +25,9 @@ def _snapshot_tree(path: Path) -> str | None:
     # Tar preserves the metadata undo needs: empty directories, symlinks, and
     # executable permission bits. Zip snapshots remain readable for journals
     # written before this format existed.
+    archive_root = path.resolve() if path.is_symlink() else path
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-        tf.add(path, arcname=".", recursive=True)
+        tf.add(archive_root, arcname=".", recursive=True)
     return TAR_SNAPSHOT_PREFIX + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
@@ -35,15 +37,47 @@ def _snapshot_bytes(snapshot: str) -> tuple[str, bytes]:
     return "zip", base64.b64decode(snapshot)
 
 
+def _retry_remove_after_permission_error(func: Any, name: str, exc_info: Any) -> None:
+    error = exc_info[1]
+    if not isinstance(error, PermissionError):
+        raise error
+    # Deleting a file requires write+execute on its parent directory. Only
+    # adjust that parent after deletion actually fails; never chmod trees
+    # pre-emptively, especially when they are writable through a group.
+    parent = Path(name).parent
+    try:
+        mode = stat.S_IMODE(parent.stat().st_mode)
+        os.chmod(parent, mode | 0o300)
+    except OSError:
+        pass
+    func(name)
+
+
+def _unlink_allowing_readonly_parent(path: Path) -> None:
+    try:
+        path.unlink()
+    except PermissionError:
+        parent = path.parent
+        try:
+            mode = stat.S_IMODE(parent.stat().st_mode)
+            os.chmod(parent, mode | 0o300)
+        except OSError:
+            pass
+        path.unlink()
+
+
 def _remove_tree(path: Path) -> None:
-    if not path.exists():
+    """Empty a project directory without deleting or chmodding the root."""
+    root = path.resolve() if path.is_symlink() else path
+    if not root.exists():
         return
-    # Directory write permission, not file permission, controls deletion.
-    # Restore it bottom-up first so rollback can remove read-only library dirs.
-    for directory, _subdirs, _files in os.walk(path, topdown=False, followlinks=False):
-        os.chmod(directory, 0o755)
-    os.chmod(path, 0o755)
-    shutil.rmtree(path)
+    if not root.is_dir():
+        raise CommandError(f"project path is not a directory: {path}")
+    for child in root.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child, onerror=_retry_remove_after_permission_error)
+        else:
+            _unlink_allowing_readonly_parent(child)
 
 
 def _archive_relative_name(name: str) -> str | None:
@@ -58,12 +92,15 @@ def _archive_relative_name(name: str) -> str | None:
     return normalized
 
 
-def _validated_tar_entries(tf: tarfile.TarFile) -> list[tuple[tarfile.TarInfo, str]]:
+def _validated_tar_entries(tf: tarfile.TarFile) -> tuple[list[tuple[tarfile.TarInfo, str]], int | None]:
     entries: list[tuple[tarfile.TarInfo, str]] = []
+    root_mode: int | None = None
     symlink_paths: set[str] = set()
     for member in tf.getmembers():
         relative = _archive_relative_name(member.name)
         if relative is None:
+            if member.isdir():
+                root_mode = member.mode & 0o777
             continue
         if not (member.isfile() or member.isdir() or member.issym() or member.islnk()):
             raise CommandError(f"unsupported file type in project snapshot: {member.name}")
@@ -77,7 +114,7 @@ def _validated_tar_entries(tf: tarfile.TarFile) -> list[tuple[tarfile.TarInfo, s
             if link_relative is None:
                 raise CommandError(f"unsafe hard-link target in project snapshot: {member.linkname}")
         entries.append((member, relative))
-    return entries
+    return entries, root_mode
 
 
 def _restore_tree(path: Path, snapshot: str) -> None:
@@ -85,16 +122,17 @@ def _restore_tree(path: Path, snapshot: str) -> None:
     kind, data = _snapshot_bytes(snapshot)
     if kind == "tar":
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
-            entries = _validated_tar_entries(tf)
-            # Validate the complete archive before deleting the project tree.
+            entries, root_mode = _validated_tar_entries(tf)
+            # Validate the complete archive before emptying the project tree.
             # Extraction is intentionally manual: Python 3.14's data filter
             # rejects legitimate project symlinks that point outside the tree.
-            _remove_tree(path)
-            path.mkdir(parents=True, exist_ok=True)
+            root = path.resolve() if path.is_symlink() else path
+            _remove_tree(root)
+            root.mkdir(parents=True, exist_ok=True)
             hardlinks: list[tuple[tarfile.TarInfo, str]] = []
             directory_modes: list[tuple[Path, int]] = []
             for member, relative in entries:
-                target = path / relative
+                target = root / relative
                 if member.isdir():
                     target.mkdir(parents=True, exist_ok=True)
                     directory_modes.append((target, member.mode & 0o777))
@@ -114,21 +152,24 @@ def _restore_tree(path: Path, snapshot: str) -> None:
                 source_relative = _archive_relative_name(member.linkname)
                 if source_relative is None:
                     raise CommandError(f"unsafe hard-link target in project snapshot: {member.linkname}")
-                link_source = path / source_relative
-                target = path / relative
+                link_source = root / source_relative
+                target = root / relative
                 if not link_source.exists():
                     raise CommandError(f"missing hard-link target in project snapshot: {member.linkname}")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.hardlink_to(link_source)
             for directory, mode in sorted(directory_modes, key=lambda item: len(item[0].parts), reverse=True):
                 directory.chmod(mode)
+            if root_mode is not None:
+                root.chmod(root_mode)
         return
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         for name in zf.namelist():
             _archive_relative_name(name)
-        _remove_tree(path)
-        path.mkdir(parents=True, exist_ok=True)
-        zf.extractall(path)
+        root = path.resolve() if path.is_symlink() else path
+        _remove_tree(root)
+        root.mkdir(parents=True, exist_ok=True)
+        zf.extractall(root)
 
 
 def _snapshot_names(snapshot: str | None) -> set[str]:
