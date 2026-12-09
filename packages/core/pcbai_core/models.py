@@ -290,6 +290,7 @@ class SpecValidation(PCBaiModel):
 
 class FabReviewFinding(PCBaiModel):
     ref: str | None = None
+    refs: list[str] = Field(default_factory=list)
     severity: Severity = Severity.info
     message: str
     evidence: list[Evidence] = Field(default_factory=list)

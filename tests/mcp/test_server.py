@@ -292,6 +292,19 @@ def test_schematic_render_returns_current_export_not_older_svg(mcp_project_dir: 
     assert Path(result["data"]["svg_path"]).name == "demo.svg"
 
 
+def test_fab_review_filter_matches_secondary_references(mcp_project_dir: Path) -> None:
+    server = create_server()
+    open_project(server, mcp_project_dir)
+    result = call(
+        server,
+        "fab_review",
+        {"message": "U1 and R2 spacing is too close for assembly.", "refs": ["R2"]},
+    )
+    assert result["ok"] is True, result
+    assert len(result["data"]["findings"]) == 1
+    assert result["data"]["findings"][0]["refs"] == ["U1", "R2"]
+
+
 def test_unimplemented_generation_routing_and_library_tools_are_explicit(mcp_project_dir: Path) -> None:
     server = create_server()
     open_project(server, mcp_project_dir)

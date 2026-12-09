@@ -61,10 +61,11 @@ def parse_fab_review(text: str) -> list[FabReviewFinding]:
         matched = False
         for pattern, severity, rule, action in _PATTERNS:
             if pattern.search(sentence):
-                ref = _extract_ref(sentence)
+                refs = _extract_refs(sentence)
                 findings.append(
                     FabReviewFinding(
-                        ref=ref,
+                        ref=refs[0] if refs else None,
+                        refs=refs,
                         severity=severity,
                         message=sentence,
                         evidence=[Evidence(kind="fab-review-rule", uri_or_text=rule)],
@@ -76,7 +77,8 @@ def parse_fab_review(text: str) -> list[FabReviewFinding]:
         if not matched and re.search(r"\bR\d+\b|\bC\d+\b|\bU\d+\b", sentence):
             findings.append(
                 FabReviewFinding(
-                    ref=_extract_ref(sentence),
+                    ref=(refs := _extract_refs(sentence))[0] if refs else None,
+                    refs=refs,
                     severity=Severity.info,
                     message=sentence,
                     proposed_action="Inspect the cited reference in the PCB and fabrication files.",
@@ -119,6 +121,15 @@ def write_draft_reply(findings: list[FabReviewFinding], output: str | Path) -> P
     return out
 
 
+def _extract_refs(sentence: str) -> list[str]:
+    refs: list[str] = []
+    for match in re.finditer(r"\b([RUCLDJQTPF]\d+[A-Z]?)\b", sentence, re.I):
+        ref = match.group(1).upper()
+        if ref not in refs:
+            refs.append(ref)
+    return refs
+
+
 def _extract_ref(sentence: str) -> str | None:
-    match = re.search(r"\b([RUCLDJQTPF]\d+[A-Z]?)\b", sentence, re.I)
-    return match.group(1).upper() if match else None
+    refs = _extract_refs(sentence)
+    return refs[0] if refs else None

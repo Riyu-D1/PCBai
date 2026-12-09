@@ -902,7 +902,11 @@ def create_server() -> MCPServer:
                 findings = parse_fab_review_file(review_path)
             if refs:
                 wanted = {ref.upper() for ref in refs}
-                findings = [finding for finding in findings if (finding.ref or "").upper() in wanted]
+                findings = [
+                    finding
+                    for finding in findings
+                    if wanted.intersection(finding.refs or ([finding.ref] if finding.ref else []))
+                ]
             result: dict[str, Any] = {
                 "findings": findings,
                 "draft_reply_md": generate_draft_reply(findings),
