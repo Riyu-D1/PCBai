@@ -19,6 +19,7 @@ from typing import Any, cast
 import typer
 import yaml
 from pcbai_core.commands.journal import JournalError, apply_command, undo_last
+from pcbai_core.diff import DiffError, diff_project
 from pcbai_core.fab.gate import apply_signoff, run_gate
 from pcbai_core.fab.gate import gate_status as core_gate_status
 from pcbai_core.fab.project import export_bom, export_cpl, export_gerbers
@@ -110,7 +111,7 @@ def failure(exc: Exception) -> dict[str, Any]:
         return {"ok": False, "error": {"code": exc.code, "message": exc.message, "details": serialize(exc.details)}}
     if isinstance(exc, NotImplementedError):
         return {"ok": False, "error": {"code": "not_implemented", "message": str(exc) or "the requested core algorithm is not implemented", "details": {}}}
-    if isinstance(exc, (ProjectError, KiCadError, FileNotFoundError, yaml.YAMLError, JournalError)):
+    if isinstance(exc, (ProjectError, KiCadError, FileNotFoundError, yaml.YAMLError, JournalError, DiffError)):
         return {"ok": False, "error": {"code": exc.__class__.__name__, "message": str(exc), "details": {}}}
     if isinstance(exc, (PartsProviderError, ValueError)):
         return {"ok": False, "error": {"code": "backend_unavailable", "message": str(exc), "details": {}}}
@@ -295,6 +296,20 @@ def status(path: Path = PathArg, json_output: bool = JsonOpt) -> None:
         }
 
     run_surface(work, json_output, lambda r: typer.echo(f"{r['data']['components']} components, {r['data']['nets']} nets"))
+
+
+@app.command()
+def diff(revision: str = typer.Argument(..., help="Git revision to compare against, for example HEAD~1."), path: Path = PathArg, json_output: bool = JsonOpt) -> None:
+    """Diff netlist, components, and placements between a git revision and the worktree."""
+
+    def work() -> dict[str, Any]:
+        return diff_project(path, revision)
+
+    run_surface(work, json_output, lambda r: typer.echo(
+        f"components +{r['data']['summary']['components_added']}/-{r['data']['summary']['components_removed']}/~{r['data']['summary']['components_changed']}; "
+        f"nets +{r['data']['summary']['nets_added']}/-{r['data']['summary']['nets_removed']}/~{r['data']['summary']['nets_changed']}; "
+        f"moved {r['data']['summary']['placements_moved']}"
+    ))
 
 
 @app.command()

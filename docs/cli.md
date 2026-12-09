@@ -35,15 +35,16 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai gate run PATH [--boards N] [--margin X]` | Runs validators/BOM fit and writes `build/pcbai/gate/gate-report.json`. |
 | `pcbai gate status PATH` | Reads gate state and invalidates stale signoff. |
 | `pcbai gate sign PATH --name NAME` | Applies explicit human signoff only when the gate is ready. |
-| `pcbai spec validate SPEC.yaml` | Structured `not_implemented` until core spec validation exists. |
-| `pcbai spec expand SPEC.yaml` | Structured `not_implemented` until core expansion exists. |
-| `pcbai generate SPEC.yaml --out DIR [--route]` | Structured `not_implemented` until the deterministic generator exists. |
-| `pcbai route PATH [--router ROUTER]` | Structured `not_implemented` until the router bridge exists. |
+| `pcbai spec validate SPEC.yaml` | Validates the generation spec and returns structured errors. |
+| `pcbai spec expand SPEC.yaml` | Expands blocks into components, nets, and warnings without writing files. |
+| `pcbai generate SPEC.yaml --out DIR [--route]` | Generates a real KiCad project as one undoable command batch. |
+| `pcbai route PATH [--router ROUTER]` | Runs the autorouter bridge on a stored generated spec, writes copper, refills zones, and journals one undoable command. |
 | `pcbai pinmap PATH [--mcu-ref REF] [--output-dir DIR]` | Writes `pinmap.json`, `pins.h`, and `BOARD.md`. |
 | `pcbai fab-review PATH --message FILE [--output MD]` | Deterministically parses fab feedback and writes a draft reply. |
-| `pcbai library import-lcsc LCSC [--output-dir DIR]` | Structured `not_implemented` until the LCSC importer exists. |
+| `pcbai library import-lcsc LCSC [--output-dir DIR]` | Runs external `easyeda2kicad` and journals the imported symbol/footprint/model files as one undoable command. |
 | `pcbai undo PATH [N]` | Replays up to `N` inverse journal entries; errors when none exist or no inverse exists. |
 | `pcbai journal PATH` | Reads `.pcbai/journal.jsonl`. |
+| `pcbai diff REV PATH` | Compares component, netlist, and placement data between a git revision and the worktree. |
 | `pcbai release PATH [--version NAME] --signoff NAME` | Packages existing signed gate artifacts; refuses unsigned/missing gates. |
 | `pcbai doctor` | Reports Python, KiCad, git, node, provider environment, and versions. |
 | `pcbai mcp serve` | Starts the MCP stdio server; with `--json`, prints launch metadata without blocking. |

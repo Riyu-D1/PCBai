@@ -1,0 +1,59 @@
+import shutil
+import subprocess
+from pathlib import Path
+
+from pcbai_core.diff import diff_project
+
+REPO = Path(__file__).parents[2]
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True)
+
+
+def test_diff_reports_netlist_and_placement_changes(tmp_path):
+    source = REPO / "examples" / "fast-test"
+    project = tmp_path / "project"
+    project.mkdir()
+    for pattern in ("*.kicad_sch", "*.kicad_pcb", "*.kicad_pro"):
+        for file in source.glob(pattern):
+            shutil.copy2(file, project / file.name)
+    git(project, "init")
+    git(project, "add", ".")
+    git(project, "-c", "user.name=PCBai Test", "-c", "user.email=test@example.invalid", "commit", "-m", "baseline")
+
+    pcb = next(project.glob("*.kicad_pcb"))
+    text = pcb.read_text()
+    assert "(at 30.28 9.8)" in text
+    pcb.write_text(text.replace("(at 30.28 9.8)", "(at 31.28 9.8)", 1))
+
+    result = diff_project(project, "HEAD")
+    assert result["summary"]["placements_moved"] == 1
+    moved = result["placements"]["moved"][0]
+    assert moved["dx_mm"] == 1.0
+    assert result["summary"]["nets_added"] == 0
+    assert result["summary"]["nets_removed"] == 0
+    assert result["summary"]["nets_changed"] == 0
+
+
+def test_diff_reports_net_pin_change(tmp_path):
+    source = REPO / "examples" / "fast-test"
+    project = tmp_path / "project"
+    project.mkdir()
+    for pattern in ("*.kicad_sch", "*.kicad_pcb", "*.kicad_pro"):
+        for file in source.glob(pattern):
+            shutil.copy2(file, project / file.name)
+    git(project, "init")
+    git(project, "add", ".")
+    git(project, "-c", "user.name=PCBai Test", "-c", "user.email=test@example.invalid", "commit", "-m", "baseline")
+
+    pcb = next(project.glob("*.kicad_pcb"))
+    text = pcb.read_text()
+    assert '(net "led_led_a")' in text
+    pcb.write_text(text.replace('(net "led_led_a")', '(net "usb_CC1")', 1))
+
+    result = diff_project(project, "HEAD")
+    assert result["summary"]["nets_changed"] == 2
+    by_net = {item["net"]: item for item in result["nets"]["changed"]}
+    assert by_net["led_led_a"]["pins_removed"]
+    assert by_net["usb_CC1"]["pins_added"]
