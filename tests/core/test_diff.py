@@ -115,3 +115,40 @@ def test_diff_preserves_file_hint_when_directory_has_multiple_projects(tmp_path)
 
     result = diff_project(project / "beta.kicad_sch", "HEAD")
     assert result["summary"]["placements_moved"] == 1
+
+
+def test_diff_historical_netlist_includes_hierarchical_child_sheets(tmp_path):
+    source = REPO / "examples" / "fast-test"
+    project = tmp_path / "project"
+    project.mkdir()
+    root_text = (source / "fast-test.kicad_sch").read_text()
+    sheet = '''  (sheet
+    (at 150 100)
+    (size 30 20)
+    (fields_autoplaced yes)
+    (uuid "99999999-9999-9999-9999-999999999999")
+    (property "Sheetname" "child" (at 150 95 0))
+    (property "Sheetfile" "child.kicad_sch" (at 150 122 0))
+  )
+'''
+    old_tail = '''  (sheet_instances
+    (path "/"
+      (page "1"))))'''
+    new_tail = sheet + '''  (sheet_instances
+    (path "/"
+      (page "1"))
+    (path "/99999999-9999-9999-9999-999999999999"
+      (page "2"))))'''
+    assert old_tail in root_text
+    (project / "root.kicad_sch").write_text(root_text.replace(old_tail, new_tail, 1))
+    (project / "child.kicad_sch").write_text(root_text)
+    (project / "root.kicad_pcb").write_text((source / "fast-test.kicad_pcb").read_text())
+    (project / "root.kicad_pro").write_text((source / "fast-test.kicad_pro").read_text())
+    git(project, "init")
+    git(project, "add", ".")
+    git(project, "-c", "user.name=PCBai Test", "-c", "user.email=test@example.invalid", "commit", "-m", "baseline")
+
+    result = diff_project(project / "root.kicad_sch", "HEAD")
+    assert result["summary"]["nets_added"] == 0
+    assert result["summary"]["nets_removed"] == 0
+    assert result["summary"]["nets_changed"] == 0

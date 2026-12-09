@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import posixpath
 import subprocess
 import tempfile
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any
 from .graph.build import build_design_graph
 from .kicad.cli import KiCadCli, KiCadError
 from .kicad.project import open_project
-from .kicad.sexpr import child_value, children, first_child, parse_file
+from .kicad.sexpr import child_value, children, first_child, parse, parse_file
 from .models import DesignGraph
 
 
@@ -30,27 +31,81 @@ def _git(project_root: Path, args: list[str]) -> str:
     return proc.stdout
 
 
+def _git_show_file(project_root: Path, revision: str, repo_relative: str) -> bytes:
+    proc = subprocess.run(
+        ["git", "-C", str(project_root), "show", f"{revision}:{repo_relative}"],
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise DiffError(f"{revision} does not contain {repo_relative}")
+    return proc.stdout
+
+
+def _sheet_files(schematic_text: str) -> list[str]:
+    try:
+        roots = parse(schematic_text)
+    except Exception:
+        return []
+    root = roots[0] if len(roots) == 1 and isinstance(roots[0], list) else roots
+    files: list[str] = []
+    for sheet in children(root, "sheet"):
+        for prop in children(sheet, "property"):
+            if len(prop) >= 3 and prop[1] == "Sheetfile" and isinstance(prop[2], str):
+                files.append(prop[2])
+    return files
+
+
+def _resolve_sheet_path(parent_repo_relative: str, sheet_file: str) -> str | None:
+    """Resolve a KiCad Sheetfile path inside the git tree, when possible."""
+    sheet_file = sheet_file.replace("${PROJECTDIR}/", "").replace("${PROJECTDIR}", "")
+    if not sheet_file or sheet_file.startswith(("/", "~")) or "${" in sheet_file:
+        return None
+    base = posixpath.dirname(parent_repo_relative)
+    resolved = posixpath.normpath(posixpath.join(base, sheet_file))
+    if resolved == ".." or resolved.startswith("../"):
+        return None
+    return resolved
+
+
 def _graph_at_revision(project_root: Path, revision: str) -> tuple[DesignGraph, dict[str, set[tuple[str, str]]]]:
     current = open_project(project_root)
-    repo_root = Path(_git(current.path, ["rev-parse", "--show-toplevel"]).strip())
+    repo_root = Path(_git(current.path, ["rev-parse", "--show-toplevel"]).strip()).resolve()
     files = [current.sch_path, current.pcb_path, current.pro_path]
-    contents: dict[Path, bytes] = {}
+    contents: dict[str, bytes] = {}
     for file in files:
-        rel = file.resolve().relative_to(repo_root.resolve()).as_posix()
-        proc = subprocess.run(
-            ["git", "-C", str(current.path), "show", f"{revision}:{rel}"],
-            capture_output=True,
-            check=False,
-        )
-        if proc.returncode != 0:
-            raise DiffError(f"{revision} does not contain {rel}")
-        contents[file] = proc.stdout
+        rel = file.resolve().relative_to(repo_root).as_posix()
+        contents[rel] = _git_show_file(current.path, revision, rel)
+
+    # KiCad hierarchical netlists include child sheets. Mirror the repository
+    # layout in the temporary tree and recursively fetch every sheet reachable
+    # through Sheetfile properties, so historical and worktree exports cover
+    # the same design rather than only the root sheet.
+    root_sch_rel = current.sch_path.resolve().relative_to(repo_root).as_posix()
+    queue = [(root_sch_rel, contents[root_sch_rel])]
+    seen = {root_sch_rel}
+    while queue:
+        parent_rel, data = queue.pop(0)
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        for sheet_file in _sheet_files(text):
+            child_rel = _resolve_sheet_path(parent_rel, sheet_file)
+            if child_rel is None or child_rel in seen:
+                continue
+            child_data = _git_show_file(current.path, revision, child_rel)
+            contents[child_rel] = child_data
+            seen.add(child_rel)
+            queue.append((child_rel, child_data))
 
     with tempfile.TemporaryDirectory(prefix="pcbai-diff-") as tmp:
         tmp_path = Path(tmp)
-        for file, data in contents.items():
-            (tmp_path / file.name).write_bytes(data)
-        revision_project = open_project(tmp_path / current.sch_path.name)
+        for rel, data in contents.items():
+            target = tmp_path / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        revision_project = open_project(tmp_path / root_sch_rel)
         return build_design_graph(revision_project), schematic_netlist_pinsets(revision_project.sch_path)
 
 
