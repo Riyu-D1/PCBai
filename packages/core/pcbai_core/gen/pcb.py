@@ -94,14 +94,12 @@ def plan_placement(
         (margin, height - margin),
         (width - margin, height - margin),
     ]
-    corner_idx = 0
-    for comp in [c for c in comps if c.placement == "corner"]:
+    for corner_idx, comp in enumerate([c for c in comps if c.placement == "corner"]):
         if corner_idx < len(corners):
             cx, cy = corners[corner_idx]
         else:
             cx = margin if corner_idx % 2 == 0 else width - margin
             cy = height / 2
-        corner_idx += 1
         placement = Placement(comp.ref, round(cx, 3), round(cy, 3), 0.0)
         placements[comp.ref] = placement
         remember(comp.ref, placement)
@@ -160,11 +158,11 @@ def plan_placement(
     left_band = margin
     right_band = width - margin
     for ref, placement in placements.items():
-        comp = next((c for c in comps if c.ref == ref), None)
-        if comp is None:
+        edge_comp = next((c for c in comps if c.ref == ref), None)
+        if edge_comp is None:
             continue
         ew, eh = axis_size(ref, placement.rotation)
-        if comp.placement in {"edge_left", "edge_right"}:
+        if edge_comp.placement in {"edge_left", "edge_right"}:
             if placement.x < width / 2:
                 left_band = max(left_band, placement.x + ew / 2 + 2.0)
             else:
@@ -196,22 +194,22 @@ def plan_placement(
         scan_x1 = min(right_band - 0.8 - w / 2, width - margin - w / 2)
         scan_y0 = margin + 0.8 + h / 2
         scan_y1 = height - margin - 0.8 - h / 2
-        placement = None
+        scan_placement: Placement | None = None
         y = scan_y0
-        while placement is None and y <= scan_y1 + 1e-6:
+        while scan_placement is None and y <= scan_y1 + 1e-6:
             x = scan_x0
             while x <= scan_x1 + 1e-6:
                 if not collides(x, y, w + 0.8, h + 0.8):
-                    placement = Placement(comp.ref, round(x, 3), round(y, 3), 0.0)
+                    scan_placement = Placement(comp.ref, round(x, 3), round(y, 3), 0.0)
                     break
                 x += 1.0
             y += 1.0
-        if placement is None:
+        if scan_placement is None:
             px = min(max(scan_x0, margin + w / 2), max(margin + w / 2, width - margin - w / 2))
             py = min(max(scan_y0, margin + h / 2), max(margin + h / 2, height - margin - h / 2))
-            placement = Placement(comp.ref, round(px, 3), round(py, 3), 0.0)
-        placements[comp.ref] = placement
-        remember(comp.ref, placement)
+            scan_placement = Placement(comp.ref, round(px, 3), round(py, 3), 0.0)
+        placements[comp.ref] = scan_placement
+        remember(comp.ref, scan_placement)
     return placements
 
 def auto_board_size(design: ExpandedDesign) -> tuple[float, float]:
@@ -426,10 +424,10 @@ def apply_traces(pcb: list[Node], traces: list[dict[str, object]], vias_data: li
         if not net:
             continue
         try:
-            x = round(float(via.get("x", 0.0)), 4)
-            y = round(float(via.get("y", 0.0)), 4)
-            size = round(float(via.get("size", 0.6)), 4)
-            drill = round(float(via.get("drill", 0.3)), 4)
+            x = round(float(str(via.get("x", 0.0))), 4)
+            y = round(float(str(via.get("y", 0.0))), 4)
+            size = round(float(str(via.get("size", 0.6))), 4)
+            drill = round(float(str(via.get("drill", 0.3))), 4)
         except (TypeError, ValueError):
             continue
         vias.append([

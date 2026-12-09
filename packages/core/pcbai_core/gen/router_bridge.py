@@ -145,7 +145,10 @@ def run_router(
     except json.JSONDecodeError:
         return unavailable(f"router returned invalid JSON: {(proc.stderr or proc.stdout)[:200]}")
     if result.get("degraded"):
-        return unavailable(str(result.get("message", "router dependencies unavailable")))
+        message = str(result.get("message", "router dependencies unavailable"))
+        if "ratsnest" not in message and "unrouted" not in message:
+            message += "; board left as unrouted ratsnest"
+        return unavailable(message)
     raw_traces = result.get("traces")
     raw_vias = result.get("vias")
     traces: list[dict[str, object]] = list(raw_traces) if isinstance(raw_traces, list) else []
