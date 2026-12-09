@@ -341,7 +341,7 @@ def assembly_placements(graph: DesignGraph) -> list[Placement]:
         result.append(placement)
     return result
 
-DIRECTORY_COMMAND_TYPES = {"generate_project", "import_lcsc_library"}
+DIRECTORY_COMMAND_TYPES = {"import_lcsc_library"}
 
 
 def create_server() -> MCPServer:
@@ -572,6 +572,11 @@ def create_server() -> MCPServer:
                             {"supported": sorted(COMMAND_TYPES)},
                         )
                     command = cls.from_params(params, None)  # type: ignore[attr-defined]
+                    if command.type == "generate_project":
+                        raise ToolFailure(
+                            "invalid_arguments",
+                            "generate_project is not valid in commands_apply because its output directory cannot be scoped here; use the generate tool",
+                        )
                     execution_target = project.path if command.type in DIRECTORY_COMMAND_TYPES else project.sch_path
                     entries.append(apply_command(execution_target, command, actor=actor, git_commit=git_commit))
                 except Exception as exc:

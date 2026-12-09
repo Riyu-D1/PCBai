@@ -145,11 +145,16 @@ def test_mcp_batches_keep_directory_commands_on_project_root(mcp_project_dir: Pa
     open_project(server, mcp_project_dir)
     result = call(server, "commands_apply", {"commands": [
         {"type": "set_value", "params": {"ref": "R1", "value": "4.7k"}},
-        {"type": "generate_project", "params": {"spec_text": "spec_version: 1", "route": False}},
         {"type": "import_lcsc_library", "params": {"lcsc": "C25804", "output_dir": "library"}},
     ]})
     assert result["ok"] is True, result
-    assert roots == [mcp_project_dir / "demo.kicad_sch", mcp_project_dir, mcp_project_dir]
+    assert roots == [mcp_project_dir / "demo.kicad_sch", mcp_project_dir]
+
+    rejected = call(server, "commands_apply", {"commands": [
+        {"type": "generate_project", "params": {"spec_text": "spec_version: 1", "route": False}},
+    ]})
+    assert rejected["ok"] is False
+    assert "use the generate tool" in str(rejected["error"])
 
 
 def test_mcp_commands_use_open_project_file_hint_and_undo_rejects_shared_directory(tmp_path: Path) -> None:
