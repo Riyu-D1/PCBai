@@ -100,7 +100,7 @@ class GenerateProjectCommand(BaseCommand):
                 _rollback_failed_apply(root, self.inverse)
             raise
         if not result.ok:
-            if self.inverse is not None:
+            if result.mutated and self.inverse is not None:
                 _rollback_failed_apply(root, self.inverse)
             raise CommandError("generation failed: " + "; ".join(result.errors))
         generated_files = []

@@ -560,13 +560,32 @@ def test_failed_generation_restores_overwritten_files(tmp_path, monkeypatch):
 
     def failing_generate(spec_text, out_dir, route=True, name=None, overwrite=False):  # noqa: ANN001, ANN202
         original.write_text("partial overwritten schematic", encoding="utf-8")
-        return GenerateResult(ok=False, project_dir=str(out_dir), errors=["simulated zone refill failure"])
+        return GenerateResult(ok=False, project_dir=str(out_dir), errors=["simulated zone refill failure"], mutated=True)
 
     monkeypatch.setattr(pipeline, "generate", failing_generate)
     spec_text = Path("examples/fast-test/spec.yaml").read_text(encoding="utf-8")
     with pytest.raises(CommandError, match="simulated zone refill failure"):
         apply_command(target, GenerateProjectCommand(spec_text, route=False, overwrite=True))
     assert original.read_text(encoding="utf-8") == "original schematic"
+
+
+def test_refused_generation_does_not_rewrite_existing_project(tmp_path):
+    spec_text = Path("examples/fast-test/spec.yaml").read_text(encoding="utf-8")
+    target = tmp_path / "generated"
+    target.mkdir()
+    existing = target / "fast-test.kicad_sch"
+    existing.write_text("existing schematic", encoding="utf-8")
+    empty_dir = target / "empty-directory"
+    empty_dir.mkdir()
+    linked = target / "linked-schematic"
+    linked.symlink_to(existing.name)
+
+    with pytest.raises(CommandError, match="refusing to overwrite"):
+        apply_command(target, GenerateProjectCommand(spec_text, route=False, overwrite=False))
+
+    assert existing.read_text(encoding="utf-8") == "existing schematic"
+    assert empty_dir.is_dir()
+    assert linked.is_symlink()
 
 
 

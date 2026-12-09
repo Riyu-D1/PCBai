@@ -32,6 +32,7 @@ class GenerateResult:
     unrouted_nets: list[str] = field(default_factory=list)
     router: RouterResult | None = None
     files: list[str] = field(default_factory=list)
+    mutated: bool = False
 
 
 def _outline_bbox(pcb: list[Node]) -> tuple[float, float, float, float]:
@@ -260,6 +261,7 @@ def generate(
         project_dir=str(out),
         warnings=list(design.warnings),
         files=[str(sch_path), str(pcb_path), str(pro_path), str(prl_path), str(yaml_path), *(str(path) for path in library_files)],
+        mutated=True,
     )
 
     if route:
