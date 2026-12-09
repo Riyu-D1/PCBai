@@ -692,8 +692,9 @@ def route(path: Path = PathArg, router: str = typer.Option("auto"), json_output:
     def work() -> dict[str, Any]:
         from pcbai_core.commands.pcb import RouteNetCommand
 
-        command = RouteNetCommand(router=router)
-        entry = apply_command(path, command, actor="human:cli")
+        project = open_project(path)
+        command = RouteNetCommand(router=router, target_path=str(project.pcb_path))
+        entry = apply_command(project.path, command, actor="human:cli")
         result = dict(command.result or {})
         journal_entry = entry.model_dump(mode="json")
         journal_entry["command"].pop("inverse", None)

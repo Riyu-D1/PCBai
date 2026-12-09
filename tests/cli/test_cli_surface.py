@@ -75,6 +75,24 @@ def test_project_read_commands_json(tmp_path: Path) -> None:
         assert payload(result)["ok"] is True, command
 
 
+def test_route_file_hint_selects_nondefault_project(tmp_path: Path) -> None:
+    runner = CliRunner()
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "shared"
+    target.mkdir()
+    for stem in ("alpha", "zeta"):
+        for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro", "kicad_prl"):
+            shutil.copyfile(source / f"fast-test.{suffix}", target / f"{stem}.{suffix}")
+    shutil.copyfile(source / "pcbai.yaml", target / "pcbai.yaml")
+    shutil.copyfile(source / "fp-lib-table", target / "fp-lib-table")
+    alpha_before = (target / "alpha.kicad_pcb").read_bytes()
+
+    result = runner.invoke(app, ["route", str(target / "zeta.kicad_pcb"), "--json"])
+    assert result.exit_code == 0, result.output
+    assert (target / "alpha.kicad_pcb").read_bytes() == alpha_before
+    assert "zeta.kicad_pcb" in (target / ".pcbai" / "journal.jsonl").read_text(encoding="utf-8")
+
+
 def test_pinmap_requires_real_mcu_instead_of_overwriting_firmware(tmp_path: Path) -> None:
     runner = CliRunner()
     project = make_project(tmp_path)
