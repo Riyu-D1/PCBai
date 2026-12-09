@@ -140,6 +140,14 @@ def test_update_snapshot_records_provenance_and_hash(tmp_path):
     assert provenance["url"] == source.as_uri()
     assert provenance["row_count"] == MIN_SNAPSHOT_ROWS
     assert "not live stock" in provenance["note"]
+
+    second = update_snapshot(
+        SnapshotSpec(url=source.as_uri(), sha256=None, filename="parts.sqlite"),
+        cache_dir=cache,
+        validate_rows=True,
+    )
+    assert second["sha256"] == result["sha256"]
+    assert read_provenance(cache)["fetched_at"] == provenance["fetched_at"]
     age = snapshot_age_days(cache)
     assert age is not None and age < 1
 

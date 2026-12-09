@@ -365,6 +365,16 @@ def extract_single_file_zip(zip_path: Path, output: Path) -> Path:
     return output
 
 
+def _existing_fetch_time(cache_root: Path, path: Path, sha256: str) -> str | None:
+    record = read_provenance(cache_root)
+    if not record:
+        return None
+    if record.get("path") == str(path) and record.get("sha256") == sha256:
+        value = record.get("fetched_at")
+        return str(value) if value else None
+    return None
+
+
 def download_bouni_snapshot(
     cache_dir: str | Path | None = None,
     force: bool = False,
@@ -432,6 +442,7 @@ def download_bouni_snapshot(
         output,
         digest,
         row_count,
+        fetched_at=_existing_fetch_time(cache_root, output, digest) if output.exists() and not force else None,
     )
     return {
         "path": str(output),
@@ -457,7 +468,12 @@ def provenance_path(cache_dir: str | Path) -> Path:
 
 
 def write_provenance(
-    cache_dir: str | Path, spec: SnapshotSpec, path: Path, sha256: str, row_count: int | None = None
+    cache_dir: str | Path,
+    spec: SnapshotSpec,
+    path: Path,
+    sha256: str,
+    row_count: int | None = None,
+    fetched_at: str | None = None,
 ) -> Path:
     """Record provenance for a downloaded snapshot next to the cache.
 
@@ -473,7 +489,7 @@ def write_provenance(
         "description": spec.description,
         "path": str(path),
         "sha256": sha256,
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "fetched_at": fetched_at or datetime.now(timezone.utc).isoformat(),
         "row_count": row_count,
         "note": (
             "supplier data as captured by the snapshot publisher at snapshot time; "
@@ -525,6 +541,7 @@ def update_snapshot(
     """
     cache_dir = Path(cache_dir) if cache_dir else default_cache_dir()
     cache = SnapshotCache(cache_dir)
+    cache_hit = cache.path_for(spec).exists() and not force
     path = cache.get(spec, force=force)
     digest = SnapshotCache.verify(path, spec.sha256)
     row_count: int | None = None
@@ -532,7 +549,14 @@ def update_snapshot(
         provider = SnapshotPartsProvider(path)
         row_count = provider.count_rows()
         provider.validate_usable()
-    provenance = write_provenance(cache_dir, spec, path, digest, row_count)
+    provenance = write_provenance(
+        cache_dir,
+        spec,
+        path,
+        digest,
+        row_count,
+        fetched_at=_existing_fetch_time(cache_dir, path, digest) if cache_hit else None,
+    )
     return {
         "path": str(path),
         "sha256": digest,
