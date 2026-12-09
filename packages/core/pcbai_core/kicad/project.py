@@ -158,12 +158,16 @@ def find_project_files(root: Path, hint: Path | None = None) -> tuple[Path, Path
         pro = pros[0]
         stem = pro.name[: -len(".kicad_pro")]
         return root / f"{stem}.kicad_sch", root / f"{stem}.kicad_pcb", pro
-    schs = sorted(root.glob("*.kicad_sch"))
-    pcbs = sorted(root.glob("*.kicad_pcb"))
-    if not schs or not pcbs:
-        raise ProjectError(f"no KiCad project found in {root}")
-    stem = schs[0].name[: -len(".kicad_sch")]
-    return schs[0], pcbs[0], root / f"{stem}.kicad_pro"
+    schs = {path.name[: -len(".kicad_sch")]: path for path in sorted(root.glob("*.kicad_sch"))}
+    pcbs = {path.name[: -len(".kicad_pcb")]: path for path in sorted(root.glob("*.kicad_pcb"))}
+    matches = sorted(set(schs) & set(pcbs))
+    if len(matches) == 1:
+        stem = matches[0]
+        return schs[stem], pcbs[stem], root / f"{stem}.kicad_pro"
+    if len(matches) > 1:
+        names = ", ".join(matches)
+        raise ProjectError(f"ambiguous KiCad projects in {root}: {names}; pass a project file path")
+    raise ProjectError(f"no KiCad project with matching schematic and board filenames found in {root}")
 
 
 def read_pcbai_yaml(root: Path) -> dict[str, Any]:

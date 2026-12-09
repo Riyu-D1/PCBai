@@ -754,6 +754,7 @@ def test_refused_generation_does_not_rewrite_existing_project(tmp_path):
 
 def test_hierarchical_child_sheet_does_not_block_undo(project_dir) -> None:
     (project_dir / "child.kicad_sch").write_text("(kicad_sch (version 20250114))", encoding="utf-8")
+    (project_dir / "demo.kicad_pro").unlink()
     apply_command(project_dir, SetValueCommand("R1", "4.7k"))
     undo_last(project_dir)
     assert '"Value" "10k' in sch_text(project_dir)
