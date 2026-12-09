@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import shutil
 import zipfile
@@ -28,6 +29,39 @@ def _restore_tree(path: Path, snapshot: str) -> None:
         zf.extractall(path)
 
 
+def _snapshot_names(snapshot: str | None) -> set[str]:
+    if not snapshot:
+        return set()
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(snapshot))) as zf:
+        return set(zf.namelist())
+
+
+def _restore_snapshot_file(path: Path, snapshot: str, relative: str) -> bool:
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(snapshot))) as zf:
+        try:
+            data = zf.read(relative)
+        except KeyError:
+            return False
+    target = path / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    return True
+
+
+def _relative_generated_file(root: Path, filename: str) -> str:
+    return Path(filename).resolve().relative_to(root.resolve()).as_posix()
+
+
+def _rollback_failed_apply(root: Path, inverse: dict[str, Any]) -> None:
+    if inverse.get("existed"):
+        snapshot = inverse.get("snapshot")
+        if snapshot:
+            shutil.rmtree(root, ignore_errors=True)
+            _restore_tree(root, str(snapshot))
+    else:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 class GenerateProjectCommand(BaseCommand):
     """Generate a complete project as one undoable command batch."""
 
@@ -44,16 +78,41 @@ class GenerateProjectCommand(BaseCommand):
         return {"spec_text": self.spec_text, "route": self.route, "overwrite": self.overwrite}
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
-        return {"existed": root.exists(), "snapshot": _snapshot_tree(root)}
+        return {
+            "existed": root.exists(),
+            "snapshot": _snapshot_tree(root),
+            "directories": sorted(
+                p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_dir()
+            )
+            if root.exists()
+            else [],
+        }
 
     def apply(self, root: Path) -> None:
         if self.inverse is None:
             self.inverse = self.compute_inverse(root)
         from ..gen.pipeline import generate
 
-        result = generate(self.spec_text, root, route=self.route, overwrite=self.overwrite)
+        try:
+            result = generate(self.spec_text, root, route=self.route, overwrite=self.overwrite)
+        except Exception:
+            if self.inverse is not None:
+                _rollback_failed_apply(root, self.inverse)
+            raise
         if not result.ok:
+            if self.inverse is not None:
+                _rollback_failed_apply(root, self.inverse)
             raise CommandError("generation failed: " + "; ".join(result.errors))
+        generated_files = []
+        for filename in result.files:
+            try:
+                generated_files.append(_relative_generated_file(root, filename))
+            except ValueError as exc:
+                if self.inverse is not None:
+                    _rollback_failed_apply(root, self.inverse)
+                raise CommandError(f"generation wrote outside the selected project directory: {filename}") from exc
+        if self.inverse is not None:
+            self.inverse["generated_files"] = sorted(set(generated_files))
         self.result = {
             "ok": result.ok,
             "project_dir": result.project_dir,
@@ -67,10 +126,31 @@ class GenerateProjectCommand(BaseCommand):
     def apply_inverse(self, root: Path) -> None:
         if self.inverse is None:
             raise CommandError("generate_project command has no recorded inverse")
-        shutil.rmtree(root, ignore_errors=True)
-        snapshot = self.inverse.get("snapshot")
-        if self.inverse.get("existed") and snapshot:
-            _restore_tree(root, str(snapshot))
+        generated_files = self.inverse.get("generated_files")
+        if not isinstance(generated_files, list):
+            raise CommandError(
+                "legacy generate_project inverse does not record generated files; "
+                "refusing to delete unrelated files"
+            )
+        snapshot = str(self.inverse.get("snapshot") or "")
+        original_files = _snapshot_names(snapshot)
+        for relative in sorted(set(str(item) for item in generated_files)):
+            target = root / relative
+            if relative in original_files and snapshot:
+                _restore_snapshot_file(root, snapshot, relative)
+            elif target.exists() and target.is_file():
+                target.unlink()
+        original_dirs = set(str(item) for item in self.inverse.get("directories") or [])
+        generated_dirs = {
+            str(Path(item).parent).replace("\\", "/")
+            for item in generated_files
+            if str(Path(item).parent) != "."
+        }
+        for relative in sorted(generated_dirs - original_dirs, key=lambda item: item.count("/"), reverse=True):
+            directory = root / relative
+            if directory.exists() and directory.is_dir():
+                with contextlib.suppress(OSError):
+                    directory.rmdir()
 
     @classmethod
     def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> GenerateProjectCommand:

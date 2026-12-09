@@ -538,6 +538,37 @@ def test_generate_project_is_one_undoable_batch(tmp_path):
     assert entries[-1].command.params["undone_type"] == "generate_project"
 
 
+def test_generation_undo_preserves_files_added_after_generation(tmp_path):
+    spec_text = Path("examples/fast-test/spec.yaml").read_text(encoding="utf-8")
+    target = tmp_path / "generated"
+    apply_command(target, GenerateProjectCommand(spec_text, route=False))
+    (target / "notes.txt").write_text("added after generation", encoding="utf-8")
+    undo_last(target)
+    assert (target / "notes.txt").read_text(encoding="utf-8") == "added after generation"
+    assert not (target / "fast-test.kicad_sch").exists()
+    assert not (target / "pcbai.pretty").exists()
+
+
+def test_failed_generation_restores_overwritten_files(tmp_path, monkeypatch):
+    from pcbai_core.gen import pipeline
+    from pcbai_core.gen.pipeline import GenerateResult
+
+    target = tmp_path / "generated"
+    target.mkdir()
+    original = target / "fast-test.kicad_sch"
+    original.write_text("original schematic", encoding="utf-8")
+
+    def failing_generate(spec_text, out_dir, route=True, name=None, overwrite=False):  # noqa: ANN001, ANN202
+        original.write_text("partial overwritten schematic", encoding="utf-8")
+        return GenerateResult(ok=False, project_dir=str(out_dir), errors=["simulated zone refill failure"])
+
+    monkeypatch.setattr(pipeline, "generate", failing_generate)
+    spec_text = Path("examples/fast-test/spec.yaml").read_text(encoding="utf-8")
+    with pytest.raises(CommandError, match="simulated zone refill failure"):
+        apply_command(target, GenerateProjectCommand(spec_text, route=False, overwrite=True))
+    assert original.read_text(encoding="utf-8") == "original schematic"
+
+
 
 # ---------------------------------------------------------------------------
 # KiCad smoke tests: files re-serialized by commands must still load

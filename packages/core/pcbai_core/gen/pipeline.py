@@ -160,10 +160,13 @@ def write_project_libraries(out: Path, design: ExpandedDesign) -> list[Path]:
     shutil.copyfile(SYMBOL_LIB, sym_out)
     fp_dir = out / "pcbai.pretty"
     fp_dir.mkdir(exist_ok=True)
+    footprint_files: list[Path] = []
     for name in sorted({str(comp.footprint).split(":")[-1] for comp in components}):
         src = FOOTPRINT_DIR / f"{name}.kicad_mod"
         if src.exists():
-            shutil.copyfile(src, fp_dir / src.name)
+            target = fp_dir / src.name
+            shutil.copyfile(src, target)
+            footprint_files.append(target)
     sym_table = out / "sym-lib-table"
     fp_table = out / "fp-lib-table"
     sym_table.write_text(
@@ -176,7 +179,7 @@ def write_project_libraries(out: Path, design: ExpandedDesign) -> list[Path]:
         '  (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/pcbai.pretty") (options "") (descr "PCBai vendored footprints"))\n)\n',
         encoding="utf-8",
     )
-    return [sym_out, fp_dir, sym_table, fp_table]
+    return [sym_out, *footprint_files, sym_table, fp_table]
 
 
 def generate(
@@ -211,6 +214,7 @@ def generate(
     sch_path = out / f"{board_name}.kicad_sch"
     pcb_path = out / f"{board_name}.kicad_pcb"
     pro_path = out / f"{board_name}.kicad_pro"
+    prl_path = out / f"{board_name}.kicad_prl"
     yaml_path = out / "pcbai.yaml"
     existing = [path for path in (sch_path, pcb_path, pro_path, yaml_path) if path.exists()]
     if existing and not overwrite:
@@ -255,7 +259,7 @@ def generate(
         ok=True,
         project_dir=str(out),
         warnings=list(design.warnings),
-        files=[str(sch_path), str(pcb_path), str(pro_path), *(str(path) for path in library_files)],
+        files=[str(sch_path), str(pcb_path), str(pro_path), str(prl_path), str(yaml_path), *(str(path) for path in library_files)],
     )
 
     if route:
