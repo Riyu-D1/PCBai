@@ -20,7 +20,7 @@ from .pcb import PlacementError, apply_traces, auto_board_size, build_pcb, plan_
 from .router_bridge import run_router
 from .schematic import build_schematic
 from .spec import safe_project_filename_stem, validate_spec_text
-from .symbols import FOOTPRINT_DIR, SYMBOL_LIB, load_footprint, rotate_kicad_point
+from .symbols import FOOTPRINT_DIR, SYMBOL_LIB, load_footprint, transform_footprint_local_point
 
 
 @dataclass
@@ -91,7 +91,12 @@ def route_project(project_path: str | Path, timeout_s: int = 120) -> dict[str, o
         if placement is None:
             raise ValueError(f"generated component {ref} is missing from the PCB")
         footprint = load_footprint(comp_by_ref[ref].footprint.split(":")[-1])
-        center_x, center_y = rotate_kicad_point(footprint.center_x, footprint.center_y, placement.rotation_deg)
+        center_x, center_y = transform_footprint_local_point(
+            footprint.center_x,
+            footprint.center_y,
+            placement.rotation_deg,
+            placement.side,
+        )
         placements[ref] = GenPlacement(
             ref=ref,
             x=round(placement.x_mm + center_x - x0, 4),

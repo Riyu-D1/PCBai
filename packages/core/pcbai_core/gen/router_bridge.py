@@ -16,7 +16,7 @@ from pathlib import Path
 from ..models import RouterResult
 from .expand import ExpandedDesign
 from .pcb import Placement
-from .symbols import load_footprint, rotate_kicad_point
+from .symbols import load_footprint, transform_footprint_local_point
 
 BRIDGE_DIR = Path(__file__).parents[3] / "router-bridge"
 
@@ -58,15 +58,13 @@ def build_route_input(
         comp = comp_by_ref[ref]
         fp = load_footprint(comp.footprint.split(":")[-1])
         rot = placement.rotation
-        rcx, rcy = rotate_kicad_point(fp.center_x, fp.center_y, rot)
+        rcx, rcy = transform_footprint_local_point(fp.center_x, fp.center_y, rot, placement.side)
         origin_x = placement.x - rcx
         origin_y = placement.y - rcy
         for keepout_index, keepout in enumerate(fp.keepouts):
             local_cx = (keepout.min_x + keepout.max_x) / 2
             local_cy = (keepout.min_y + keepout.max_y) / 2
-            rx, ry = rotate_kicad_point(local_cx, local_cy, rot)
-            if placement.side != "Top":
-                rx = -rx
+            rx, ry = transform_footprint_local_point(local_cx, local_cy, rot, placement.side)
             # KiCad positive rotation is clockwise in the x/right, y/down PCB
             # coordinate plane; tscircuit's ccwRotationDegrees uses the opposite
             # numeric sign. A bottom-side mirror flips that sign again.
@@ -83,7 +81,7 @@ def build_route_input(
         for pad_index, pad in enumerate(fp.pads):
             net = design.pin_net.get((ref, pad.number)) if pad.number else ""
             # rotate pad offset around footprint origin
-            pad_x, pad_y = rotate_kicad_point(pad.x, pad.y, rot)
+            pad_x, pad_y = transform_footprint_local_point(pad.x, pad.y, rot, placement.side)
             px = origin_x + pad_x
             py = origin_y + pad_y
             obstacle_w = pad.height if int(round(rot + pad.rotation)) % 180 else pad.width

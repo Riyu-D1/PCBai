@@ -653,6 +653,26 @@ def test_route_input_includes_footprint_keepout_obstacles(tmp_path):
     assert rotated_keepout["rotation"] == pytest.approx(-45.0)
 
 
+def test_bottom_side_keepout_matches_kicad_flip_oracle() -> None:
+    from pcbai_core.gen.router_bridge import build_route_input
+
+    spec_data = base_spec()
+    spec_data["blocks"] = [{"type": "esp32s3_wroom1", "id": "mcu"}]
+    spec_data["connections"] = []
+    spec, errors = validate_spec(spec_data)
+    assert errors == []
+    assert spec is not None
+    design = expand_spec(spec)
+    # Direct KiCad 10.0.8 oracle: flipping U3 at origin (45, 42.15) and
+    # rotation 180 keeps its bbox centre at (45, 35.0) and its antenna
+    # keepout centre at (45, 24.9).
+    placement = {"U1": Placement("U1", 45.0, 35.0, 180.0, "Bottom")}
+    keepout = build_route_input(design, placement, 90, 70)["keepouts"][0]
+    assert keepout["x"] == pytest.approx(45.0)
+    assert keepout["y"] == pytest.approx(24.9)
+    assert keepout["rotation"] == pytest.approx(180.0)
+
+
 def test_generated_project_contains_self_contained_libraries(tmp_path):
     result = generate(yaml.safe_dump(base_spec()), tmp_path / "out", route=False)
     assert result.ok

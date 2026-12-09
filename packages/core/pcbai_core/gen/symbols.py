@@ -117,6 +117,21 @@ def rotate_kicad_point(x: float, y: float, rotation_deg: float) -> tuple[float, 
     return (x * c + y * s, -x * s + y * c)
 
 
+def transform_footprint_local_point(x: float, y: float, rotation_deg: float, side: str) -> tuple[float, float]:
+    """Transform library-local footprint geometry into board coordinates.
+
+    KiCad's flip operation mirrors board X. For a footprint whose stored
+    bottom-side rotation is ``rotation_deg``, the equivalent transform from
+    original library coordinates is mirror-X after rotating by
+    ``180 - rotation_deg``; this matches direct KiCad 10.0.8 observations of
+    the ESP32-S3 footprint at 90 and 180 degrees.
+    """
+    if side == "Top":
+        return rotate_kicad_point(x, y, rotation_deg)
+    rx, ry = rotate_kicad_point(x, y, 180.0 - rotation_deg)
+    return (-rx, ry)
+
+
 @dataclass(frozen=True)
 class PadInfo:
     number: str
