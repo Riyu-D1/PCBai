@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-09 21:12 UTC
+Last updated: 2026-12-09 22:27 UTC
 
 ## Current status
 
@@ -59,14 +59,14 @@ The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiC
 
 ## What passed locally
 
-- `pytest -q` → **341 passed, 1 skipped, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 51.69 s. The skipped test is an optional integration test whose external precondition is not configured in this environment.
+- `pytest -q` → **360 passed, 1 skipped, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 66.50 s. The skipped test is an optional integration test whose external precondition is not configured in this environment.
 - `ruff check .` → **passed**.
 - `mypy` → **Success: no issues found in 67 source files**.
-- `cd packages/web && pnpm test` → **14 passed** in 0.971 s.
+- `cd packages/web && pnpm test` → **14 passed** in 0.979 s.
 - `cd packages/web && pnpm build` → production build **passed**, with only Vite chunk-size warnings.
 - `cd packages/router-bridge && node test/selftest.js` → **selftest passed**; bridge routed 2/2 test nets without degradation.
 - MCP exact inventory test confirms all 30 required tool names and the three required resource URIs are registered.
-- CI workflows now run the strict ESP32 ERC/DRC acceptance commands, the reusable `action.yml` check, fixture-backed gate/artifact verification, order-artifact upload, and a Playwright nine-screen capture as CI artifacts. The first GitHub run exposed two workflow/product issues (missing `.kicad_prl` when `pcbnew` is absent, and a curl-dependent server wait in the KiCad container); both were fixed, and all three GitHub workflows passed on `b0e78b2` (`ci`, `kicad`, and `e2e`).
+- CI workflows run the strict ESP32 ERC/DRC acceptance commands, the reusable `action.yml` check, fixture-backed gate/artifact verification, order-artifact upload, and a Playwright nine-screen capture as CI artifacts. On `13d3b099defe470aad6f79fa0cf944474288dbed`, `python-and-docs`, `example-acceptance`, `web-example`, and Devin Review all passed on the pull request.
 
 ## ESP32-S3 example evidence
 
@@ -124,6 +124,7 @@ It captured all nine files `docs/screenshots/web-01-projects.png` through `web-0
 - Eighth Devin Review round: three open findings fixed (move/rotate carrying embedded footprint zones, rotated keepout geometry passed to the autorouter, dense explicit-size placement failing explicitly instead of violating keepouts); fixes pushed through `b0e78b28421dacce6ca1cea8ad20fe3d5fc06f12`.
 - Later 2026-12-09 rounds: flipped-footprint routing placement/oracle issues, complete embedded-zone transforms, interruption rollback, exact byte-preserving route undo, stale unsupported command scaffolding, and Freerouting jar probing were fixed through `98898b1ecf869bb4d3670e7aa457381a6f7b4da0`.
 - Generation rollback review round: file-only rollback was replaced by validated tar snapshots preserving symlinks, empty directories, executable bits, hardlinks, and read-only directories; manual extraction avoids Python 3.14 filter rejection of legitimate project links while rejecting symlink traversal before deletion. Fixes are pushed through `762798e80a046bbfe851521032f917c625b41845`.
+- Final multi-project/path hardening rounds: privileged file bits are not recreated during rollback; file-hinted routing/editing uses the selected board; stored-spec connectivity is checked before rerouting; symlinked project identity and standalone project links are distinguished; child sheets are not mistaken for independent projects; suffix-named generation directories journal correctly; and generic MCP edit batches reject project generation in favour of the dedicated generate tool. Fixes are pushed through `13d3b099defe470aad6f79fa0cf944474288dbed`; the following Devin Review completed with no open findings.
 
 ## Phase 3 evidence
 
@@ -173,11 +174,12 @@ Observed output on this VM: **507 components**, **761 nets**, **507 placements**
 - KiCanvas selection callbacks are not wired; the web component dropdown uses PCBai's real design graph instead.
 - Missing per-footprint 3D model reporting is unavailable because the exported GLB does not preserve a reliable model-source manifest.
 - Windows/macOS path handling is covered only by Linux-hosted unit tests; no real Windows or macOS host was available in this session.
+- Directories containing multiple independent KiCad projects are only partially supported: file-hinted reads/edits/routing select the requested board, but undo is explicitly refused there because the journal is directory-scoped. Keeping each KiCad project in its own directory remains the supported editing layout.
 - Agent skills now have an ESP32-example run log in `docs/agents.md`, but they have not yet been exercised end-to-end by a separate external coding agent on a real hardware change.
 
 ## Next
 
-Keep the pull request green through the current CI/review rounds, then assess the remaining Definition-of-Done gaps honestly: hardware unproven, real-agent skill use, and platform validation outside Linux.
+Assess the remaining Definition-of-Done gaps honestly: hardware unproven, real-agent skill use, platform validation outside Linux, and manual merge review for the restricted categories listed in `docs/questions.md`.
 
 ## Open questions
 
