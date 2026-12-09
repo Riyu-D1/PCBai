@@ -468,6 +468,13 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, mo
     import pcbai_core.gen.pipeline as pipeline
 
     original = pcb_text(project_dir)
+    empty_dir = project_dir / "empty-lib"
+    empty_dir.mkdir()
+    script = project_dir / "tool.sh"
+    script.write_text("#!/bin/sh\n", encoding="utf-8")
+    script.chmod(0o755)
+    link = project_dir / "linked-lib"
+    link.symlink_to(empty_dir, target_is_directory=True)
 
     def cancelled_generate(spec_text, out_dir, route=True, overwrite=False):
         open_project(project_dir).pcb_path.write_text("partial", encoding="utf-8")
@@ -477,6 +484,9 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, mo
     with pytest.raises(KeyboardInterrupt):
         GenerateProjectCommand("spec_version: 1").apply(project_dir)
     assert pcb_text(project_dir) == original
+    assert empty_dir.is_dir()
+    assert script.stat().st_mode & 0o111
+    assert link.is_symlink() and link.readlink() == empty_dir
 
 
 def test_route_net_cancellation_restores_original_copper(project_dir, monkeypatch):

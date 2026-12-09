@@ -6,45 +6,93 @@ import base64
 import contextlib
 import io
 import shutil
+import tarfile
 import zipfile
 from pathlib import Path
 from typing import Any
 
 from .base import BaseCommand, CommandError
 
+TAR_SNAPSHOT_PREFIX = "tar.gz:"
+
 
 def _snapshot_tree(path: Path) -> str | None:
     if not path.exists():
         return None
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for file in sorted(p for p in path.rglob("*") if p.is_file()):
-            zf.write(file, file.relative_to(path).as_posix())
-    return base64.b64encode(buf.getvalue()).decode("ascii")
+    # Tar preserves the metadata undo needs: empty directories, symlinks, and
+    # executable permission bits. Zip snapshots remain readable for journals
+    # written before this format existed.
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        tf.add(path, arcname=".", recursive=True)
+    return TAR_SNAPSHOT_PREFIX + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _snapshot_bytes(snapshot: str) -> tuple[str, bytes]:
+    if snapshot.startswith(TAR_SNAPSHOT_PREFIX):
+        return "tar", base64.b64decode(snapshot[len(TAR_SNAPSHOT_PREFIX):])
+    return "zip", base64.b64decode(snapshot)
 
 
 def _restore_tree(path: Path, snapshot: str) -> None:
     path.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(io.BytesIO(base64.b64decode(snapshot))) as zf:
+    kind, data = _snapshot_bytes(snapshot)
+    if kind == "tar":
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+            tf.extractall(path)
+        return
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
         zf.extractall(path)
 
 
 def _snapshot_names(snapshot: str | None) -> set[str]:
     if not snapshot:
         return set()
-    with zipfile.ZipFile(io.BytesIO(base64.b64decode(snapshot))) as zf:
+    kind, data = _snapshot_bytes(snapshot)
+    if kind == "tar":
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+            names = set()
+            for member in tf.getmembers():
+                normalized = member.name[2:] if member.name.startswith("./") else member.name
+                if normalized and (member.isfile() or member.issym()):
+                    names.add(normalized)
+            return names
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
         return set(zf.namelist())
 
 
 def _restore_snapshot_file(path: Path, snapshot: str, relative: str) -> bool:
-    with zipfile.ZipFile(io.BytesIO(base64.b64decode(snapshot))) as zf:
-        try:
-            data = zf.read(relative)
-        except KeyError:
-            return False
+    kind, data = _snapshot_bytes(snapshot)
     target = path / relative
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(data)
+    if kind == "tar":
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+            try:
+                member = tf.getmember("./" + relative)
+            except KeyError:
+                try:
+                    member = tf.getmember(relative)
+                except KeyError:
+                    return False
+            if member.issym():
+                if target.exists() or target.is_symlink():
+                    target.unlink()
+                target.symlink_to(member.linkname)
+                return True
+            if not member.isfile():
+                return False
+            source = tf.extractfile(member)
+            if source is None:
+                return False
+            target.write_bytes(source.read())
+            target.chmod(member.mode & 0o777)
+            return True
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        try:
+            payload = zf.read(relative)
+        except KeyError:
+            return False
+    target.write_bytes(payload)
     return True
 
 
