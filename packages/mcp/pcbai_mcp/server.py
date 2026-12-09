@@ -628,9 +628,9 @@ def create_server() -> MCPServer:
 
         def run() -> Any:
             if live:
-                app_id = os.environ.get("JLC_OPEN_APP_ID")
-                access_key = os.environ.get("JLC_OPEN_ACCESS_KEY")
-                secret_key = os.environ.get("JLC_OPEN_SECRET_KEY")
+                app_id = os.environ.get("JLC_OPEN_APP_ID") or os.environ.get("JLCPCB_APP_ID")
+                access_key = os.environ.get("JLC_OPEN_ACCESS_KEY") or os.environ.get("JLCPCB_ACCESS_KEY")
+                secret_key = os.environ.get("JLC_OPEN_SECRET_KEY") or os.environ.get("JLCPCB_SECRET_KEY")
                 if not (app_id and access_key and secret_key):
                     raise ToolFailure("backend_unavailable", "live JLC Open API credentials are not configured")
                 provider: PartsProvider = JlcOpenApiClient(app_id=app_id, access_key=access_key, secret_key=secret_key)

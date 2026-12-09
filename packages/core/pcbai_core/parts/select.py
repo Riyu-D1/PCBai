@@ -58,9 +58,9 @@ def provider_from_project(project: Any) -> PartsProvider:
         )
 
     if provider_name in {"jlc_api", "jlc-open-api"}:
-        app_id = os.environ.get("JLC_OPEN_APP_ID")
-        access_key = os.environ.get("JLC_OPEN_ACCESS_KEY")
-        secret_key = os.environ.get("JLC_OPEN_SECRET_KEY")
+        app_id = os.environ.get("JLC_OPEN_APP_ID") or os.environ.get("JLCPCB_APP_ID")
+        access_key = os.environ.get("JLC_OPEN_ACCESS_KEY") or os.environ.get("JLCPCB_ACCESS_KEY")
+        secret_key = os.environ.get("JLC_OPEN_SECRET_KEY") or os.environ.get("JLCPCB_SECRET_KEY")
         if not (app_id and access_key and secret_key):
             raise PartsProviderError(
                 "JLC Open API credentials are not configured in the environment"

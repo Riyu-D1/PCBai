@@ -488,6 +488,22 @@ def test_run_gate_without_supplier_still_writes_design_findings(tmp_path, monkey
     assert any("parts provider unavailable" in note for note in report.bom[0].fit.notes)
 
 
+def test_project_provider_accepts_documented_jlcpcb_env_names(tmp_path, monkeypatch):
+    from pcbai_core.kicad.project import init_project
+    from pcbai_core.parts import provider_from_project
+
+    project = init_project(tmp_path / "board", name="board")
+    project.pcbai_yaml["parts"] = {"provider": "jlc_api"}
+    monkeypatch.delenv("JLC_OPEN_APP_ID", raising=False)
+    monkeypatch.delenv("JLC_OPEN_ACCESS_KEY", raising=False)
+    monkeypatch.delenv("JLC_OPEN_SECRET_KEY", raising=False)
+    monkeypatch.setenv("JLCPCB_APP_ID", "app")
+    monkeypatch.setenv("JLCPCB_ACCESS_KEY", "access")
+    monkeypatch.setenv("JLCPCB_SECRET_KEY", "secret")
+    provider = provider_from_project(project)
+    assert provider.name == "jlc-open-api"
+
+
 def test_jlc_adapter_omits_unknown_prices() -> None:
     from pcbai_core.parts.jlc_api import part_from_api
 
