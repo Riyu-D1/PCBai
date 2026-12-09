@@ -8,6 +8,7 @@ projects do not depend on whatever libraries happen to be installed locally.
 from __future__ import annotations
 
 import contextlib
+import math
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -204,12 +205,26 @@ def load_footprint(name: str) -> FootprintInfo:
 
     for shape in children(root, "fp_line") + children(root, "fp_rect") + children(root, "fp_circle") + children(root, "fp_poly"):
         layer = first_child(shape, "layer")
-        if layer and len(layer) > 1 and "CrtYd" in str(layer[1]):
-            for px, py in courtyard_points(shape):
-                minx = min(minx, px)
-                maxx = max(maxx, px)
-                miny = min(miny, py)
-                maxy = max(maxy, py)
+        if not (layer and len(layer) > 1 and "CrtYd" in str(layer[1])):
+            continue
+        points = courtyard_points(shape)
+        if shape[0] == "fp_circle":
+            center = first_child(shape, "center")
+            end = first_child(shape, "end")
+            if center and end and len(center) >= 3 and len(end) >= 3:
+                with contextlib.suppress(TypeError, ValueError):
+                    cx, cy = float(str(center[1])), float(str(center[2]))
+                    ex, ey = float(str(end[1])), float(str(end[2]))
+                    radius = math.hypot(ex - cx, ey - cy)
+                    points.extend([
+                        (cx - radius, cy - radius),
+                        (cx + radius, cy + radius),
+                    ])
+        for px, py in points:
+            minx = min(minx, px)
+            maxx = max(maxx, px)
+            miny = min(miny, py)
+            maxy = max(maxy, py)
     if not pads:
         minx = miny = -2.0
         maxx = maxy = 2.0

@@ -436,6 +436,14 @@ def test_bottom_edge_group_centres_when_it_exactly_fits_a_small_board():
         assert placement.x + width / 2 <= 30
 
 
+def test_mounting_hole_courtyard_is_centered_on_the_drill():
+    fp = load_footprint("MountingHole_3.2mm_M3")
+    assert fp.center_x == pytest.approx(0.0)
+    assert fp.center_y == pytest.approx(0.0)
+    assert fp.width_mm == pytest.approx(6.9)
+    assert fp.height_mm == pytest.approx(6.9)
+
+
 def test_kicad_rotation_moves_positive_x_toward_negative_y():
     from pcbai_core.gen.symbols import rotate_kicad_point
 
