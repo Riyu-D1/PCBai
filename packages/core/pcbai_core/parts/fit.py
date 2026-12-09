@@ -29,6 +29,8 @@ def score_fit(
         notes.append(
             f"package mismatch: footprint normalizes to {normalize_package(component.footprint, aliases)}, supplier says {part.package}"
         )
+    elif pkg_match is None and component.footprint and part.package:
+        notes.append(f"package not independently verified: supplier package {part.package!r} is generic")
     pin_match = None
     expected = _pin_count_from_footprint(component.footprint)
     if expected is not None and part.pin_count is not None:

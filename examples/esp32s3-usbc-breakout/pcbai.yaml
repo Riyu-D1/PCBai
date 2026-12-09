@@ -5,8 +5,8 @@ spec:
   board:
     name: esp32s3-usbc-breakout
     size_mm:
+    - 90
     - 70
-    - 50
     layers: 2
     shape: rect
     mounting_holes:
@@ -192,5 +192,9 @@ spec:
     assembly: economic
     prefer_basic_parts: true
     max_extended_parts: 5
+  parts: &id001
+    provider: fixture
+    database: fixture-parts.sqlite
 generated: true
 generator: pcbai_core.gen
+parts: *id001

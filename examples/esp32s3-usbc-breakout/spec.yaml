@@ -189,3 +189,7 @@ constraints:
   assembly: economic
   prefer_basic_parts: true
   max_extended_parts: 5
+
+parts:
+  provider: fixture
+  database: fixture-parts.sqlite

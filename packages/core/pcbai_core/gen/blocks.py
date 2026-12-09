@@ -44,6 +44,45 @@ FP = {
     "mh": "MountingHole_3.2mm_M3",
 }
 
+# Default orderable parts selected from the public Bouni/JLCPCB current-parts
+# snapshot downloaded on 2026-12-09. They are defaults, not hardware validation.
+RESISTOR_PARTS = {
+    "330": ("C23138", "0603WAF3300T5E"),
+    "1k": ("C21190", "0603WAF1001T5E"),
+    "4.7k": ("C23162", "0603WAF4701T5E"),
+    "5.1k": ("C23186", "0603WAF5101T5E"),
+    "10k": ("C25804", "0603WAF1002T5E"),
+}
+CAPACITOR_PARTS = {
+    "100nF": ("C14663", "CC0603KRX7R9BB104"),
+    "1uF": ("C15849", "CL10A105KB8NNNC"),
+    "10uF": ("C19702", "CL10A106KP8NNNC"),
+}
+LED_PARTS = {
+    "red": ("C2286", "KT-0603R"),
+    "green": ("C2289", "KT-0603YG"),
+}
+HEADER_PARTS = {
+    6: ("C37208", "2.54-1x6PStraight pin"),
+    15: ("C725947", "X6511WV-15H-C60D30"),
+    16: ("C725948", "X6511WV-16H-C60D30"),
+}
+
+
+def part_fields(lcsc: str | None = None, mpn: str | None = None) -> dict[str, str]:
+    return {"LCSC": lcsc or "", "MPN": mpn or ""}
+
+
+def resistor_part_fields(value: str) -> dict[str, str]:
+    lcsc, mpn = RESISTOR_PARTS.get(value, ("", ""))
+    return part_fields(lcsc, mpn)
+
+
+def capacitor_part_fields(value: str) -> dict[str, str]:
+    lcsc, mpn = CAPACITOR_PARTS.get(value, ("", ""))
+    return part_fields(lcsc, mpn)
+
+
 
 def conn_lib_id(n_pins: int) -> str:
     return f"pcbai:Conn_01x{n_pins:02d}_Pin"
@@ -110,10 +149,10 @@ def _comp(
 def _usbc_sink_5v(bid: str, params: dict[str, Any]) -> BlockExpansion:
     comps = [
         _comp("J", SYM["usbc"], "USB_C_Receptacle", FP["usbc"], bid, placement="edge_bottom",
-              Datasheet="https://www.usb.org/document-library/usb-type-cr-cable-and-connector-specification-release-2-4"),
-        _comp("R", SYM["r"], "5.1k", FP["r0603"], bid),
-        _comp("R", SYM["r"], "5.1k", FP["r0603"], bid),
-        _comp("U", SYM["esd"], "ESD_Array_4CH", FP["sot23_6"], bid),
+              Datasheet="https://www.usb.org/document-library/usb-type-cr-cable-and-connector-specification-release-2-4", **part_fields("C5184243", "USB4105-GF-A-120")),
+        _comp("R", SYM["r"], "5.1k", FP["r0603"], bid, **resistor_part_fields("5.1k")),
+        _comp("R", SYM["r"], "5.1k", FP["r0603"], bid, **resistor_part_fields("5.1k")),
+        _comp("U", SYM["esd"], "ESD_Array_4CH", FP["sot23_6"], bid, **part_fields("C111212", "USBLC6-4SC6")),
     ]
     j, r1, r2, esd = 0, 1, 2, 3
     conns: list[PinConn] = []
@@ -150,9 +189,9 @@ def _usbc_sink_5v(bid: str, params: dict[str, Any]) -> BlockExpansion:
 def _ldo_3v3(bid: str, params: dict[str, Any]) -> BlockExpansion:
     comps = [
         _comp("U", SYM["ams1117"], "AMS1117-3.3", FP["sot223"], bid,
-              Datasheet="https://www.advanced-monolithic.com/pdf/ds1117.pdf"),
-        _comp("C", SYM["c"], "10uF", FP["c0603"], bid),
-        _comp("C", SYM["c"], "10uF", FP["c0603"], bid),
+              Datasheet="https://www.advanced-monolithic.com/pdf/ds1117.pdf", **part_fields("C6186", "AMS1117-3.3")),
+        _comp("C", SYM["c"], "10uF", FP["c0603"], bid, **capacitor_part_fields("10uF")),
+        _comp("C", SYM["c"], "10uF", FP["c0603"], bid, **capacitor_part_fields("10uF")),
     ]
     u, cin, cout = 0, 1, 2
     conns = [
@@ -187,11 +226,11 @@ ESP32_GPIO: list[tuple[str, str]] = [
 def _esp32s3_wroom1(bid: str, params: dict[str, Any]) -> BlockExpansion:
     comps = [
         _comp("U", SYM["esp32"], "ESP32-S3-WROOM-1", FP["esp32"], bid, placement="center",
-              Datasheet="https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf"),
-        _comp("C", SYM["c"], "100nF", FP["c0603"], bid, placement="near_module"),
-        _comp("C", SYM["c"], "10uF", FP["c0603"], bid, placement="near_module"),
-        _comp("R", SYM["r"], "10k", FP["r0603"], bid, placement="near_module"),
-        _comp("C", SYM["c"], "1uF", FP["c0603"], bid, placement="near_module"),
+              Datasheet="https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf", **part_fields("C2913201", "ESP32-S3-WROOM-1-N8R8")),
+        _comp("C", SYM["c"], "100nF", FP["c0603"], bid, placement="near_module", **capacitor_part_fields("100nF")),
+        _comp("C", SYM["c"], "10uF", FP["c0603"], bid, placement="near_module", **capacitor_part_fields("10uF")),
+        _comp("R", SYM["r"], "10k", FP["r0603"], bid, placement="near_module", **resistor_part_fields("10k")),
+        _comp("C", SYM["c"], "1uF", FP["c0603"], bid, placement="near_module", **capacitor_part_fields("1uF")),
     ]
     mod, c1, c2, ren, cen = 0, 1, 2, 3, 4
     conns: list[PinConn] = [
@@ -240,7 +279,7 @@ def _header_gpio(bid: str, params: dict[str, Any]) -> BlockExpansion:
     if n < 2 or n > 40:
         raise ValueError(f"header_gpio {bid}: pin count {n} out of supported range 2..40")
     comps = [
-        _comp("J", conn_lib_id(n), f"Conn_01x{n:02d}", conn_fp(n), bid, placement="edge_right"),
+        _comp("J", conn_lib_id(n), f"Conn_01x{n:02d}", conn_fp(n), bid, placement="edge_right", **part_fields(*HEADER_PARTS.get(n, ("", "")))),
     ]
     conns: list[PinConn] = []
     ports: dict[str, list[tuple[int, str]]] = {}
@@ -263,9 +302,10 @@ def _header_gpio(bid: str, params: dict[str, Any]) -> BlockExpansion:
 def _led_indicator(bid: str, params: dict[str, Any]) -> BlockExpansion:
     color = str(params.get("color", "green"))
     r_ohms = str(params.get("r_ohms", "330"))
+    led_lcsc, led_mpn = LED_PARTS.get(color.lower(), ("", ""))
     comps = [
-        _comp("R", SYM["r"], r_ohms, FP["r0603"], bid),
-        _comp("D", SYM["led"], f"LED_{color}", FP["led0603"], bid),
+        _comp("R", SYM["r"], r_ohms, FP["r0603"], bid, **resistor_part_fields(r_ohms)),
+        _comp("D", SYM["led"], f"LED_{color}", FP["led0603"], bid, **part_fields(led_lcsc, led_mpn)),
     ]
     r, d = 0, 1
     conns = [
@@ -281,7 +321,7 @@ def _led_indicator(bid: str, params: dict[str, Any]) -> BlockExpansion:
 def _button(bid: str, params: dict[str, Any]) -> BlockExpansion:
     function = str(params.get("function", "user"))
     comps = [
-        _comp("SW", SYM["sw"], f"SW_Push_{function}", FP["sw"], bid, placement="edge_bottom"),
+        _comp("SW", SYM["sw"], f"SW_Push_{function}", FP["sw"], bid, placement="edge_bottom", **part_fields("C99271", "KMR231GLFS")),
     ]
     conns = [
         PinConn(0, "1", ("port", "p1")),
@@ -294,8 +334,8 @@ def _button(bid: str, params: dict[str, Any]) -> BlockExpansion:
 def _i2c_pullups(bid: str, params: dict[str, Any]) -> BlockExpansion:
     r = str(params.get("r_ohms", "4.7k"))
     comps = [
-        _comp("R", SYM["r"], r, FP["r0603"], bid),
-        _comp("R", SYM["r"], r, FP["r0603"], bid),
+        _comp("R", SYM["r"], r, FP["r0603"], bid, **resistor_part_fields(r)),
+        _comp("R", SYM["r"], r, FP["r0603"], bid, **resistor_part_fields(r)),
     ]
     conns = [
         PinConn(0, "1", ("port", "sda")),

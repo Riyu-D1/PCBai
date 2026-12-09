@@ -21,6 +21,14 @@ _FALLBACK_ALIASES = {
     "lqfp48": "LQFP-48",
     "soic-8": "SOIC-8",
     "soic8": "SOIC-8",
+    "sot-223-3": "SOT-223",
+    "sot-223-3-tabpin2": "SOT-223",
+    "sot-23-6": "SOT-23-6",
+    "sot-23-6l": "SOT-23-6",
+    "esp32-s3-wroom-1": "SMD-25.5x18mm",
+    "smd,25.5x18mm": "SMD-25.5x18mm",
+    "sw-push-1p1t-no-ck-kmr2": "KMR2-SMD-4.6x2.8mm",
+    "smd,4.6x2.8mm": "KMR2-SMD-4.6x2.8mm",
     "tssop-20": "TSSOP-20",
 }
 
@@ -75,7 +83,16 @@ def normalize_package(package: str, aliases: dict[str, str] | None = None) -> st
 
 def packages_match(
     kicad_footprint: str, supplier_package: str, aliases: dict[str, str] | None = None
-) -> bool:
+) -> bool | None:
+    """Compare package names, returning None when supplier data is too generic.
+
+    Bouni snapshot rows often say only ``SMD`` or ``Plugin,P=2.54mm``. Treating
+    those as mismatches would falsely block correct parts; treating them as
+    matches would be dishonest, so callers receive ``None`` for "unknown".
+    """
+    supplier = supplier_package.strip()
+    if supplier.lower() == "smd" or supplier.lower().startswith("plugin,"):
+        return None
     return (
         normalize_package(kicad_footprint, aliases).lower()
         == normalize_package(supplier_package, aliases).lower()

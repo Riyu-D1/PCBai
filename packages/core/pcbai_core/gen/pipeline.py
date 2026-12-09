@@ -145,13 +145,16 @@ def generate(
         sheet_uuid=sheet_uuid,
     )
 
+    raw_spec = yaml.safe_load(spec_text)
     pcbai_yaml = {
         "version": 1,
         "name": board_name,
-        "spec": yaml.safe_load(spec_text),
+        "spec": raw_spec,
         "generated": True,
         "generator": "pcbai_core.gen",
     }
+    if isinstance(raw_spec, dict) and isinstance(raw_spec.get("parts"), dict):
+        pcbai_yaml["parts"] = raw_spec["parts"]
     (out / "pcbai.yaml").write_text(yaml.safe_dump(pcbai_yaml, sort_keys=False), encoding="utf-8")
     library_files = write_project_libraries(out, design)
 
