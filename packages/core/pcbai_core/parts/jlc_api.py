@@ -150,11 +150,14 @@ def part_from_api(row: dict[str, Any], fallback_lcsc: str = "") -> Part:
     prices = row.get("priceList") or row.get("priceRanges") or row.get("prices") or []
     tiers = []
     for p in prices:
+        price = p.get("price", p.get("usd"))
+        if price is None:
+            continue
         try:
             tiers.append(
                 PriceTier(
                     qty=int(p.get("qty", p.get("quantity", p.get("startQuantity", 1)))),
-                    usd=float(p.get("price", p.get("usd", 0))),
+                    usd=float(price),
                 )
             )
         except (TypeError, ValueError):

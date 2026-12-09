@@ -461,3 +461,15 @@ def test_run_gate_blank_project_writes_report_and_artifacts(tmp_path, monkeypatc
     assert Path(report.artifacts.cpl_csv).exists()
     assert Path(report.artifacts.gerbers_zip).exists()
     assert gate_status(report_path)["status"] == "ready_for_signoff"
+
+
+def test_jlc_adapter_omits_unknown_prices() -> None:
+    from pcbai_core.parts.jlc_api import part_from_api
+
+    part = part_from_api(
+        {
+            "componentCode": "C1",
+            "priceList": [{"qty": 1}, {"qty": 10, "price": "0.02"}],
+        }
+    )
+    assert [(tier.qty, tier.usd) for tier in part.price_tiers] == [(10, 0.02)]
