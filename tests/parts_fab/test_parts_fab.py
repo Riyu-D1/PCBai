@@ -361,6 +361,16 @@ def test_firmware_generation():
     assert rows == [{"net": "I2C_SDA", "mcu_ref": "U1", "pin": "12", "pin_name": "PA10"}]
 
 
+def test_firmware_docs_refuse_unknown_or_inferred_missing_mcu(tmp_path):
+    from pcbai_core.firmware.pinmap import write_firmware_docs
+    from pcbai_core.models import DesignGraph
+
+    graph = DesignGraph()
+    with pytest.raises(ValueError, match="no MCU could be inferred"):
+        write_firmware_docs(graph, tmp_path / "firmware")
+    assert not (tmp_path / "firmware" / "pins.h").exists()
+
+
 def test_pins_h_and_board_md(tmp_path):
     rows = [{"net": "I2C SDA", "mcu_ref": "U1", "pin": "12", "pin_name": "PA10"}]
     pins = generate_pins_h(rows, tmp_path / "pins.h")

@@ -64,7 +64,6 @@ def test_project_read_commands_json(tmp_path: Path) -> None:
         ["status", str(project), "--json"],
         ["check", str(project), "--json"],
         ["graph", str(project), "--json"],
-        ["pinmap", str(project), "--json"],
         ["journal", str(project), "--json"],
         ["doctor", "--json"],
         ["mcp", "serve", "--json"],
@@ -74,6 +73,15 @@ def test_project_read_commands_json(tmp_path: Path) -> None:
         result = runner.invoke(app, command)
         assert result.exit_code == 0, (command, result.output)
         assert payload(result)["ok"] is True, command
+
+
+def test_pinmap_requires_real_mcu_instead_of_overwriting_firmware(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    result = runner.invoke(app, ["pinmap", str(project), "--json"])
+    assert result.exit_code != 0
+    assert "no MCU could be inferred" in result.output
+    assert not (project / "build" / "pcbai" / "firmware" / "pins.h").exists()
 
 
 def test_parts_and_bom_commands_use_fixture_provider(tmp_path: Path) -> None:

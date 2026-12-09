@@ -115,7 +115,14 @@ def generate_board_md(
 def write_firmware_docs(
     graph: DesignGraph, output_dir: str | Path, mcu_ref: str | None = None
 ) -> dict[str, Path]:
-    rows = build_pinmap(graph, mcu_ref)
+    resolved_ref = mcu_ref or infer_mcu_ref(graph)
+    if resolved_ref is None:
+        raise ValueError("no MCU could be inferred; pass an explicit mcu_ref instead of overwriting firmware files")
+    if resolved_ref not in graph.components:
+        raise ValueError(f"MCU reference {resolved_ref!r} is not present in the schematic")
+    rows = build_pinmap(graph, resolved_ref)
+    if not rows:
+        raise ValueError(f"MCU reference {resolved_ref!r} has no connected pins in the design graph")
     out = Path(output_dir)
     return {
         "pinmap": write_pinmap_json(rows, out / "pinmap.json"),

@@ -211,9 +211,13 @@ def test_parts_bom_cpl_and_pinmap_exports(mcp_project_dir: Path, tmp_path: Path)
 
     bom = call(server, "bom_export")
     cpl = call(server, "cpl_export")
-    pinmap = call(server, "pinmap_export")
+    pinmap_error = call(server, "pinmap_export")
     assert bom["ok"] is True and Path(bom["data"]["files"][0]).exists()
     assert cpl["ok"] is True and Path(cpl["data"]["file"]).exists()
+    assert pinmap_error["ok"] is False
+
+    open_project(server, Path(__file__).parents[2] / "examples" / "esp32s3-usbc-breakout")
+    pinmap = call(server, "pinmap_export", {"output_dir": str(tmp_path / "esp32-pinmap")})
     assert pinmap["ok"] is True
     assert all(Path(path).exists() for path in pinmap["data"]["files"].values())
     assert Path(pinmap["data"]["pinmap_json"]).name == "pinmap.json"
