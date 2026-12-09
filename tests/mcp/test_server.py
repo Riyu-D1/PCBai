@@ -325,6 +325,15 @@ def test_generation_tools_validate_expand_and_generate_real_project(mcp_project_
     assert expanded["data"]["components"]
     assert expanded["data"]["nets"]
 
+    inline_db = tmp_path / "inline-parts.sqlite"
+    initialize_fixture_db(inline_db, [_fixture_row("C19702", "0603", 100)])
+    inline_spec = dict(spec)
+    inline_spec["parts"] = {"provider": "fixture", "database": str(inline_db)}
+    inline_expanded = call(server, "spec_expand", {"spec": inline_spec})
+    assert inline_expanded["ok"] is True
+    resistor_fit = next(row for row in inline_expanded["data"]["parts_fit"] if row["lcsc"] == "C19702")
+    assert resistor_fit["fit"]["status"] == "fitted"
+
     out = tmp_path / "generated"
     generated = call(server, "generate", {"spec": spec, "out_dir": str(out), "route": False})
     assert generated["ok"] is True, generated

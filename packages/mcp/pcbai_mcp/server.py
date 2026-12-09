@@ -851,14 +851,18 @@ def create_server() -> MCPServer:
                 from pcbai_core.gen.parts_fit import parts_fit_for_expanded_design
                 from pcbai_core.parts.select import provider_from_environment, provider_from_project
 
-                if validated.raw.get("parts") and spec_file:
+                parts_config = validated.raw.get("parts")
+                database = parts_config.get("database") if isinstance(parts_config, dict) else None
+                database_is_location = isinstance(database, str) and (Path(database).expanduser().is_absolute() or database.startswith("~"))
+                if parts_config and (spec_file or database_is_location):
+                    spec_path = Path(spec_file).expanduser().resolve() if spec_file else None
                     dummy = Project(
-                        path=Path(spec_file).expanduser().resolve().parent,
-                        name=Path(spec_file).stem,
-                        sch_path=Path(spec_file),
-                        pcb_path=Path(spec_file),
-                        pro_path=Path(spec_file),
-                        pcbai_yaml={"parts": validated.raw.get("parts")},
+                        path=spec_path.parent if spec_path else Path.cwd(),
+                        name=spec_path.stem if spec_path else "inline-spec",
+                        sch_path=spec_path or Path.cwd() / "inline-spec.kicad_sch",
+                        pcb_path=spec_path or Path.cwd() / "inline-spec.kicad_pcb",
+                        pro_path=spec_path or Path.cwd() / "inline-spec.kicad_pro",
+                        pcbai_yaml={"parts": parts_config},
                     )
                     provider = provider_from_project(dummy)
                 else:
