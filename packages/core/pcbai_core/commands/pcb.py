@@ -156,7 +156,17 @@ class RouteNetCommand(BaseCommand):
             self.inverse = self.compute_inverse(root)
         from ..gen.pipeline import route_project
 
-        self.result = route_project(root, router=self.router)
+        try:
+            self.result = route_project(root, router=self.router)
+        except BaseException:
+            # Routing strips existing copper before invoking an external solver.
+            # Cancellation or a solver crash is not a completed route command,
+            # so the pre-route PCB must be restored immediately; an error
+            # journal entry is not undoable and must not be the only recovery
+            # mechanism.
+            project = open_project(root)
+            project.pcb_path.write_text(str(self.inverse["pcb_text"]), encoding="utf-8")
+            raise
 
     def apply_inverse(self, root: Path) -> None:
         if self.inverse is None or "pcb_text" not in self.inverse:

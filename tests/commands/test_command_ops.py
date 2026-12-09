@@ -20,6 +20,7 @@ from pcbai_core.commands import (
     MoveFootprintCommand,
     RemoveComponentCommand,
     RotateFootprintCommand,
+    RouteNetCommand,
     SetDnpCommand,
     SetFieldCommand,
     SetFootprintPropCommand,
@@ -461,6 +462,21 @@ def test_route_net_command_is_registered_and_validates_router(project_dir):
     assert cmd.inverse is None
     with pytest.raises(CommandError, match="auto, tscircuit, or freerouting"):
         cmd.apply(project_dir)
+
+
+def test_route_net_cancellation_restores_original_copper(project_dir, monkeypatch):
+    import pcbai_core.gen.pipeline as pipeline
+
+    original = pcb_text(project_dir)
+
+    def cancelled_route(root, timeout_s=120, router="auto"):
+        open_project(root).pcb_path.write_text("stripped", encoding="utf-8")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pipeline, "route_project", cancelled_route)
+    with pytest.raises(KeyboardInterrupt):
+        RouteNetCommand().apply(project_dir)
+    assert pcb_text(project_dir) == original
 
 
 def test_import_lcsc_library_inverse_restores_previous_files(project_dir, tmp_path):
