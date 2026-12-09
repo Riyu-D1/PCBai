@@ -180,6 +180,29 @@ def test_move_footprint_moves_embedded_zone_and_undo_restores_it(tmp_path):
     assert zone_points() == before
 
 
+def test_legacy_move_inverse_without_zone_snapshot_leaves_zone_untouched(tmp_path):
+    from pcbai_core.gen import generate
+    from pcbai_core.kicad.sexpr import children, parse_file
+
+    spec_text = Path("examples/esp32s3-usbc-breakout/spec.yaml").read_text(encoding="utf-8")
+    result = generate(spec_text, tmp_path / "out", route=False)
+    assert result.ok, result.errors
+    pcb_path = next((tmp_path / "out").glob("*.kicad_pcb"))
+
+    def serialized_zones():
+        root = parse_file(pcb_path)[0]
+        fp = next(node for node in children(root, "footprint") if "ESP32-S3-WROOM-1" in str(node[1]))
+        return [str(zone) for zone in children(fp, "zone")]
+
+    before = serialized_zones()
+    cmd = MoveFootprintCommand("U3", 55.0, 47.15, 0.0)
+    # Simulate an inverse recorded before zone snapshots and zone-following
+    # movement existed. Applying it must restore only the footprint position.
+    cmd.inverse = {"ref": "U3", "x": 45.0, "y": 42.15, "rotation": 0.0}
+    cmd.apply_inverse(tmp_path / "out")
+    assert serialized_zones() == before
+
+
 def test_flip_footprint_matches_kicad_embedded_zone_semantics(tmp_path):
     from pcbai_core.gen import generate
     from pcbai_core.kicad.sexpr import children, first_child, parse_file

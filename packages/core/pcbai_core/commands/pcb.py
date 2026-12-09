@@ -191,13 +191,14 @@ class MoveFootprintCommand(BaseCommand):
             "zones": [serialize_node(zone) for zone in children(fp, "zone")],
         }
 
-    def _move(self, root: Path, x: float, y: float, rotation: float) -> None:
+    def _move(self, root: Path, x: float, y: float, rotation: float, transform_zones: bool = True) -> None:
         project, parsed, root_node = _load_pcb(root)
         fp = require_footprint(root_node, self.ref)
         old_x, old_y, old_rotation = position(fp)
         delta = _set_at(fp, x, y, rotation)
         _rotate_pads(fp, delta)
-        _transform_embedded_zones(fp, old_x, old_y, old_rotation, x, y, rotation)
+        if transform_zones:
+            _transform_embedded_zones(fp, old_x, old_y, old_rotation, x, y, rotation)
         write_file(project.pcb_path, parsed)
 
     def apply(self, root: Path) -> None:
@@ -209,7 +210,12 @@ class MoveFootprintCommand(BaseCommand):
     def apply_inverse(self, root: Path) -> None:
         if self.inverse is None:
             raise CommandError("command has no recorded inverse")
-        self._move(root, float(self.inverse["x"]), float(self.inverse["y"]), float(self.inverse["rotation"]))
+        # Inverses recorded before embedded zones moved with footprints do
+        # not contain zone snapshots. Their original forward edit left zones
+        # untouched, so undo must leave them untouched too. Snapshot-bearing
+        # inverses restore exact zone nodes below and therefore do not need a
+        # geometric transform first.
+        self._move(root, float(self.inverse["x"]), float(self.inverse["y"]), float(self.inverse["rotation"]), transform_zones=False)
         serialized_zones = self.inverse.get("zones")
         if isinstance(serialized_zones, list):
             project, parsed, root_node = _load_pcb(root)
