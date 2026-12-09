@@ -77,7 +77,7 @@ class Summary(PCBaiModel):
     findings: list[Finding] = Field(default_factory=list)
 
     @classmethod
-    def from_findings(cls, findings: list[Finding]) -> Summary:
+    def from_findings(cls, findings: list[Finding]) -> "Summary":
         return cls(
             errors=sum(1 for f in findings if f.severity == Severity.error),
             warnings=sum(1 for f in findings if f.severity == Severity.warning),
