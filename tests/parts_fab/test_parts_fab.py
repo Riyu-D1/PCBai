@@ -394,3 +394,51 @@ def test_export_orchestration_real_kicad_cli_blank_pcb(tmp_path):
     assert result["zip"].exists()
     assert any(path.suffix == ".gtl" for path in result["gerber_dir"].iterdir())
     assert any(path.suffix == ".drl" for path in result["drill_dir"].iterdir())
+
+
+def test_bom_fit_uses_required_stock_and_fixture_provenance(tmp_path):
+    from pcbai_core.parts import bom_lines_from_graph, fit_bom
+
+    db = make_db(tmp_path)
+    line_component = Component(ref="R1", value="10k", footprint="Resistor_SMD:R_0603_1608Metric", fields={"LCSC": "C1"})
+    from pcbai_core.models import DesignGraph
+
+    graph = DesignGraph(components={"R1": line_component}, nets={}, placements={}, source_files=[])
+    lines = bom_lines_from_graph(graph)
+    assert len(lines) == 1
+    fitted = fit_bom(graph, FixturePartsProvider(db), boards=20, margin=0)
+    assert fitted[0].fit.status == FitStatus.out_of_stock
+    assert fitted[0].part is not None and fitted[0].part.source.fixture is True
+
+
+def test_project_bom_and_cpl_exports_use_real_project_data(tmp_path, monkeypatch):
+    from pcbai_core.fab import export_bom, export_cpl
+    from pcbai_core.kicad.project import open_project
+
+    db = tmp_path / "project-parts.sqlite"
+    row = fixture_row("C25804", package="0603", stock=1000, pin_count=2)
+    initialize_fixture_db(db, [row])
+    monkeypatch.setenv("PCBAI_PARTS_SNAPSHOT", str(db))
+    import json
+    import runpy
+
+    fixtures = runpy.run_path(Path(__file__).parents[1] / "core" / "conftest.py")
+    project_dir = tmp_path / "demo"
+    project_dir.mkdir()
+    (project_dir / "demo.kicad_sch").write_text(fixtures["SCH_WITH_PARTS"], encoding="utf-8")
+    (project_dir / "demo.kicad_pcb").write_text(fixtures["PCB_WITH_PARTS"], encoding="utf-8")
+    (project_dir / "demo.kicad_pro").write_text(json.dumps(fixtures["PRO"]), encoding="utf-8")
+    project = open_project(project_dir)
+    bom = export_bom(project, tmp_path / "jlc-bom.csv", boards=1, margin=0)
+    fitted_line = next(line for line in bom["lines"] if line.lcsc == "C25804")
+    assert fitted_line.fit.status in {FitStatus.fitted, FitStatus.out_of_stock, FitStatus.mismatch}
+    assert fitted_line.part is not None
+    assert not fitted_line.part.source.fixture
+    assert bom["bom_csv"].read_text().startswith("Comment,Designator,Footprint,LCSC Part #")
+
+    rules = tmp_path / "rotations.csv"
+    rules.write_text("pattern,rotation\nR_0603,90\n", encoding="utf-8")
+    cpl = export_cpl(project, tmp_path / "jlc-cpl.csv", rules)
+    text = cpl["cpl_csv"].read_text()
+    assert "Designator,Mid X,Mid Y,Layer,Rotation" in text
+    assert "R1" in text and "180" in text
