@@ -138,22 +138,29 @@ class RouteNetCommand(BaseCommand):
 
     type = "route_net"
 
-    def __init__(self, router: str = "auto") -> None:
+    def __init__(self, router: str = "auto", target_path: str | None = None) -> None:
         super().__init__()
         self.router = router
+        self.target_path = target_path
         self.result: dict[str, Any] | None = None
 
     def params(self) -> dict[str, Any]:
-        return {"router": self.router}
+        params: dict[str, Any] = {"router": self.router}
+        if self.target_path:
+            params["target_path"] = self.target_path
+        return params
+
+    def _project(self, root: Path) -> Any:
+        return open_project(self.target_path or root)
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
-        project = open_project(root)
+        project = self._project(root)
         return {"pcb_bytes_b64": base64.b64encode(project.pcb_path.read_bytes()).decode("ascii")}
 
     def _restore_inverse(self, root: Path) -> None:
         if self.inverse is None:
             raise CommandError("route command has no recorded inverse")
-        project = open_project(root)
+        project = self._project(root)
         encoded = self.inverse.get("pcb_bytes_b64")
         if isinstance(encoded, str):
             project.pcb_path.write_bytes(base64.b64decode(encoded))
@@ -173,7 +180,7 @@ class RouteNetCommand(BaseCommand):
         from ..gen.pipeline import route_project
 
         try:
-            self.result = route_project(root, router=self.router)
+            self.result = route_project(self.target_path or root, router=self.router)
         except BaseException:
             # Routing strips existing copper before invoking an external solver.
             # Cancellation or a solver crash is not a completed route command,
@@ -188,7 +195,7 @@ class RouteNetCommand(BaseCommand):
 
     @classmethod
     def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> RouteNetCommand:
-        cmd = cls(router=str(params.get("router", "auto")))
+        cmd = cls(router=str(params.get("router", "auto")), target_path=params.get("target_path"))
         cmd.inverse = inverse
         return cmd
 

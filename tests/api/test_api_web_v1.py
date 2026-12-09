@@ -259,6 +259,25 @@ def test_legacy_route_accepts_kicad_file_path_and_journals_undo(tmp_path: Path, 
     assert "route_net" in journal.read_text(encoding="utf-8")
 
 
+def test_legacy_route_file_hint_selects_nondefault_project(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "shared"
+    target.mkdir()
+    for stem in ("alpha", "zeta"):
+        for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro", "kicad_prl"):
+            shutil.copyfile(source / f"fast-test.{suffix}", target / f"{stem}.{suffix}")
+    shutil.copyfile(source / "pcbai.yaml", target / "pcbai.yaml")
+    shutil.copyfile(source / "fp-lib-table", target / "fp-lib-table")
+    alpha_before = (target / "alpha.kicad_pcb").read_bytes()
+
+    response = client.post("/route", params={"path": str(target / "zeta.kicad_pcb")}, headers=auth())
+    assert response.status_code == 200, response.text
+    assert (target / "alpha.kicad_pcb").read_bytes() == alpha_before
+    journal = (target / ".pcbai" / "journal.jsonl").read_text(encoding="utf-8")
+    assert "zeta.kicad_pcb" in journal
+
+
 def test_legacy_pinmap_library_and_fab_review_endpoints_are_real(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     example = Path(__file__).parents[2] / "examples" / "esp32s3-usbc-breakout"

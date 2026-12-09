@@ -980,7 +980,7 @@ def route_board(path: str, router: str = "auto") -> JSONResponse:
         from pcbai_core.commands.pcb import RouteNetCommand
 
         p = project(path)
-        command = RouteNetCommand(router=router)
+        command = RouteNetCommand(router=router, target_path=str(p.pcb_path))
         with mutation_lock_for(p.path):
             entry = apply_command(p.path, command, actor="human:api")
         result = dict(command.result or {})
