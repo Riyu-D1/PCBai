@@ -92,8 +92,8 @@ def pad_position(fp: list, pad: list) -> tuple[float, float] | None:
     except (TypeError, ValueError):
         return None
     angle = math.radians(fp_rot)
-    x = fp_x + px * math.cos(angle) - py * math.sin(angle)
-    y = fp_y + px * math.sin(angle) + py * math.cos(angle)
+    x = fp_x + px * math.cos(angle) + py * math.sin(angle)
+    y = fp_y - px * math.sin(angle) + py * math.cos(angle)
     return (round(x, 6), round(y, 6))
 
 
