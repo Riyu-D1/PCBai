@@ -34,14 +34,14 @@ from pydantic import BaseModel
 
 app = FastAPI(title="PCBai local API", version="0.1.0")
 
-_ROUTE_LOCKS: dict[str, threading.Lock] = {}
-_ROUTE_LOCKS_GUARD = threading.Lock()
+_MUTATION_LOCKS: dict[str, threading.Lock] = {}
+_MUTATION_LOCKS_GUARD = threading.Lock()
 
 
-def route_lock_for(path: Path) -> threading.Lock:
+def mutation_lock_for(path: Path) -> threading.Lock:
     key = str(path.resolve())
-    with _ROUTE_LOCKS_GUARD:
-        return _ROUTE_LOCKS.setdefault(key, threading.Lock())
+    with _MUTATION_LOCKS_GUARD:
+        return _MUTATION_LOCKS.setdefault(key, threading.Lock())
 
 
 def serialize(value: Any) -> Any:
@@ -280,7 +280,8 @@ def create_project_from_spec(payload: dict[str, Any] = Body(...)) -> JSONRespons
 
             command = GenerateProjectCommand(spec_text, overwrite=overwrite)
             try:
-                entry = apply_command(Path(path), command, actor="human:api")
+                with mutation_lock_for(Path(path).expanduser().resolve()):
+                    entry = apply_command(Path(path), command, actor="human:api")
             except Exception as exc:
                 raise ValueError(f"generation failed: {exc}") from exc
             generated = dict(command.result or {})
@@ -558,12 +559,13 @@ def apply_registered_commands(key: str, payload: dict[str, Any] = Body(...)) -> 
         if not isinstance(raw_commands, list) or not raw_commands:
             raise ValueError("commands must be a non-empty list")
         actor = str(payload.get("actor") or "human")
-        graph = build_design_graph(p)
-        entries = []
-        for raw in raw_commands:
-            if not isinstance(raw, dict):
-                raise ValueError("each command must be an object")
-            entries.append(apply_command(p.path, _command_for_payload(raw, graph), actor=actor, git_commit=True))
+        with mutation_lock_for(p.path):
+            graph = build_design_graph(p)
+            entries = []
+            for raw in raw_commands:
+                if not isinstance(raw, dict):
+                    raise ValueError("each command must be an object")
+                entries.append(apply_command(p.path, _command_for_payload(raw, graph), actor=actor, git_commit=True))
         return {"applied": len(entries), "entries": entries}
 
     return respond(work)
@@ -580,7 +582,8 @@ def undo_registered_project(key: str, payload: dict[str, Any] = Body(default={})
         count = int(payload.get("n", 1))
         if count < 1 or count > 20:
             raise ValueError("undo count must be between 1 and 20")
-        return {"entries": [undo_last(p.path, actor=actor) for _ in range(count)]}
+        with mutation_lock_for(p.path):
+            return {"entries": [undo_last(p.path, actor=actor) for _ in range(count)]}
 
     return respond(work)
 
@@ -960,7 +963,9 @@ def generate_design(path: str, spec_file: str, overwrite: bool = False) -> JSONR
         if not spec_path.exists():
             raise FileNotFoundError(f"spec file not found: {spec_path}")
         command = GenerateProjectCommand(spec_path.read_text(encoding="utf-8"), overwrite=overwrite)
-        entry = apply_command(Path(path).expanduser(), command, actor="human:api")
+        target = Path(path).expanduser().resolve()
+        with mutation_lock_for(target):
+            entry = apply_command(target, command, actor="human:api")
         result = dict(command.result or {})
         result["journal_entry_id"] = entry.command.id
         return result
@@ -976,7 +981,7 @@ def route_board(path: str, router: str = "auto") -> JSONResponse:
 
         p = project(path)
         command = RouteNetCommand(router=router)
-        with route_lock_for(p.path):
+        with mutation_lock_for(p.path):
             entry = apply_command(p.path, command, actor="human:api")
         result = dict(command.result or {})
         result["journal_entry_id"] = entry.command.id
