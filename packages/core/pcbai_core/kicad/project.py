@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -165,7 +166,11 @@ def write_pcbai_yaml(root: Path, data: dict[str, Any]) -> None:
 
 
 def open_project(path: str | Path) -> Project:
-    supplied = Path(path).expanduser().resolve()
+    # abspath normalizes relative segments without following symlinks. The
+    # selected filename is part of the KiCad project identity in directories
+    # containing sibling projects; resolving a symlinked schematic here would
+    # silently switch zeta.kicad_sch to alpha.kicad_sch on refresh.
+    supplied = Path(os.path.abspath(Path(path).expanduser()))
     hint = supplied if supplied.suffix in {".kicad_sch", ".kicad_pcb", ".kicad_pro"} else None
     root = supplied.parent if hint is not None else supplied
     sch, pcb, pro = find_project_files(root, hint)

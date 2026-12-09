@@ -1,6 +1,7 @@
 """Command apply/invert, journal, and undo tests."""
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,24 @@ from pcbai_core.commands import (
 )
 from pcbai_core.commands.journal import JournalError, journal_path
 from pcbai_core.kicad.project import open_project, pcb_footprints, position
+
+
+def test_project_refresh_preserves_symlinked_schematic_identity(tmp_path: Path) -> None:
+    source = Path("examples/fast-test")
+    target = tmp_path / "shared"
+    target.mkdir()
+    for stem in ("alpha", "zeta"):
+        for suffix in ("kicad_pcb", "kicad_pro"):
+            shutil.copyfile(source / f"fast-test.{suffix}", target / f"{stem}.{suffix}")
+    shutil.copyfile(source / "fast-test.kicad_sch", target / "alpha.kicad_sch")
+    (target / "zeta.kicad_sch").symlink_to("alpha.kicad_sch")
+
+    project = open_project(target / "zeta.kicad_pcb")
+    assert project.name == "zeta"
+    assert project.sch_path.name == "zeta.kicad_sch"
+    refreshed = open_project(project.sch_path)
+    assert refreshed.name == "zeta"
+    assert refreshed.pcb_path.name == "zeta.kicad_pcb"
 
 
 def test_set_symbol_property_apply_and_inverse(project_dir):
