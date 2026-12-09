@@ -96,3 +96,30 @@ def test_fastapi_auth_session_sets_cookie(monkeypatch) -> None:
     assert client.post("/auth/session", json={"token": "wrong"}).status_code == 401
     assert client.post("/auth/session", json={"token": "test-token"}).status_code == 200
     assert client.get("/project", params={"path": "/missing"}).status_code == 404
+
+
+def test_fastapi_project_registry_and_nested_routes(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    from pcbai_api.app import app as api_app
+
+    client = TestClient(api_app)
+    headers = {"Authorization": "Bearer test-token"}
+    project = tmp_path / "board"
+    assert client.post("/projects", params={"path": str(project), "name": "board"}, headers=headers).status_code == 200
+    listed = client.get("/projects", headers=headers)
+    assert listed.status_code == 200
+    projects = listed.json()["data"]
+    assert len(projects) == 1
+    key = projects[0]["id"]
+    assert projects[0]["sch_path"].endswith("board.kicad_sch")
+    assert client.get(f"/projects/{key}", headers=headers).status_code == 200
+    graph = client.get(f"/projects/{key}/graph", headers=headers)
+    assert graph.status_code == 200
+    assert "components" in graph.json()["data"]
+    assert client.get(f"/projects/{key}/validation", headers=headers).status_code == 200
+    assert client.get(f"/projects/{key}/journal", headers=headers).json()["data"] == []
+    assert client.get(f"/projects/{key}/schematic", headers=headers).text.startswith("(kicad_sch")
+    assert client.get(f"/projects/{key}/board", headers=headers).text.startswith("(kicad_pcb")

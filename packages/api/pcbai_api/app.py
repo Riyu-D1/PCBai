@@ -6,14 +6,17 @@ when a core backend is not present. It binds to localhost by default via the CLI
 
 from __future__ import annotations
 
+import hashlib
 import importlib
+import json
 import os
 import secrets
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
 from pcbai_core.kicad.project import init_project, open_project
@@ -27,6 +30,8 @@ def serialize(value: Any) -> Any:
         return value.model_dump(mode="json")
     if isinstance(value, Path):
         return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
     if isinstance(value, dict):
         return {str(k): serialize(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -86,17 +91,81 @@ def project(path: str):
     return open_project(Path(path).expanduser())
 
 
+def project_id_for(path: Path) -> str:
+    return hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:16]
+
+
 def project_payload(path: str) -> dict[str, Any]:
     p = project(path)
+    register_project(p)
     return {
+        "id": project_id_for(p.path),
         "path": p.path,
         "name": p.name,
         "kicad_version": p.kicad_version,
-        "schematic": p.sch_path,
-        "pcb": p.pcb_path,
-        "project_file": p.pro_path,
-        "config": p.pcbai_yaml,
+        "sch_path": p.sch_path,
+        "pcb_path": p.pcb_path,
+        "pro_path": p.pro_path,
+        "pcbai_yaml": p.pcbai_yaml,
     }
+
+
+def registry_file() -> Path:
+    return Path.home() / ".pcbai" / "projects.json"
+
+
+def load_registry() -> list[dict[str, Any]]:
+    path = registry_file()
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return []
+    return data if isinstance(data, list) else []
+
+
+def write_registry(entries: list[dict[str, Any]]) -> None:
+    path = registry_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(entries, indent=2), encoding="utf-8")
+
+
+def register_project(p: Any) -> None:
+    entries = [entry for entry in load_registry() if entry.get("path") != str(p.path)]
+    entries.append(
+        {
+            "id": project_id_for(p.path),
+            "path": str(p.path),
+            "name": p.name,
+            "opened_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    write_registry(entries)
+
+
+def list_registered_projects() -> list[dict[str, Any]]:
+    payloads = []
+    kept = []
+    for entry in load_registry():
+        try:
+            payloads.append(project_payload(str(entry["path"])))
+            kept.append(entry)
+        except Exception:
+            continue
+    if len(kept) != len(load_registry()):
+        write_registry(kept)
+    return payloads
+
+
+def project_from_key(key: str):
+    for entry in load_registry():
+        if key in {entry.get("id"), entry.get("name"), entry.get("path")}:
+            return project(str(entry["path"]))
+    candidate = Path(key).expanduser()
+    if candidate.exists():
+        return project(candidate)
+    raise FileNotFoundError(f"unknown or unopened project: {key}")
 
 
 def api_token() -> str:
@@ -132,6 +201,13 @@ async def require_local_token(request: Request, call_next):
     return JSONResponse(err("unauthorized", "A valid PCBai API token is required."), status_code=401)
 
 
+@app.get("/auth/session")
+def read_auth_session(request: Request) -> JSONResponse:
+    if not token_matches(request.cookies.get("pcbai_token")):
+        return JSONResponse(err("unauthorized", "No authenticated PCBai session."), status_code=401)
+    return JSONResponse(ok({"authenticated": True}))
+
+
 @app.post("/auth/session")
 async def create_auth_session(request: Request) -> JSONResponse:
     try:
@@ -153,6 +229,122 @@ def health() -> dict[str, Any]:
 @app.post("/projects")
 def create_project(path: str, name: str | None = None, overwrite: bool = False) -> JSONResponse:
     return respond(lambda: project_payload(str(init_project(path, name, overwrite).path)))
+
+
+@app.get("/projects")
+def list_projects() -> JSONResponse:
+    return respond(list_registered_projects)
+
+
+@app.post("/projects/open")
+def open_existing_project(path: str) -> JSONResponse:
+    return respond(lambda: project_payload(path))
+
+
+@app.get("/projects/{key}")
+def get_registered_project(key: str) -> JSONResponse:
+    return respond(lambda: project_payload(str(project_from_key(key).path)))
+
+
+@app.get("/projects/{key}/graph")
+def get_registered_graph(key: str) -> JSONResponse:
+    return respond(lambda: build_design_graph(project_from_key(key)))
+
+
+@app.get("/projects/{key}/validation")
+def get_registered_validation(key: str) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.models import Finding, Location, Severity
+
+        p = project_from_key(key)
+        graph = build_design_graph(p)
+        findings = []
+        for ref, comp in sorted(graph.components.items()):
+            if not comp.footprint and not comp.dnp:
+                findings.append(
+                    Finding(
+                        id=f"missing-footprint-{ref}",
+                        severity=Severity.warning,
+                        rule="missing-footprint",
+                        message=f"{ref} has no footprint",
+                        location=Location(ref=ref),
+                        source="pcbai",
+                    )
+                )
+            if ref not in graph.placements and comp.in_pos and not comp.dnp:
+                findings.append(
+                    Finding(
+                        id=f"missing-placement-{ref}",
+                        severity=Severity.warning,
+                        rule="missing-placement",
+                        message=f"{ref} is absent from the PCB",
+                        location=Location(ref=ref),
+                        source="pcbai",
+                    )
+                )
+        return {"project": str(p.path), "generated_at": datetime.now(timezone.utc), "findings": findings}
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/bom")
+def get_registered_bom(key: str) -> JSONResponse:
+    def work() -> Any:
+        try:
+            from pcbai_core.parts.bom import bom_lines_from_graph
+        except ImportError as exc:
+            raise RuntimeError("not_implemented: BOM extraction backend is not present") from exc
+        return bom_lines_from_graph(build_design_graph(project_from_key(key)))
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/gate")
+def get_registered_gate(key: str) -> JSONResponse:
+    def work() -> Any:
+        try:
+            from pcbai_core.fab.gate import run_gate
+        except ImportError as exc:
+            raise RuntimeError("not_implemented: order gate backend is not present") from exc
+        return run_gate(project_from_key(key).path, write_artifacts=False)
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/fab-review")
+def get_registered_fab_review(key: str, notes: str | None = None) -> JSONResponse:
+    def work() -> Any:
+        if notes is None:
+            return []
+        try:
+            from pcbai_core.review.fab import review_fab_message
+        except ImportError as exc:
+            raise RuntimeError("not_implemented: fab review backend is not present") from exc
+        message = Path(notes).read_text(encoding="utf-8") if Path(notes).exists() else notes
+        result = review_fab_message(project_from_key(key).path, message)
+        return result.get("findings", []) if isinstance(result, dict) else result
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/journal")
+def get_registered_journal(key: str) -> JSONResponse:
+    def work() -> list[dict[str, Any]]:
+        p = project_from_key(key)
+        jp = p.path / ".pcbai" / "journal.jsonl"
+        return [json.loads(line) for line in jp.read_text(encoding="utf-8").splitlines() if line.strip()] if jp.exists() else []
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/schematic")
+def get_registered_schematic(key: str) -> FileResponse:
+    return FileResponse(project_from_key(key).sch_path, media_type="text/plain")
+
+
+@app.get("/projects/{key}/board")
+def get_registered_board(key: str) -> FileResponse:
+    return FileResponse(project_from_key(key).pcb_path, media_type="text/plain")
 
 
 @app.get("/project")

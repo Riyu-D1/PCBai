@@ -9,6 +9,7 @@ import BomParts from "./screens/BomParts";
 import OrderGate from "./screens/OrderGate";
 import FabReview from "./screens/FabReview";
 import Journal from "./screens/Journal";
+import AuthGate from "./components/AuthGate";
 
 export const ProjectContext = createContext<string | null>(null);
 
@@ -66,10 +67,12 @@ function ProjectLayout() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/projects" element={<Projects />} />
-      <Route path="/project/:name/*" element={<ProjectLayout />} />
-      <Route path="*" element={<Navigate to="/projects" replace />} />
-    </Routes>
+    <AuthGate>
+      <Routes>
+        <Route path="/projects" element={<Projects />} />
+        <Route path="/project/:name/*" element={<ProjectLayout />} />
+        <Route path="*" element={<Navigate to="/projects" replace />} />
+      </Routes>
+    </AuthGate>
   );
 }

@@ -34,6 +34,23 @@ describe("api client", () => {
     );
   });
 
+
+  it("unwraps the API data envelope", async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ ok: true, data: [{ name: "demo" }] }),
+    );
+    await expect(api.listProjects()).resolves.toEqual([{ name: "demo" }]);
+  });
+
+  it("extracts envelope error messages", async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ ok: false, error: { message: "unknown project" } }, 404),
+    );
+    await expect(api.listProjects()).rejects.toMatchObject({
+      message: "unknown project",
+    });
+  });
+
   it("throws ApiError with server detail on non-ok responses", async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({ detail: "project not found" }, 404),

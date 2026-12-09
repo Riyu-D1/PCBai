@@ -30,13 +30,44 @@ export class ApiUnavailable extends Error {
 }
 
 const BASE = "/api";
+const TOKEN_KEY = "pcbai-api-token";
+
+export function storedToken(): string | null {
+  return window.localStorage.getItem(TOKEN_KEY);
+}
+
+export async function login(token: string): Promise<void> {
+  const res = await fetch(`${BASE}/auth/session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
+  if (!res.ok) throw new ApiError(res.status, "Invalid API token");
+  window.localStorage.setItem(TOKEN_KEY, token);
+}
+
+export async function hasSession(): Promise<boolean> {
+  try {
+    const res = await fetch(`${BASE}/auth/session`);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export function logout(): void {
+  window.localStorage.removeItem(TOKEN_KEY);
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
+    const token = storedToken();
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
     res = await fetch(`${BASE}${path}`, {
-      headers: { "Content-Type": "application/json" },
       ...init,
+      headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
     });
   } catch {
     throw new ApiUnavailable();
@@ -46,16 +77,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     try {
       const body = await res.json();
       if (body && typeof body.detail === "string") detail = body.detail;
+      if (body?.error && typeof body.error.message === "string") detail = body.error.message;
     } catch {
       // keep statusText
     }
     throw new ApiError(res.status, detail);
   }
-  return (await res.json()) as T;
+  const body = await res.json();
+  if (body && typeof body === "object" && body.ok === true && "data" in body) {
+    return body.data as T;
+  }
+  return body as T;
 }
 
 export const api = {
   listProjects: () => request<Project[]>("/projects"),
+  openProject: (path: string) =>
+    request<Project>(`/projects/open?path=${encodeURIComponent(path)}`, {
+      method: "POST",
+    }),
   getProject: (name: string) =>
     request<Project>(`/projects/${encodeURIComponent(name)}`),
   getGraph: (name: string) =>

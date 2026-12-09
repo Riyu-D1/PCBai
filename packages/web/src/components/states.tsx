@@ -25,7 +25,7 @@ export function ErrorState({ error }: { error: Error }) {
       <strong>{offline ? "API server not running" : "Failed to load"}</strong>
       <p style={{ marginBottom: 0 }}>
         {offline
-          ? "Start the local PCBai API server (uvicorn on port 8000) and reload."
+          ? "Start the local PCBai API server with `pcbai serve` and reload."
           : error.message}
       </p>
     </div>

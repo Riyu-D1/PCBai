@@ -141,6 +141,7 @@ export interface DesignGraph {
 }
 
 export interface Project {
+  id?: string;
   path: string;
   name: string;
   kicad_version: number | null;
