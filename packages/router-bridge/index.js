@@ -35,11 +35,11 @@ async function main() {
   }
   const netNames = input.nets || [];
 
-  let CapacityAutorouter;
+  let AutoroutingPipelineSolver;
   try {
     const mod = await import("@tscircuit/capacity-autorouter");
-    CapacityAutorouter = mod.CapacityAutorouter || mod.default;
-    if (!CapacityAutorouter) throw new Error("CapacityAutorouter export not found");
+    AutoroutingPipelineSolver = mod.AutoroutingPipelineSolver;
+    if (!AutoroutingPipelineSolver) throw new Error("AutoroutingPipelineSolver export not found");
   } catch (err) {
     answer({
       ok: false,
@@ -52,20 +52,12 @@ async function main() {
   }
 
   try {
-    // Translate pads into SimpleRouteJson. Power nets with many pads (GND)
-    // are routed like any other net; the autorouter decides.
+    const clearance = input.clearance_mm || 0.15;
     const srj = {
-      type: "simple_route_json",
       layerCount: 2,
       minTraceWidth: input.track_width_mm || 0.25,
-      minViaDiameter: 0.6,
-      boardOutline: [
-        { x: 0, y: 0 },
-        { x: input.board.width, y: 0 },
-        { x: input.board.width, y: input.board.height },
-        { x: 0, y: input.board.height },
-      ],
       obstacles: [],
+      bounds: { minX: 0, maxX: input.board.width, minY: 0, maxY: input.board.height },
       connections: [],
     };
 
@@ -76,49 +68,85 @@ async function main() {
       byNet.get(pad.net).push(pad);
     }
 
+    for (const pad of input.pads || []) {
+      const layers = pad.type === "th" ? ["top", "bottom"] : [pad.layer === "bottom" ? "bottom" : "top"];
+      srj.obstacles.push({
+        type: "rect",
+        layers,
+        center: { x: pad.x, y: pad.y },
+        width: (pad.width || 1) + clearance * 2,
+        height: (pad.height || 1) + clearance * 2,
+        connectedTo: pad.net ? [pad.net] : [],
+      });
+    }
+
     for (const [net, pads] of byNet.entries()) {
       if (pads.length < 2) continue;
       srj.connections.push({
         name: net,
-        pointsToConnect: pads.map((p) => ({
-          x: p.x,
-          y: p.y,
-          layer: p.layer === "bottom" ? "bottom" : "top",
-          pointId: p.id,
-        })),
+        pointsToConnect: pads.map((p) => (
+          p.type === "th"
+            ? { x: p.x, y: p.y, layers: ["top", "bottom"] }
+            : { x: p.x, y: p.y, layer: p.layer === "bottom" ? "bottom" : "top" }
+        )),
       });
     }
 
-    const autorouter = new CapacityAutorouter(srj, {
-      capacityDepth: 50,
-    });
-    const solved = autorouter.solveSync ? autorouter.solveSync() : autorouter.solve();
+    const solver = new AutoroutingPipelineSolver(srj);
+    let steps = 0;
+    const maxSteps = input.max_steps || 200000;
+    while (!solver.solved && !solver.failed && steps < maxSteps) {
+      solver.step();
+      steps += 1;
+    }
+    if (solver.failed) throw new Error(solver.error || "autorouter failed");
+    if (!solver.solved) throw new Error(`autorouter did not finish within ${maxSteps} steps`);
 
+    const solved = solver.getOutputSimpleRouteJson();
     const traces = [];
+    const vias = [];
     const routed = new Set();
-    const output = solved && solved.traces ? solved.traces : (autorouter.solvedRoutes || []);
-    for (const trace of autorouter.getSolvedRoutes ? autorouter.getSolvedRoutes() : output) {
-      if (!trace) continue;
-      const net = (trace.connection && trace.connection.name) || trace.connectionName || "";
+    for (const trace of solved.traces || []) {
+      const net = trace.connection_name || trace.connectionName || "";
       if (net) routed.add(net);
-      for (const wire of trace.route || trace.wires || []) {
-        if (!wire.layer) continue;
-        traces.push({
-          net,
-          layer: String(wire.layer).includes("bottom") ? "B.Cu" : "F.Cu",
-          width: wire.width || input.track_width_mm || 0.25,
-          points: (wire.points || []).map((pt) => [pt.x, pt.y]),
-        });
+      let current = [];
+      let currentLayer = null;
+      let width = input.track_width_mm || 0.25;
+      const flush = () => {
+        if (current.length >= 2) {
+          traces.push({
+            net,
+            layer: currentLayer === "bottom" ? "B.Cu" : "F.Cu",
+            width_mm: width,
+            points: current,
+          });
+        }
+        current = [];
+      };
+      for (const item of trace.route || []) {
+        if (item.route_type === "wire") {
+          const layer = item.layer === "bottom" ? "bottom" : "top";
+          if (currentLayer !== null && layer !== currentLayer) flush();
+          currentLayer = layer;
+          width = item.width || width;
+          current.push([item.x, item.y]);
+        } else if (item.route_type === "via") {
+          flush();
+          vias.push({ net, x: item.x, y: item.y, drill: 0.3, size: 0.6 });
+          currentLayer = item.to_layer === "bottom" ? "bottom" : "top";
+        }
       }
+      flush();
     }
 
     const unrouted = netNames.filter((n) => byNet.has(n) && byNet.get(n).length > 1 && !routed.has(n));
     answer({
       ok: unrouted.length === 0,
-      message: unrouted.length === 0 ? "all nets routed" : `${unrouted.length} nets left unrouted`,
+      message: unrouted.length === 0 ? `all nets routed in ${steps} solver steps` : `${unrouted.length} nets left unrouted`,
       routed_nets: [...routed],
       unrouted_nets: unrouted,
       traces,
+      vias,
     });
   } catch (err) {
     answer({

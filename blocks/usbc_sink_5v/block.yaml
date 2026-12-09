@@ -12,7 +12,7 @@ ports:
   CC2: configuration channel 2
 params: {}
 layout_hints:
-  placement: edge_left
+  placement: edge_bottom
   keep_near:
   - R_cc1
   - R_cc2

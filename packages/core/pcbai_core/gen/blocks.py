@@ -109,11 +109,11 @@ def _comp(
 
 def _usbc_sink_5v(bid: str, params: dict[str, Any]) -> BlockExpansion:
     comps = [
-        _comp("J", SYM["usbc"], "USB_C_Receptacle", FP["usbc"], bid, placement="edge_left",
+        _comp("J", SYM["usbc"], "USB_C_Receptacle", FP["usbc"], bid, placement="edge_bottom",
               Datasheet="https://www.usb.org/document-library/usb-type-cr-cable-and-connector-specification-release-2-4"),
-        _comp("R", SYM["r"], "5.1k", FP["r0603"], bid, placement="edge_left"),
-        _comp("R", SYM["r"], "5.1k", FP["r0603"], bid, placement="edge_left"),
-        _comp("U", SYM["esd"], "ESD_Array_4CH", FP["sot23_6"], bid, placement="edge_left"),
+        _comp("R", SYM["r"], "5.1k", FP["r0603"], bid),
+        _comp("R", SYM["r"], "5.1k", FP["r0603"], bid),
+        _comp("U", SYM["esd"], "ESD_Array_4CH", FP["sot23_6"], bid),
     ]
     j, r1, r2, esd = 0, 1, 2, 3
     conns: list[PinConn] = []

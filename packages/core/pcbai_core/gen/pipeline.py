@@ -108,8 +108,8 @@ def generate(
         # traces are written back only when the router actually produced
         # them; an honest unrouted ratsnest is better than invented copper.
         if router.ok and outcome.traces:
-            added = apply_traces(pcb, outcome.traces)
-            result.warnings.append(f"router wrote {added} trace segments")
+            added = apply_traces(pcb, outcome.traces, outcome.vias)
+            result.warnings.append(f"router wrote {added} trace segments/vias")
     else:
         result.unrouted_nets = sorted(design.nets.keys())
 

@@ -11,6 +11,6 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@tscircuit/capacity-autorouter": "^0.5.0"
+    "@tscircuit/capacity-autorouter": "^0.0.1172"
   }
 }

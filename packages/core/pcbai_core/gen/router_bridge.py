@@ -18,7 +18,7 @@ from .expand import ExpandedDesign
 from .pcb import Placement
 from .symbols import load_footprint
 
-BRIDGE_DIR = Path(__file__).parents[4] / "router-bridge"
+BRIDGE_DIR = Path(__file__).parents[3] / "router-bridge"
 
 
 @dataclass
@@ -66,8 +66,12 @@ def build_route_input(
             import math
 
             c, s = math.cos(rad), math.sin(rad)
-            px = placement.x + pad.x * c - pad.y * s
-            py = placement.y + pad.x * s + pad.y * c
+            rcx = fp.center_x * c - fp.center_y * s
+            rcy = fp.center_x * s + fp.center_y * c
+            origin_x = placement.x - rcx
+            origin_y = placement.y - rcy
+            px = origin_x + pad.x * c - pad.y * s
+            py = origin_y + pad.x * s + pad.y * c
             pads.append(
                 {
                     "id": f"{ref}.{pad.number}",
@@ -97,6 +101,8 @@ class BridgeOutcome:
     result: RouterResult
     # raw router traces: [{net, points: [[x, y], ...], width_mm, layer}]
     traces: list[dict[str, object]] = field(default_factory=list)
+    # raw router vias: [{net, x, y, drill, size}]
+    vias: list[dict[str, object]] = field(default_factory=list)
 
 
 def run_router(
@@ -105,6 +111,7 @@ def run_router(
     width: float,
     height: float,
     timeout_s: int = 120,
+    max_steps: int = 200000,
 ) -> BridgeOutcome:
     def unavailable(message: str) -> BridgeOutcome:
         return BridgeOutcome(
@@ -121,6 +128,7 @@ def run_router(
         return unavailable(f"router unavailable: {reason}; board left as unrouted ratsnest")
     entry = BRIDGE_DIR / "index.js"
     payload = build_route_input(design, placements, width, height)
+    payload["max_steps"] = max_steps
     try:
         proc = subprocess.run(
             ["node", str(entry)],
@@ -139,7 +147,9 @@ def run_router(
     if result.get("degraded"):
         return unavailable(str(result.get("message", "router dependencies unavailable")))
     raw_traces = result.get("traces")
+    raw_vias = result.get("vias")
     traces: list[dict[str, object]] = list(raw_traces) if isinstance(raw_traces, list) else []
+    vias: list[dict[str, object]] = list(raw_vias) if isinstance(raw_vias, list) else []
     return BridgeOutcome(
         RouterResult(
             ok=bool(result.get("ok")),
@@ -149,4 +159,5 @@ def run_router(
             message=str(result.get("message", "")),
         ),
         traces,
+        vias,
     )

@@ -35,31 +35,18 @@ class Placement:
 def plan_placement(
     design: ExpandedDesign, width: float, height: float
 ) -> dict[str, Placement]:
-    """Simple deterministic placement heuristics.
+    """Deterministically place components inside the board outline.
 
-    edge connectors on the left/right/bottom edges, the module roughly
-    centered, small parts tiled in a grid inside the board, mounting holes in
-    the corners. Overlap-free is not guaranteed for dense designs; DRC will
-    say so honestly.
+    The heuristic is intentionally simple: mounting holes in corners,
+    connectors/headers along requested edges, modules near the centre, and
+    everything else scan-packed on a coarse grid. Scan-packing tracks the
+    bounding boxes of parts already placed; when a dense design cannot be
+    packed without overlap, the fallback still stays inside the outline and
+    leaves DRC to report the overlap honestly.
     """
     placements: dict[str, Placement] = {}
     margin = 5.0
 
-    corners = [
-        (margin, margin),
-        (width - margin, margin),
-        (margin, height - margin),
-        (width - margin, height - margin),
-    ]
-    corner_idx = 0
-    edge_left_y = margin + 5.0
-    edge_right_y = margin + 5.0
-    edge_bottom_x = margin + 8.0
-    grid_x = margin + 4.0
-    grid_y = margin + 4.0
-    grid_row_height = 0.0
-
-    # order: corners first, then edges, then center modules, then free parts
     def sort_key(comp: object) -> int:
         order = {"corner": 0, "edge_left": 1, "edge_right": 2, "edge_bottom": 3, "center": 4, "near_module": 5, "free": 6}
         return order.get(getattr(comp, "placement", "free"), 6)
@@ -70,75 +57,162 @@ def plan_placement(
         fp = load_footprint(comp.footprint.split(":")[-1])
         sizes[comp.ref] = (max(fp.width_mm, 2.0), max(fp.height_mm, 2.0))
 
-    # reserve horizontal bands so free parts never collide with edge connectors
-    left_band = margin
-    for comp in comps:
-        if comp.placement == "edge_left":
-            w, h = sizes[comp.ref]
-            left_band = max(left_band, margin + h + 2.0)  # rotated 90deg: height becomes depth
-    right_band = width - margin
-    for comp in comps:
-        if comp.placement == "edge_right":
-            w, h = sizes[comp.ref]
-            right_band = min(right_band, width - margin - h - 2.0)
+    def axis_size(ref: str, rotation: float) -> tuple[float, float]:
+        w, h = sizes[ref]
+        if int(rotation) % 180:
+            return h, w
+        return w, h
 
-    grid_x = left_band + 2.0
-    grid_y = margin + 4.0
+    def vertical_rotation(w: float, h: float, side: str) -> float:
+        # USB-C connectors are wider than deep and their KiCad footprints face
+        # outward with +/-90 degree rotations. Pin headers are taller than
+        # wide and already run vertically at rotation 0.
+        if w > h:
+            return 90.0 if side == "left" else 270.0
+        return 0.0
 
-    # reserve the centred module's bounding box so free parts route around it
-    reserved: list[tuple[float, float, float, float]] = []
-    for comp in comps:
-        if comp.placement == "center":
-            w, h = sizes[comp.ref]
-            cx = (left_band + right_band) / 2
+    def horizontal_rotation(w: float, h: float) -> float:
+        return 90.0 if h > w else 0.0
+
+    def bbox(px: float, py: float, w: float, h: float) -> tuple[float, float, float, float]:
+        return (px - w / 2, py - h / 2, px + w / 2, py + h / 2)
+
+    def overlaps(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> bool:
+        return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
+
+    occupied: list[tuple[float, float, float, float]] = []
+
+    def remember(ref: str, placement: Placement) -> None:
+        w, h = axis_size(ref, placement.rotation)
+        occupied.append(bbox(placement.x, placement.y, w, h))
+
+    # corner mounting holes first; extra holes use midpoint positions on the
+    # left/right edges rather than pretending a fifth corner exists.
+    corners = [
+        (margin, margin),
+        (width - margin, margin),
+        (margin, height - margin),
+        (width - margin, height - margin),
+    ]
+    corner_idx = 0
+    for comp in [c for c in comps if c.placement == "corner"]:
+        if corner_idx < len(corners):
+            cx, cy = corners[corner_idx]
+        else:
+            cx = margin if corner_idx % 2 == 0 else width - margin
             cy = height / 2
-            reserved.append((cx - w / 2 - 1.5, cy - h / 2 - 1.5, cx + w / 2 + 1.5, cy + h / 2 + 1.5))
+        corner_idx += 1
+        placement = Placement(comp.ref, round(cx, 3), round(cy, 3), 0.0)
+        placements[comp.ref] = placement
+        remember(comp.ref, placement)
+
+    # Edge components. Their stacking cursor uses the axis-aligned dimension,
+    # not the unrotated footprint dimension.
+    edge_left_y = margin + 3.0
+    edge_right_y = margin + 3.0
+    edge_comps = [c for c in comps if c.placement in {"edge_left", "edge_right", "edge_bottom"}]
+    bottom_comps = [c for c in edge_comps if c.placement == "edge_bottom"]
+    bottom_width = 0.0
+    for comp in bottom_comps:
+        w, h = sizes[comp.ref]
+        bottom_width += axis_size(comp.ref, horizontal_rotation(w, h))[0] + 2.5
+    bottom_width = max(0.0, bottom_width - 2.5)
+    edge_bottom_x = max(margin + 2.0, (width - bottom_width) / 2)
+    right_comps = [c for c in edge_comps if c.placement == "edge_right"]
+    right_height = 0.0
+    for comp in right_comps:
+        w, h = sizes[comp.ref]
+        rotation = vertical_rotation(w, h, "right")
+        right_height += axis_size(comp.ref, rotation)[1] + 2.5
+    balance_right_edges = len(right_comps) > 1 and right_height > height - margin * 2
+    right_index = 0
+    for comp in edge_comps:
+        w, h = sizes[comp.ref]
+        edge_kind = comp.placement
+        if edge_kind == "edge_right" and balance_right_edges:
+            edge_kind = "edge_right" if right_index % 2 == 0 else "edge_left"
+            right_index += 1
+        if edge_kind == "edge_left":
+            rotation = vertical_rotation(w, h, "left")
+            ew, eh = axis_size(comp.ref, rotation)
+            cy = edge_left_y + eh / 2
+            edge_left_y += eh + 2.5
+            inset = 0.0 if "USB_C_Receptacle" in comp.footprint else 2.5
+            placement = Placement(comp.ref, round(margin + inset + ew / 2, 3), round(cy, 3), rotation)
+        elif edge_kind == "edge_right":
+            rotation = vertical_rotation(w, h, "right")
+            ew, eh = axis_size(comp.ref, rotation)
+            cy = edge_right_y + eh / 2
+            edge_right_y += eh + 2.5
+            inset = 0.0 if "USB_C_Receptacle" in comp.footprint else 2.5
+            placement = Placement(comp.ref, round(width - margin - inset - ew / 2, 3), round(cy, 3), rotation)
+        else:
+            rotation = horizontal_rotation(w, h)
+            ew, eh = axis_size(comp.ref, rotation)
+            cx = edge_bottom_x + ew / 2
+            edge_bottom_x += ew + 2.5
+            inset = 0.0 if "USB_C_Receptacle" in comp.footprint else margin
+            placement = Placement(comp.ref, round(cx, 3), round(height - inset - eh / 2, 3), rotation)
+        placements[comp.ref] = placement
+        remember(comp.ref, placement)
+
+    # Bounds of the scan-pack interior after edge parts.
+    left_band = margin
+    right_band = width - margin
+    for ref, placement in placements.items():
+        comp = next((c for c in comps if c.ref == ref), None)
+        if comp is None:
+            continue
+        ew, eh = axis_size(ref, placement.rotation)
+        if comp.placement in {"edge_left", "edge_right"}:
+            if placement.x < width / 2:
+                left_band = max(left_band, placement.x + ew / 2 + 2.0)
+            else:
+                right_band = min(right_band, placement.x - ew / 2 - 2.0)
+
+    # Centre modules, with their reserved keepout entered before scan-packing.
+    center_comps = [c for c in comps if c.placement == "center"]
+    center_x = (left_band + right_band) / 2
+    center_y = height / 2
+    total_center_h = sum(axis_size(c.ref, 0.0)[1] for c in center_comps) + max(0, len(center_comps) - 1) * 2.0
+    cy = center_y - total_center_h / 2
+    for comp in center_comps:
+        w, h = axis_size(comp.ref, 0.0)
+        placement = Placement(comp.ref, round(center_x, 3), round(cy + h / 2, 3), 0.0)
+        placements[comp.ref] = placement
+        remember(comp.ref, placement)
+        cy += h + 2.0
 
     def collides(px: float, py: float, w: float, h: float) -> bool:
-        x0, y0, x1, y1 = px - w / 2, py - h / 2, px + w / 2, py + h / 2
-        for rx0, ry0, rx1, ry1 in reserved:
-            if x0 < rx1 and x1 > rx0 and y0 < ry1 and y1 > ry0:
-                return True
-        return False
+        box = bbox(px, py, w, h)
+        return any(overlaps(box, other) for other in occupied)
 
-    for comp in comps:
+    # Scan-pack free and near-module parts. A 1mm grid is coarse enough to be
+    # fast and fine enough for 0603 passives. The inflated boxes provide a
+    # minimum courtyard/copper working gap; exact spacing remains DRC's job.
+    for comp in [c for c in comps if c.placement not in {"corner", "edge_left", "edge_right", "edge_bottom", "center"}]:
         w, h = sizes[comp.ref]
-        kind = comp.placement
-        if kind == "corner":
-            cx, cy = corners[corner_idx % len(corners)]
-            corner_idx += 1
-            placements[comp.ref] = Placement(comp.ref, round(cx, 3), round(cy, 3), 0.0)
-        elif kind == "edge_left":
-            placements[comp.ref] = Placement(comp.ref, round(margin + h / 2, 3), round(edge_left_y + w / 2, 3), 90.0)
-            edge_left_y += w + 2.5
-        elif kind == "edge_right":
-            placements[comp.ref] = Placement(comp.ref, round(width - margin - h / 2, 3), round(edge_right_y + w / 2, 3), 270.0)
-            edge_right_y += w + 2.5
-        elif kind == "edge_bottom":
-            placements[comp.ref] = Placement(comp.ref, round(edge_bottom_x + w / 2, 3), round(height - margin - h / 2, 3), 0.0)
-            edge_bottom_x += w + 2.5
-        elif kind == "center":
-            placements[comp.ref] = Placement(comp.ref, round((left_band + right_band) / 2, 3), round(height / 2, 3), 0.0)
-        else:
-            placed = False
-            for _attempt in range(200):
-                if grid_x + w > right_band - 1.0:
-                    grid_x = left_band + 2.0
-                    grid_y += grid_row_height + 2.0
-                    grid_row_height = 0.0
-                px, py = grid_x + w / 2, grid_y + h / 2
-                if not collides(px, py, w, h):
-                    placements[comp.ref] = Placement(comp.ref, round(px, 3), round(py, 3), 0.0)
-                    grid_x += w + 2.0
-                    grid_row_height = max(grid_row_height, h)
-                    placed = True
+        scan_x0 = max(left_band + 0.8 + w / 2, margin + w / 2)
+        scan_x1 = min(right_band - 0.8 - w / 2, width - margin - w / 2)
+        scan_y0 = margin + 0.8 + h / 2
+        scan_y1 = height - margin - 0.8 - h / 2
+        placement = None
+        y = scan_y0
+        while placement is None and y <= scan_y1 + 1e-6:
+            x = scan_x0
+            while x <= scan_x1 + 1e-6:
+                if not collides(x, y, w + 0.8, h + 0.8):
+                    placement = Placement(comp.ref, round(x, 3), round(y, 3), 0.0)
                     break
-                grid_x += 2.0
-            if not placed:
-                # give up gracefully at the bottom of the board; DRC will say so
-                placements[comp.ref] = Placement(comp.ref, round(grid_x + w / 2, 3), round(height - margin - h / 2, 3), 0.0)
+                x += 1.0
+            y += 1.0
+        if placement is None:
+            px = min(max(scan_x0, margin + w / 2), max(margin + w / 2, width - margin - w / 2))
+            py = min(max(scan_y0, margin + h / 2), max(margin + h / 2, height - margin - h / 2))
+            placement = Placement(comp.ref, round(px, 3), round(py, 3), 0.0)
+        placements[comp.ref] = placement
+        remember(comp.ref, placement)
     return placements
-
 
 def auto_board_size(design: ExpandedDesign) -> tuple[float, float]:
     """Estimate a board size from footprint areas when the spec says auto."""
@@ -214,9 +288,18 @@ def embed_footprint(
             child.append(["uuid", Q(_uuid())])
         out.append(child)
 
+    # `placement` is the desired centre of the footprint bounding box. KiCad's
+    # `at` is the footprint origin, which is pin 1 for many connectors.
+    center_rad = placement.rotation * 3.141592653589793 / 180.0
+    cc, ss = math.cos(center_rad), math.sin(center_rad)
+    rcx = fp.center_x * cc - fp.center_y * ss
+    rcy = fp.center_x * ss + fp.center_y * cc
+    origin_x = round(placement.x - rcx, 4)
+    origin_y = round(placement.y - rcy, 4)
+
     # insert required placement nodes right after the footprint name
     insert_at = 2
-    at_node: list[Node] = ["at", str(placement.x), str(placement.y)]
+    at_node: list[Node] = ["at", str(origin_x), str(origin_y)]
     if placement.rotation:
         at_node.append(str(placement.rotation))
     header: list[Node] = [
@@ -328,7 +411,7 @@ def build_pcb(
     root: list[Node] = ["kicad_pcb", *header, *net_nodes, *footprints, *outline, *zones]
     return root, placements
 
-def apply_traces(pcb: list[Node], traces: list[dict[str, object]]) -> int:
+def apply_traces(pcb: list[Node], traces: list[dict[str, object]], vias_data: list[dict[str, object]] | None = None) -> int:
     """Write routed traces into the board as segment nodes.
 
     Returns the number of segments added. Only point-to-point polyline
@@ -337,6 +420,28 @@ def apply_traces(pcb: list[Node], traces: list[dict[str, object]]) -> int:
     """
     added = 0
     segments: list[Node] = []
+    vias: list[Node] = []
+    for via in vias_data or []:
+        net = str(via.get("net", ""))
+        if not net:
+            continue
+        try:
+            x = round(float(via.get("x", 0.0)), 4)
+            y = round(float(via.get("y", 0.0)), 4)
+            size = round(float(via.get("size", 0.6)), 4)
+            drill = round(float(via.get("drill", 0.3)), 4)
+        except (TypeError, ValueError):
+            continue
+        vias.append([
+            "via",
+            ["at", str(x), str(y)],
+            ["size", str(size)],
+            ["drill", str(drill)],
+            ["layers", Q("F.Cu"), Q("B.Cu")],
+            ["net", Q(net)],
+            ["uuid", Q(_uuid())],
+        ])
+        added += 1
     for trace in traces:
         net = str(trace.get("net", ""))
         width = trace.get("width_mm", 0.25)
@@ -373,6 +478,6 @@ def apply_traces(pcb: list[Node], traces: list[dict[str, object]]) -> int:
         if isinstance(node, list) and node and node[0] == "zone":
             insert_at = i
             break
-    pcb[insert_at:insert_at] = segments
+    pcb[insert_at:insert_at] = [*segments, *vias]
     return added
 

@@ -122,6 +122,11 @@ class FootprintInfo:
     pads: tuple[PadInfo, ...]
     width_mm: float
     height_mm: float
+    # Centre of the pad/courtyard bounding box in footprint-local coordinates.
+    # Many KiCad footprints (notably pin headers) use pin 1 rather than the
+    # geometric centre as their origin.
+    center_x: float
+    center_y: float
 
 
 def load_footprint(name: str) -> FootprintInfo:
@@ -189,4 +194,6 @@ def load_footprint(name: str) -> FootprintInfo:
         pads=tuple(pads),
         width_mm=maxx - minx,
         height_mm=maxy - miny,
+        center_x=(minx + maxx) / 2,
+        center_y=(miny + maxy) / 2,
     )

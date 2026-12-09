@@ -410,6 +410,14 @@ class TestBlocksStandalone:
         assert violations == [], f"{btype} ERC errors: {[v['description'] for v in violations][:4]}"
 
 
+def test_router_bridge_path_is_the_workspace_package():
+    from pcbai_core.gen.router_bridge import BRIDGE_DIR
+
+    assert BRIDGE_DIR.name == "router-bridge"
+    assert (BRIDGE_DIR / "package.json").exists()
+    assert (BRIDGE_DIR / "index.js").exists()
+
+
 def test_generate_refuses_to_overwrite_existing_project_without_explicit_opt_in(tmp_path):
     spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
     out = tmp_path / "out"
