@@ -15,6 +15,7 @@ from typing import Any
 from ..kicad.project import open_project
 from ..kicad.sexpr import (
     Node,
+    SAtom,
     children,
     first_child,
     parse_file,
@@ -118,10 +119,10 @@ class SetSymbolPropertyCommand(BaseCommand):
                 symbol.remove(target)
         elif target is not None:
             while len(target) < 3:
-                target.append("")
-            target[2] = value
+                target.append(SAtom("", quoted=True))
+            target[2] = SAtom(value, quoted=True)
         else:
-            symbol.append(["property", key, value])
+            symbol.append(["property", SAtom(key, quoted=True), SAtom(value, quoted=True)])
         _save(project.sch_path, parsed)
 
     def apply(self, root: Path) -> None:

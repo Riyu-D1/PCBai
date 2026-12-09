@@ -52,6 +52,12 @@ def test_move_footprint_apply_undo(project_dir):
     assert position(fp) == (10.0, 10.0, 90.0)
 
 
+def test_numeric_property_value_is_written_as_string(project_dir):
+    apply_command(project_dir, SetSymbolPropertyCommand("R1", "Value", "100"))
+    sch_text = open_project(project_dir).sch_path.read_text()
+    assert '(property "Value" "100"' in sch_text
+
+
 def test_journal_records_entries(project_dir):
     apply_command(project_dir, SetSymbolPropertyCommand("R1", "Value", "4k7"), actor="agent:test")
     entries = read_journal(project_dir)
