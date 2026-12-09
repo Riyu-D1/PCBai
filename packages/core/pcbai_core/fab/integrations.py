@@ -92,9 +92,10 @@ def export_interactive_bom(
             "%f",
         ]
     )
+    expected = target_dir / f"{project.pcb_path.stem}.html"
+    if not expected.exists():
+        raise IntegrationError(f"InteractiveHtmlBom exited successfully but did not write {expected.name}")
     html_files = sorted(set(target_dir.glob("*.html")) - before)
-    if not html_files:
-        html_files = sorted(target_dir.glob("*.html"))
-    if not html_files:
-        raise IntegrationError("InteractiveHtmlBom exited successfully but wrote no HTML file")
-    return {"html": html_files[0], "files": html_files, "tool": "InteractiveHtmlBom"}
+    if expected not in html_files:
+        html_files.insert(0, expected)
+    return {"html": expected, "files": html_files, "tool": "InteractiveHtmlBom"}

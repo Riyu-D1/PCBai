@@ -47,3 +47,11 @@ def test_interactive_bom_relative_output_resolves_against_caller_cwd(tmp_path, m
     result = export_interactive_bom(project(tmp_path), "relative-ibom", executable=ibom_stub(tmp_path))
     assert result["html"] == (caller_cwd / "relative-ibom" / "demo.html").resolve()
     assert result["html"].exists()
+
+
+def test_interactive_bom_returns_requested_board_when_other_html_exists(tmp_path):
+    output_dir = tmp_path / "ibom-out"
+    output_dir.mkdir()
+    (output_dir / "aaa.html").write_text("<html>other board</html>", encoding="utf-8")
+    result = export_interactive_bom(project(tmp_path), output_dir, executable=ibom_stub(tmp_path))
+    assert result["html"] == output_dir / "demo.html"
