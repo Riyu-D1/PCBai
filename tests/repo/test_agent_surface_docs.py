@@ -111,7 +111,8 @@ def test_surface_docs_cover_complete_cli_shape_and_honest_gaps() -> None:
     ]:
         assert tool in mcp, tool
     assert "claude mcp add" in mcp
-    assert "not_implemented" in mcp
+    assert "Always `not_implemented`" not in mcp
+    assert "Generation, routing, and library-import evidence" in mcp
     assert "pcbai://project/plan" in mcp
 
 
