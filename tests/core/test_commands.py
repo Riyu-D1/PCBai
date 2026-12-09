@@ -259,7 +259,11 @@ def test_flip_footprint_matches_kicad_embedded_zone_semantics(tmp_path):
     pcb_path = next((tmp_path / "out").glob("*.kicad_pcb"))
     root = parse_file(pcb_path)[0]
     fp = next(node for node in children(root, "footprint") if "ESP32-S3-WROOM-1" in str(node[1]))
-    assert first_child(fp, "at") == ["at", "45", "42.15", "180"]
+    at = first_child(fp, "at")
+    assert at is not None
+    # pcbnew-normalized saves write integral floats as "45" while the raw
+    # generated file may write "45.0"; both are the same KiCad coordinate.
+    assert [float(str(v)) for v in at[1:4]] == [45.0, 42.15, 180.0]
     assert str(first_child(fp, "layer")[1]) == "B.Cu"
     points = []
 
