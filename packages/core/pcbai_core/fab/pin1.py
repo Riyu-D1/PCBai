@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from pcbai_core.kicad.project import (
     footprint_reference,
@@ -96,12 +97,12 @@ def render_pin1_svg(
         f'viewBox="0 0 {width_px:.0f} {height_px:.0f}">',
         '<rect width="100%" height="100%" fill="#1a1a2e"/>',
         f'<text x="6" y="14" fill="#ffffff" font-family="monospace" font-size="12">'
-        f"{ref} {value} — {footprint}</text>",
+        f"{escape(ref)} {escape(value)} — {escape(footprint)}</text>",
     ]
     if lcsc:
         parts.append(
             f'<text x="6" y="28" fill="#9ab" font-family="monospace" font-size="10">'
-            f"LCSC {lcsc}</text>"
+            f"LCSC {escape(lcsc)}</text>"
         )
     for pad in sorted(pads, key=lambda p: (len(p["number"]), p["number"])):
         is_one = pad["number"] == "1"
@@ -120,7 +121,7 @@ def render_pin1_svg(
             )
         parts.append(
             f'<text x="{cx:.1f}" y="{cy + 3:.1f}" fill="#000" font-family="monospace" '
-            f'font-size="8" text-anchor="middle">{pad["number"]}</text>'
+            f'font-size="8" text-anchor="middle">{escape(str(pad["number"]))}</text>'
         )
     label_y = height_px - 8
     correction = (

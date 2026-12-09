@@ -215,6 +215,18 @@ def test_render_pin1_svg_marks_pad_one():
     assert "pad/pin 1" in svg
 
 
+def test_render_pin1_svg_escapes_imported_text():
+    svg = render_pin1_svg(
+        "U1<script>alert(1)</script>",
+        "bad</text><script>alert(1)</script>",
+        "SOT-23-5",
+        [{"number": "1", "x": 0, "y": 0, "rotation": 0, "width": 1, "height": 1, "shape": "rect", "drill": 0}],
+        lcsc="C1<script>",
+    )
+    assert "<script>" not in svg
+    assert "&lt;script&gt;" in svg
+
+
 def test_generate_pin1_artifacts_from_real_pcb(tmp_path):
     pcb = tmp_path / "board.kicad_pcb"
     pcb.write_text(PCB_WITH_POLARIZED, encoding="utf-8")
