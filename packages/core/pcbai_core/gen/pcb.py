@@ -242,6 +242,8 @@ def plan_placement(
     ]
     for comp in scan_comps:
         w, h = sizes[comp.ref]
+        scan_rotation = horizontal_rotation(w, h) if comp in deferred_bottom else 0.0
+        w, h = axis_size(comp.ref, scan_rotation)
         scan_x0 = max(left_band + 0.8 + w / 2, margin + w / 2)
         scan_x1 = min(right_band - 0.8 - w / 2, width - margin - w / 2)
         scan_y0 = margin + 0.8 + h / 2
@@ -252,14 +254,14 @@ def plan_placement(
             x = scan_x0
             while x <= scan_x1 + 1e-6:
                 if not collides(x, y, w + 0.8, h + 0.8):
-                    scan_placement = Placement(comp.ref, round(x, 3), round(y, 3), 0.0)
+                    scan_placement = Placement(comp.ref, round(x, 3), round(y, 3), scan_rotation)
                     break
                 x += 1.0
             y += 1.0
         if scan_placement is None:
             px = min(max(scan_x0, margin + w / 2), max(margin + w / 2, width - margin - w / 2))
             py = min(max(scan_y0, margin + h / 2), max(margin + h / 2, height - margin - h / 2))
-            scan_placement = Placement(comp.ref, round(px, 3), round(py, 3), 0.0)
+            scan_placement = Placement(comp.ref, round(px, 3), round(py, 3), scan_rotation)
         placements[comp.ref] = scan_placement
         remember(comp.ref, scan_placement)
     return placements
