@@ -1,0 +1,16 @@
+# AGENTS.md
+
+This repository uses PCBai for KiCad/JLCPCB workflows.
+
+## Required workflow
+
+1. Establish state with `pcbai status <project> --json` and `pcbai doctor --json`.
+2. Use `pcbai check`, `pcbai erc`, and `pcbai drc` before claiming electrical or layout validity.
+3. Use `pcbai graph` or `pcbai pinmap` for design facts instead of guessing.
+4. Treat parts output as truthful only when provider provenance is present.
+5. Never release fabrication outputs without explicit human signoff.
+6. Report unavailable functionality as not implemented rather than simulating it.
+
+## Safety
+
+Never commit credentials or large generated databases/binaries. GPL/AGPL tools may only be invoked as external processes.
