@@ -9,15 +9,14 @@ from pathlib import Path
 from pcbai_core.models import DesignGraph
 
 
-def infer_mcu_ref(graph: DesignGraph) -> str:
-    """Choose the most likely microcontroller reference for generated pin maps.
+def infer_mcu_ref(graph: DesignGraph) -> str | None:
+    """Infer a microcontroller reference only from explicit MCU part identity.
 
-    Generated ESP32 designs name the MCU U3 because U1/U2 are already used by
-    support circuitry. Prefer explicit MCU part values; otherwise choose the
-    U-reference with the most connected pins. The result remains only a draft
-    inference and callers can always pass an explicit reference.
+    A random U-reference is not evidence enough: ESD arrays, regulators, and
+    other support ICs also use U prefixes. Returning ``None`` is safer than
+    fabricating firmware pin assignments for the wrong component.
     """
-    mcu_words = ("esp32", "esp8266", "stm32", "rp2040", "rp2350", "nrf52", "atmega", "samd")
+    mcu_words = ("esp32", "esp8266", "stm32", "rp2040", "rp2350", "nrf52", "atmega", "samd", "mcu", "microcontroller")
     explicit = [
         ref
         for ref, comp in graph.components.items()
@@ -26,21 +25,25 @@ def infer_mcu_ref(graph: DesignGraph) -> str:
     ]
     if len(explicit) == 1:
         return explicit[0]
+    if not explicit:
+        return None
     counts: dict[str, int] = {}
     for net in graph.nets.values():
         for pin in net.pins:
-            if pin.component_ref.upper().startswith("U"):
+            if pin.component_ref in explicit:
                 counts[pin.component_ref] = counts.get(pin.component_ref, 0) + 1
     if counts:
         best = max(counts.values())
         winners = sorted(ref for ref, count in counts.items() if count == best)
         if len(winners) == 1:
             return winners[0]
-    return "U1"
+    return None
 
 
 def build_pinmap(graph: DesignGraph, mcu_ref: str | None = None) -> list[dict[str, str]]:
     mcu_ref = mcu_ref or infer_mcu_ref(graph)
+    if mcu_ref is None:
+        return []
     rows = []
     for net_name in sorted(graph.nets):
         for pin in sorted(

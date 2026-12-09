@@ -247,13 +247,18 @@ def test_bom_uses_configured_fixture_provider_and_preserves_provenance(tmp_path:
 
 def test_legacy_pinmap_library_and_fab_review_endpoints_are_real(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
-    example = Path(__file__).parents[2] / "examples" / "fast-test"
+    example = Path(__file__).parents[2] / "examples" / "esp32s3-usbc-breakout"
 
     pinmap = client.get("/pinmap", params={"path": str(example)}, headers=auth())
     assert pinmap.status_code == 200, pinmap.text
     pin_rows = pinmap.json()["data"]["rows"]
     assert pin_rows
     assert {"net", "mcu_ref", "pin", "pin_name"} <= set(pin_rows[0])
+
+    no_mcu = client.get("/pinmap", params={"path": str(Path(__file__).parents[2] / "examples" / "fast-test")}, headers=auth())
+    assert no_mcu.status_code == 200, no_mcu.text
+    assert no_mcu.json()["data"]["mcu_ref"] is None
+    assert no_mcu.json()["data"]["rows"] == []
 
     library = client.get("/library", params={"action": "list"}, headers=auth())
     assert library.status_code == 200, library.text

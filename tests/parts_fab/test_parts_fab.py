@@ -357,7 +357,7 @@ def test_firmware_generation():
 
     net = Net(name="I2C_SDA", pins=[Pin(component_ref="U1", number="12", name="PA10")])
     graph = DesignGraph(nets={"I2C_SDA": net})
-    rows = build_pinmap(graph)
+    rows = build_pinmap(graph, mcu_ref="U1")
     assert rows == [{"net": "I2C_SDA", "mcu_ref": "U1", "pin": "12", "pin_name": "PA10"}]
 
 
