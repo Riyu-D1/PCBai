@@ -125,9 +125,9 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
             ["unit", "1"],
             ["body_style", "1"],
             ["exclude_from_sim", "no"],
-            ["in_bom", "yes"],
+            ["in_bom", "no" if comp.prefix == "H" else "yes"],
             ["on_board", "yes"],
-            ["in_pos_files", "yes"],
+            ["in_pos_files", "no" if comp.prefix == "H" else "yes"],
             ["dnp", "no"],
             ["uuid", Q(_uuid())],
             *props,
@@ -191,7 +191,7 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
                 ])
             else:
                 items.append([
-                    "label",
+                    "global_label",
                     Q(net),
                     ["at", str(ex), str(ey), "0"],
                     ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", B("left")]],
@@ -250,7 +250,7 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
                 ["path", Q("/" + root_uuid), ["reference", Q(ref)], ["unit", "1"]]]],
         ])
         items.append([
-            "label",
+            "global_label",
             Q(net),
             ["at", str(flag_x), str(flag_y), "0"],
             ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", B("left")]],

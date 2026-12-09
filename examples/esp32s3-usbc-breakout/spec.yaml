@@ -2,8 +2,8 @@ spec_version: 1
 board:
   name: esp32s3-usbc-breakout
   size_mm:
+  - 90
   - 70
-  - 50
   layers: 2
   shape: rect
   mounting_holes:

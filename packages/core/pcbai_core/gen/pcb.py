@@ -13,10 +13,10 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import cast
 
-from ..kicad.sexpr import Node, first_child, node_name
+from ..kicad.sexpr import Node, children, first_child, node_name
 from .expand import ExpandedDesign
 from .schematic import B, Q
-from .symbols import load_footprint
+from .symbols import load_footprint, rotate_kicad_point
 
 
 def _uuid() -> str:
@@ -115,7 +115,7 @@ def plan_placement(
         w, h = sizes[comp.ref]
         bottom_width += axis_size(comp.ref, horizontal_rotation(w, h))[0] + 2.5
     bottom_width = max(0.0, bottom_width - 2.5)
-    edge_bottom_x = max(margin + 2.0, (width - bottom_width) / 2)
+    edge_bottom_x = max(0.0, (width - bottom_width) / 2)
     right_comps = [c for c in edge_comps if c.placement == "edge_right"]
     right_height = 0.0
     for comp in right_comps:
@@ -235,6 +235,7 @@ def embed_footprint(
     pad_nets: dict[str, str],
     sheet_path: str,
     sheetfile: str,
+    fields: dict[str, str] | None = None,
 ) -> list[Node]:
     fp = load_footprint(footprint_name)
     node = deepcopy(fp.node)
@@ -288,10 +289,7 @@ def embed_footprint(
 
     # `placement` is the desired centre of the footprint bounding box. KiCad's
     # `at` is the footprint origin, which is pin 1 for many connectors.
-    center_rad = placement.rotation * 3.141592653589793 / 180.0
-    cc, ss = math.cos(center_rad), math.sin(center_rad)
-    rcx = fp.center_x * cc - fp.center_y * ss
-    rcy = fp.center_x * ss + fp.center_y * cc
+    rcx, rcy = rotate_kicad_point(fp.center_x, fp.center_y, placement.rotation)
     origin_x = round(placement.x - rcx, 4)
     origin_y = round(placement.y - rcy, 4)
 
@@ -309,6 +307,25 @@ def embed_footprint(
 
     # schematic linkage before graphics: append near the end, order is not
     # strict in KiCad 10 for these nodes.
+    for field_name, field_value in sorted((fields or {}).items()):
+        replaced = False
+        for child in children(out, "property"):
+            if len(child) > 2 and str(child[1]) == field_name:
+                child[2] = Q(field_value)
+                replaced = True
+                break
+        if not replaced:
+            out.append([
+                "property",
+                Q(field_name),
+                Q(field_value),
+                ["at", "0", "0", "0"],
+                ["hide", "yes"],
+                ["layer", Q("F.Fab")],
+                ["uuid", Q(_uuid())],
+                ["effects", ["font", ["size", "1.27", "1.27"]]],
+            ])
+
     out.append(["path", Q(sheet_path)])
     out.append(["sheetname", Q("/")])
     out.append(["sheetfile", Q(sheetfile)])
@@ -376,7 +393,7 @@ def build_pcb(
             if net:
                 pad_nets[pad.number] = net
         footprints.append(
-            embed_footprint(ref, comp.value, fp.name, placement, pad_nets, sheet_path, sheetfile)
+            embed_footprint(ref, comp.value, fp.name, placement, pad_nets, sheet_path, sheetfile, comp.fields)
         )
 
     # board outline

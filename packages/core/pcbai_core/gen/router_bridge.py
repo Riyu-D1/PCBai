@@ -16,7 +16,7 @@ from pathlib import Path
 from ..models import RouterResult
 from .expand import ExpandedDesign
 from .pcb import Placement
-from .symbols import load_footprint
+from .symbols import load_footprint, rotate_kicad_point
 
 BRIDGE_DIR = Path(__file__).parents[3] / "router-bridge"
 
@@ -62,16 +62,12 @@ def build_route_input(
                 continue
             net = design.pin_net.get((ref, pad.number))
             # rotate pad offset around footprint origin
-            rad = rot * 3.141592653589793 / 180.0
-            import math
-
-            c, s = math.cos(rad), math.sin(rad)
-            rcx = fp.center_x * c - fp.center_y * s
-            rcy = fp.center_x * s + fp.center_y * c
+            rcx, rcy = rotate_kicad_point(fp.center_x, fp.center_y, rot)
             origin_x = placement.x - rcx
             origin_y = placement.y - rcy
-            px = origin_x + pad.x * c - pad.y * s
-            py = origin_y + pad.x * s + pad.y * c
+            pad_x, pad_y = rotate_kicad_point(pad.x, pad.y, rot)
+            px = origin_x + pad_x
+            py = origin_y + pad_y
             pads.append(
                 {
                     "id": f"{ref}.{pad.number}",
@@ -91,8 +87,10 @@ def build_route_input(
         "board": {"width": width, "height": height},
         "pads": pads,
         "nets": sorted(design.nets.keys()),
-        "clearance_mm": 0.15,
+        "clearance_mm": 0.2,
         "track_width_mm": 0.25,
+        "via_hole_diameter": 0.3,
+        "via_pad_diameter": 0.6,
     }
 
 

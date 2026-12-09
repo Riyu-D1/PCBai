@@ -20,6 +20,8 @@ from pcbai_core.gen import (
     validate_spec,
     validate_spec_text,
 )
+from pcbai_core.gen.pcb import plan_placement
+from pcbai_core.gen.symbols import load_footprint
 
 KICAD_CLI = shutil.which("kicad-cli")
 integration = pytest.mark.skipif(KICAD_CLI is None, reason="kicad-cli not installed")
@@ -408,6 +410,38 @@ class TestBlocksStandalone:
             if v.get("severity") == "error"
         ]
         assert violations == [], f"{btype} ERC errors: {[v['description'] for v in violations][:4]}"
+
+
+def test_bottom_edge_group_centres_when_it_exactly_fits_a_small_board():
+    spec = base_spec(
+        board={"name": "bottom-row", "size_mm": [30, 20], "layers": 2, "shape": "rect"},
+        blocks=[
+            {"type": "usbc_sink_5v", "id": "usb"},
+            {"type": "button", "id": "boot", "params": {"function": "boot"}},
+            {"type": "button", "id": "reset", "params": {"function": "reset"}},
+        ],
+        connections=[],
+    )
+    validated, errors = validate_spec(spec)
+    assert errors == []
+    design = expand_spec(validated)
+    placements = plan_placement(design, 30, 20)
+    for comp in design.components:
+        if comp.placement != "edge_bottom":
+            continue
+        fp = load_footprint(comp.footprint)
+        placement = placements[comp.ref]
+        width = fp.height_mm if int(placement.rotation) % 180 else fp.width_mm
+        assert placement.x - width / 2 >= 0
+        assert placement.x + width / 2 <= 30
+
+
+def test_kicad_rotation_moves_positive_x_toward_negative_y():
+    from pcbai_core.gen.symbols import rotate_kicad_point
+
+    x, y = rotate_kicad_point(1.0, 0.0, 90.0)
+    assert x == pytest.approx(0.0, abs=1e-9)
+    assert y == pytest.approx(-1.0, abs=1e-9)
 
 
 def test_router_bridge_path_is_the_workspace_package():

@@ -53,9 +53,21 @@ async function main() {
 
   try {
     const clearance = input.clearance_mm || 0.15;
+    const trackWidth = input.track_width_mm || 0.25;
     const srj = {
       layerCount: 2,
-      minTraceWidth: input.track_width_mm || 0.25,
+      minTraceWidth: trackWidth,
+      nominalTraceWidth: trackWidth,
+      minViaHoleDiameter: 0.3,
+      minViaPadDiameter: 0.6,
+      defaultObstacleMargin: clearance,
+      minTraceToPadEdgeClearance: clearance,
+      minTraceToHoleEdgeClearance: clearance,
+      minBoardEdgeClearance: clearance,
+      minViaEdgeToPadEdgeClearance: clearance,
+      minViaHoleEdgeToViaHoleEdgeClearance: clearance,
+      minPlatedHoleDrillEdgeToDrillEdgeClearance: clearance,
+      minPadEdgeToPadEdgeClearance: clearance,
       obstacles: [],
       bounds: { minX: 0, maxX: input.board.width, minY: 0, maxY: input.board.height },
       connections: [],
@@ -74,8 +86,8 @@ async function main() {
         type: "rect",
         layers,
         center: { x: pad.x, y: pad.y },
-        width: (pad.width || 1) + clearance * 2,
-        height: (pad.height || 1) + clearance * 2,
+        width: pad.width || 1,
+        height: pad.height || 1,
         connectedTo: pad.net ? [pad.net] : [],
       });
     }
@@ -128,11 +140,17 @@ async function main() {
           const layer = item.layer === "bottom" ? "bottom" : "top";
           if (currentLayer !== null && layer !== currentLayer) flush();
           currentLayer = layer;
-          width = item.width || width;
+          width = Math.max(item.width || width, trackWidth);
           current.push([item.x, item.y]);
         } else if (item.route_type === "via") {
           flush();
-          vias.push({ net, x: item.x, y: item.y, drill: 0.3, size: 0.6 });
+          vias.push({
+            net,
+            x: item.x,
+            y: item.y,
+            drill: item.via_hole_diameter || input.via_hole_diameter || 0.3,
+            size: item.via_diameter || input.via_pad_diameter || 0.6,
+          });
           currentLayer = item.to_layer === "bottom" ? "bottom" : "top";
         }
       }

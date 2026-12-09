@@ -7,6 +7,7 @@ projects do not depend on whatever libraries happen to be installed locally.
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -102,6 +103,19 @@ def library_symbol_nodes() -> list[Node]:
     return list(children(root, "symbol"))
 
 
+def rotate_kicad_point(x: float, y: float, rotation_deg: float) -> tuple[float, float]:
+    """Rotate a footprint-local point using KiCad's positive-angle convention.
+
+    KiCad PCB coordinates have y positive downward, but positive footprint
+    rotation moves local +X toward -Y for +90 degrees (verified with pcbnew).
+    """
+    import math
+
+    rad = rotation_deg * math.pi / 180.0
+    c, s = math.cos(rad), math.sin(rad)
+    return (x * c + y * s, -x * s + y * c)
+
+
 @dataclass(frozen=True)
 class PadInfo:
     number: str
@@ -172,19 +186,30 @@ def load_footprint(name: str) -> FootprintInfo:
         maxx = max(maxx, x + w / 2)
         miny = min(miny, y - h / 2)
         maxy = max(maxy, y + h / 2)
-    # include courtyard for size if present
-    for rect in children(root, "fp_rect") + children(root, "fp_poly"):
-        layer = first_child(rect, "layer")
+    # include courtyard geometry for size if present. KiCad footprints use
+    # fp_line rectangles as often as fp_rect, and fp_poly stores xy points one
+    # level below `pts`; missing either shape under-sizes connectors and the
+    # ESP32 module badly.
+    def courtyard_points(node: list[Node]) -> list[tuple[float, float]]:
+        points: list[tuple[float, float]] = []
+        for child in node:
+            if not isinstance(child, list) or not child:
+                continue
+            if child[0] in {"start", "end", "xy"} and len(child) >= 3:
+                with contextlib.suppress(TypeError, ValueError):
+                    points.append((float(str(child[1])), float(str(child[2]))))
+            elif child[0] == "pts":
+                points.extend(courtyard_points(child))
+        return points
+
+    for shape in children(root, "fp_line") + children(root, "fp_rect") + children(root, "fp_circle") + children(root, "fp_poly"):
+        layer = first_child(shape, "layer")
         if layer and len(layer) > 1 and "CrtYd" in str(layer[1]):
-            for pt in children(rect, "start") + children(rect, "end") + children(rect, "xy"):
-                try:
-                    px, py = float(str(pt[1])), float(str(pt[2]))
-                    minx = min(minx, px)
-                    maxx = max(maxx, px)
-                    miny = min(miny, py)
-                    maxy = max(maxy, py)
-                except (TypeError, ValueError, IndexError):
-                    pass
+            for px, py in courtyard_points(shape):
+                minx = min(minx, px)
+                maxx = max(maxx, px)
+                miny = min(miny, py)
+                maxy = max(maxy, py)
     if not pads:
         minx = miny = -2.0
         maxx = maxy = 2.0
