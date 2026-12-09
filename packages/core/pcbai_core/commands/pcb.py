@@ -6,6 +6,7 @@ import contextlib
 from pathlib import Path
 from typing import Any
 
+from ..gen.symbols import rotate_kicad_point
 from ..kicad.project import open_project, position
 from ..kicad.sexpr import Node, children, first_child, parse_file, write_file
 from .base import (
@@ -52,6 +53,57 @@ def _set_at(fp: list[Node], x: float, y: float, rotation: float) -> float:
         else:
             at.append(num(rotation))
     return rotation_delta
+
+
+def _inverse_rotate_kicad_point(x: float, y: float, rotation_deg: float) -> tuple[float, float]:
+    import math
+
+    rad = rotation_deg * math.pi / 180.0
+    c, s = math.cos(rad), math.sin(rad)
+    return (x * c - y * s, x * s + y * c)
+
+
+def _embedded_zone_xy_nodes(fp: list[Node]) -> list[list[Node]]:
+    nodes: list[list[Node]] = []
+
+    def walk(item: list[Node], inside_polygon: bool) -> None:
+        for child in item:
+            if not isinstance(child, list):
+                continue
+            name = str(child[0]) if child else ""
+            if inside_polygon and name == "xy" and len(child) >= 3:
+                nodes.append(child)
+            walk(child, inside_polygon or name == "polygon")
+
+    for zone in children(fp, "zone"):
+        walk(zone, False)
+    return nodes
+
+
+def _transform_embedded_zones(
+    fp: list[Node],
+    old_x: float,
+    old_y: float,
+    old_rotation: float,
+    new_x: float,
+    new_y: float,
+    new_rotation: float,
+) -> None:
+    # KiCad 10 legacy board files store footprint-embedded zone polygons in
+    # absolute board coordinates. Moving the footprint therefore has to move
+    # those polygons too; pads and graphics remain footprint-local.
+    for xy in _embedded_zone_xy_nodes(fp):
+        try:
+            board_x = float(str(xy[1]))
+            board_y = float(str(xy[2]))
+        except (TypeError, ValueError):
+            continue
+        rel_x = board_x - old_x
+        rel_y = board_y - old_y
+        local_x, local_y = _inverse_rotate_kicad_point(rel_x, rel_y, old_rotation)
+        new_rel_x, new_rel_y = rotate_kicad_point(local_x, local_y, new_rotation)
+        xy[1] = num(new_x + new_rel_x)
+        xy[2] = num(new_y + new_rel_y)
 
 
 def _rotate_pads(fp: list[Node], rotation_delta: float) -> None:
@@ -131,13 +183,21 @@ class MoveFootprintCommand(BaseCommand):
         _, _, root_node = _load_pcb(root)
         fp = require_footprint(root_node, self.ref)
         x, y, rot = position(fp)
-        return {"ref": self.ref, "x": x, "y": y, "rotation": rot}
+        return {
+            "ref": self.ref,
+            "x": x,
+            "y": y,
+            "rotation": rot,
+            "zones": [serialize_node(zone) for zone in children(fp, "zone")],
+        }
 
     def _move(self, root: Path, x: float, y: float, rotation: float) -> None:
         project, parsed, root_node = _load_pcb(root)
         fp = require_footprint(root_node, self.ref)
+        old_x, old_y, old_rotation = position(fp)
         delta = _set_at(fp, x, y, rotation)
         _rotate_pads(fp, delta)
+        _transform_embedded_zones(fp, old_x, old_y, old_rotation, x, y, rotation)
         write_file(project.pcb_path, parsed)
 
     def apply(self, root: Path) -> None:
@@ -150,6 +210,18 @@ class MoveFootprintCommand(BaseCommand):
         if self.inverse is None:
             raise CommandError("command has no recorded inverse")
         self._move(root, float(self.inverse["x"]), float(self.inverse["y"]), float(self.inverse["rotation"]))
+        serialized_zones = self.inverse.get("zones")
+        if isinstance(serialized_zones, list):
+            project, parsed, root_node = _load_pcb(root)
+            fp = require_footprint(root_node, self.ref)
+            fp[:] = [child for child in fp if not (isinstance(child, list) and child and child[0] == "zone")]
+            insert_at = len(fp)
+            model = first_child(fp, "model")
+            if model is not None:
+                insert_at = fp.index(model)
+            for zone_text in reversed(serialized_zones):
+                fp.insert(insert_at, deserialize_node(str(zone_text)))
+            write_file(project.pcb_path, parsed)
 
     @classmethod
     def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> MoveFootprintCommand:
@@ -175,7 +247,13 @@ class RotateFootprintCommand(BaseCommand):
         _, _, root_node = _load_pcb(root)
         fp = require_footprint(root_node, self.ref)
         x, y, rot = position(fp)
-        return {"ref": self.ref, "x": x, "y": y, "rotation": rot}
+        return {
+            "ref": self.ref,
+            "x": x,
+            "y": y,
+            "rotation": rot,
+            "zones": [serialize_node(zone) for zone in children(fp, "zone")],
+        }
 
     def apply(self, root: Path) -> None:
         if self.inverse is None:

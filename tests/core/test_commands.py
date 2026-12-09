@@ -1,6 +1,7 @@
 """Command apply/invert, journal, and undo tests."""
 
 import json
+from pathlib import Path
 
 import pytest
 from pcbai_core.commands import (
@@ -142,3 +143,37 @@ def test_git_commit_integration_skips_projects_nested_in_parent_repo(project_dir
         project_dir, MoveFootprintCommand("R1", 5.0, 5.0), git_commit=True
     )
     assert entry.message is None
+
+
+def test_move_footprint_moves_embedded_zone_and_undo_restores_it(tmp_path):
+    from pcbai_core.gen import generate
+    from pcbai_core.kicad.sexpr import children, parse_file
+
+    spec_text = Path("examples/esp32s3-usbc-breakout/spec.yaml").read_text(encoding="utf-8")
+    result = generate(spec_text, tmp_path / "out", route=False)
+    assert result.ok, result.errors
+    pcb_path = next((tmp_path / "out").glob("*.kicad_pcb"))
+
+    def zone_points():
+        root = parse_file(pcb_path)[0]
+        fp = next(node for node in children(root, "footprint") if "ESP32-S3-WROOM-1" in str(node[1]))
+        points = []
+
+        def walk(item):
+            for child in item:
+                if isinstance(child, list):
+                    if child and child[0] == "xy":
+                        points.append((str(child[1]), str(child[2])))
+                    else:
+                        walk(child)
+
+        for zone in children(fp, "zone"):
+            walk(zone)
+        return points
+
+    before = zone_points()
+    apply_command(tmp_path / "out", MoveFootprintCommand("U3", 55.0, 47.15, 0.0))
+    moved = zone_points()
+    assert moved[0] == ("31", "40.4")
+    undo_last(tmp_path / "out")
+    assert zone_points() == before
