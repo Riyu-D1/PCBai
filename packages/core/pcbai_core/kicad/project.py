@@ -81,7 +81,11 @@ def init_project(path: str | Path, name: str | None = None, overwrite: bool = Fa
     return open_project(root)
 
 
-def find_project_files(root: Path) -> tuple[Path, Path, Path]:
+def find_project_files(root: Path, hint: Path | None = None) -> tuple[Path, Path, Path]:
+    if hint is not None and hint.suffix in {".kicad_sch", ".kicad_pcb", ".kicad_pro"}:
+        suffix = hint.suffix
+        stem = hint.name[: -len(suffix)]
+        return root / f"{stem}.kicad_sch", root / f"{stem}.kicad_pcb", root / f"{stem}.kicad_pro"
     pros = sorted(root.glob("*.kicad_pro"))
     if pros:
         pro = pros[0]
@@ -108,10 +112,10 @@ def write_pcbai_yaml(root: Path, data: dict[str, Any]) -> None:
 
 
 def open_project(path: str | Path) -> Project:
-    root = Path(path).expanduser().resolve()
-    if root.is_file():
-        root = root.parent
-    sch, pcb, pro = find_project_files(root)
+    supplied = Path(path).expanduser().resolve()
+    hint = supplied if supplied.suffix in {".kicad_sch", ".kicad_pcb", ".kicad_pro"} else None
+    root = supplied.parent if hint is not None else supplied
+    sch, pcb, pro = find_project_files(root, hint)
     if not sch.exists() or not pcb.exists():
         raise ProjectError(f"incomplete KiCad project in {root}: expected {sch.name} and {pcb.name}")
     version = None

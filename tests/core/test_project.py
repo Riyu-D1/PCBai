@@ -31,3 +31,14 @@ def test_init_refuses_overwrite(tmp_path):
 def test_open_missing_project(tmp_path):
     with pytest.raises(ProjectError):
         open_project(tmp_path)
+
+
+def test_open_file_hint_selects_matching_sibling_project(tmp_path):
+    first = init_project(tmp_path / "boards", name="first")
+    for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro"):
+        source = first.path / f"first.{suffix}"
+        target = first.path / f"second.{suffix}"
+        target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    hinted = open_project(first.path / "second.kicad_pcb")
+    assert hinted.name == "second"
+    assert hinted.pcb_path.name == "second.kicad_pcb"
