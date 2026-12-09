@@ -27,6 +27,7 @@ from pcbai_core.fab.release import build_release_package
 from pcbai_core.firmware.pinmap import build_pinmap, write_firmware_docs
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli, KiCadError
+from pcbai_core.kicad.ipc import detect_ipc_adapter
 from pcbai_core.kicad.project import ProjectError, init_project, open_project
 from pcbai_core.models import GateStatus, Project, Summary
 from pcbai_core.parts import alternatives_for_line, bom_lines_from_graph, fit_bom
@@ -221,12 +222,12 @@ def provider_for(project: Project | None = None) -> PartsProvider:
     raise SurfaceError("backend_unavailable", f"unsupported parts provider {provider_name!r}")
 
 
-def fitted_bom(path: Path, boards: int, margin: float) -> dict[str, Any]:
+def fitted_bom(path: Path, boards: int, margin: float, variant: str | None = None) -> dict[str, Any]:
     project = project_at(path)
     graph = build_design_graph(project)
     provider = provider_for(project)
-    lines = fit_bom(graph, provider, boards=boards, margin=margin)
-    return {"lines": lines, "provider": provider.name, "boards": boards, "margin": margin}
+    lines = fit_bom(graph, provider, boards=boards, margin=margin, variant=variant)
+    return {"lines": lines, "provider": provider.name, "boards": boards, "margin": margin, "variant": variant}
 
 
 def kicad_report(path: Path, kind: str) -> dict[str, Any]:
@@ -471,19 +472,19 @@ def alternatives(path: Path = PathArg, ref: str = typer.Option(..., "--ref"), li
 
 
 @bom_app.command()
-def fit(path: Path = PathArg, boards: int = typer.Option(1), margin: float = typer.Option(0.2), json_output: bool = JsonOpt) -> None:
+def fit(path: Path = PathArg, boards: int = typer.Option(1), margin: float = typer.Option(0.2), variant: str | None = typer.Option(None, "--variant"), json_output: bool = JsonOpt) -> None:
     """Fit every BOM line against configured supplier data."""
-    run_surface(lambda: fitted_bom(path, boards, margin), json_output)
+    run_surface(lambda: fitted_bom(path, boards, margin, variant), json_output)
 
 
 @bom_app.command(name="export")
-def bom_export(path: Path = PathArg, output: Path | None = typer.Option(None), boards: int = typer.Option(1), margin: float = typer.Option(0.2), json_output: bool = JsonOpt) -> None:
+def bom_export(path: Path = PathArg, output: Path | None = typer.Option(None), boards: int = typer.Option(1), margin: float = typer.Option(0.2), variant: str | None = typer.Option(None, "--variant"), json_output: bool = JsonOpt) -> None:
     """Write a JLCPCB BOM CSV using fitted supplier data."""
 
     def work() -> dict[str, Any]:
         project = project_at(path)
         target = output or artifact_dir(path, "order") / "jlc-bom.csv"
-        return {**export_bom(project, target, provider_for(project), boards=boards, margin=margin)}
+        return {**export_bom(project, target, provider_for(project), boards=boards, margin=margin, variant=variant)}
 
     run_surface(work, json_output)
 
@@ -760,8 +761,10 @@ def doctor(json_output: bool = JsonOpt) -> None:
         try:
             cli = KiCadCli.discover()
             checks["kicad_cli"] = {"ok": True, "path": str(cli.executable), "version": cli.version()}
+            checks["kicad_ipc"] = detect_ipc_adapter(cli.executable)
         except Exception as exc:
             checks["kicad_cli"]["message"] = str(exc)
+            checks["kicad_ipc"] = detect_ipc_adapter(None)
         checks["parts_provider"] = {"ok": True, "provider": None}
         try:
             provider = provider_for(None)

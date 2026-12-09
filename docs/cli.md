@@ -28,8 +28,8 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai parts search QUERY [--project PATH] [--limit N]` | Searches the configured provider. |
 | `pcbai parts get LCSC [--project PATH]` | Gets one provider row or `not_found`. |
 | `pcbai parts alternatives PATH --ref REF` | Proposes alternatives; never applies them. |
-| `pcbai bom fit PATH [--boards N] [--margin X]` | Fits BOM lines against provider data. |
-| `pcbai bom export PATH [--output CSV]` | Writes the JLCPCB BOM CSV. |
+| `pcbai bom fit PATH [--boards N] [--margin X] [--variant NAME]` | Fits BOM lines against provider data, applying component-level KiCad 10 variant overrides when selected. |
+| `pcbai bom export PATH [--output CSV] [--variant NAME]` | Writes the JLCPCB BOM CSV, applying component-level KiCad 10 variant overrides when selected. |
 | `pcbai cpl export PATH [--output CSV]` | Writes the JLCPCB CPL CSV. |
 | `pcbai gerbers export PATH [--output-dir DIR]` | Exports Gerber/drill files and zips them through `kicad-cli`. |
 | `pcbai gate run PATH [--boards N] [--margin X]` | Runs validators/BOM fit and writes `build/pcbai/gate/gate-report.json`. |
@@ -49,6 +49,12 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai doctor` | Reports Python, KiCad, git, node, provider environment, and versions. |
 | `pcbai mcp serve` | Starts the MCP stdio server; with `--json`, prints launch metadata without blocking. |
 | `pcbai serve [--host H] [--port P]` | Starts the local FastAPI server; with `--json`, prints launch metadata without blocking. |
+
+## KiCad 10 design variants in BOMs
+
+`bom fit` and `bom export` accept `--variant NAME`. PCBai reads per-component variant data from the schematic `(instances ... (variant ...))` form introduced for KiCad 10: `dnp`, `in_bom`, `in_pos_files`, and field overrides. `Value`, `Footprint`, and custom fields such as `LCSC` are applied before BOM grouping and supplier fitting. If the variant name is absent, PCBai uses the base component unchanged rather than inventing an error or a partial override.
+
+Current limitation: sheet-level variants, `symbol_override`, pin-map overrides, and exclude-from-simulation are parsed nowhere else and do not affect BOM output. This is read-only support; PCBai does not edit variant data. Format behavior was checked against the KiCad 10.0 design-variant manual and KiCad writer source on 2026-12-09.
 
 ## Project and inspection commands
 

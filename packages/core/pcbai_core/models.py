@@ -149,6 +149,15 @@ class BomLine(PCBaiModel):
     fit: FitResult
 
 
+class ComponentVariant(PCBaiModel):
+    """KiCad 10 per-instance assembly-variant overrides."""
+
+    dnp: bool | None = None
+    in_bom: bool | None = None
+    in_pos: bool | None = None
+    fields: dict[str, str] = Field(default_factory=dict)
+
+
 class Component(PCBaiModel):
     ref: str
     value: str = ""
@@ -158,6 +167,7 @@ class Component(PCBaiModel):
     in_bom: bool = True
     in_pos: bool = True
     fields: dict[str, str] = Field(default_factory=dict)
+    variants: dict[str, ComponentVariant] = Field(default_factory=dict)
     sch_uuid: str | None = None
     pcb_uuid: str | None = None
 

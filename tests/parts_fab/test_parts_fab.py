@@ -601,3 +601,43 @@ def test_gate_blocks_unknown_supplier_stock() -> None:
 
     report = evaluate_gate(GateReport(project="demo", stock_ok=False))
     assert report.status == GateStatus.blocked
+
+
+def test_kicad10_component_variants_are_applied_to_bom(tmp_path):
+    import json
+    import runpy
+
+    from pcbai_core.graph.build import build_design_graph
+    from pcbai_core.kicad.project import open_project
+    from pcbai_core.parts import bom_lines_from_graph
+
+    fixtures = runpy.run_path(Path(__file__).parents[1] / "core" / "conftest.py")
+    sch = fixtures["SCH_WITH_PARTS"]
+    needle = '    (property "LCSC" "C25804" (at 100 106 0))\n'
+    replacement = needle + '''    (instances
+      (project "demo"
+        (path "/11111111-1111-1111-1111-111111111111"
+          (reference "R1")
+          (unit 1)
+          (variant (name "no-r1")
+            (dnp yes))
+          (variant (name "4k7")
+            (field (name "Value") (value "4.7k"))
+            (field (name "LCSC") (value "C23162"))))))
+'''
+    assert needle in sch
+    sch = sch.replace(needle, replacement, 1)
+    project_dir = tmp_path / "demo"
+    project_dir.mkdir()
+    (project_dir / "demo.kicad_sch").write_text(sch, encoding="utf-8")
+    (project_dir / "demo.kicad_pcb").write_text(fixtures["PCB_WITH_PARTS"], encoding="utf-8")
+    (project_dir / "demo.kicad_pro").write_text(json.dumps(fixtures["PRO"]), encoding="utf-8")
+
+    graph = build_design_graph(open_project(project_dir))
+    assert set(graph.components["R1"].variants) == {"no-r1", "4k7"}
+    default_line = next(line for line in bom_lines_from_graph(graph) if "R1" in line.designators)
+    assert default_line.value == "10k"
+    assert all("R1" not in line.designators for line in bom_lines_from_graph(graph, variant="no-r1"))
+    variant_line = next(line for line in bom_lines_from_graph(graph, variant="4k7") if "R1" in line.designators)
+    assert variant_line.value == "4.7k"
+    assert variant_line.lcsc == "C23162"

@@ -69,11 +69,12 @@ def export_bom(
     provider: PartsProvider | None = None,
     boards: int = 1,
     margin: float = 0.2,
+    variant: str | None = None,
 ) -> BomExportResult:
     graph = build_design_graph(project)
     if provider is None:
         provider = provider_from_environment()
-    lines = fit_bom(graph, provider, boards=boards, margin=margin)
+    lines = fit_bom(graph, provider, boards=boards, margin=margin, variant=variant)
     paths = write_jlc_bom(lines, output)
     return {"bom_csv": paths[0], "lines": lines, "provider": provider.name}
 

@@ -14,7 +14,7 @@ from ..kicad.project import (
     symbol_reference,
 )
 from ..kicad.sexpr import Node, child_value, children, first_child, parse_file
-from ..models import Component, DesignGraph, Net, Pin, Placement, Project
+from ..models import Component, ComponentVariant, DesignGraph, Net, Pin, Placement, Project
 
 
 def truthy(value: str) -> bool:
@@ -23,6 +23,40 @@ def truthy(value: str) -> bool:
 
 def falsey(value: str) -> bool:
     return value.lower() in {"no", "false", "0"}
+
+
+def _variant_bool(node: list[Node], name: str) -> bool | None:
+    child = first_child(node, name)
+    if child is None or len(child) < 2:
+        return None
+    return truthy(str(child[1]))
+
+
+def schematic_variants(symbol: list[Node]) -> dict[str, ComponentVariant]:
+    """Read KiCad 10 per-instance variant overrides embedded in a symbol."""
+    variants: dict[str, ComponentVariant] = {}
+    instances = first_child(symbol, "instances")
+    if instances is None:
+        return variants
+    for project in children(instances, "project"):
+        for path in children(project, "path"):
+            for variant_node in children(path, "variant"):
+                name = child_value(variant_node, "name")
+                if not name:
+                    continue
+                fields: dict[str, str] = {}
+                for field_node in children(variant_node, "field"):
+                    field_name = child_value(field_node, "name")
+                    field_value = child_value(field_node, "value")
+                    if field_name is not None and field_value is not None:
+                        fields[str(field_name)] = str(field_value)
+                variants[str(name)] = ComponentVariant(
+                    dnp=_variant_bool(variant_node, "dnp"),
+                    in_bom=_variant_bool(variant_node, "in_bom"),
+                    in_pos=_variant_bool(variant_node, "in_pos_files"),
+                    fields=fields,
+                )
+    return variants
 
 
 def _component_from_symbol(symbol: list[Node]) -> Component:
@@ -45,6 +79,7 @@ def _component_from_symbol(symbol: list[Node]) -> Component:
         in_bom=not (in_bom_node is not None and len(in_bom_node) > 1 and falsey(str(in_bom_node[1]))),
         in_pos=not (on_board_node is not None and len(on_board_node) > 1 and falsey(str(on_board_node[1]))),
         fields={k: v for k, v in fields.items() if k not in {"Reference", "Value", "Footprint"}},
+        variants=schematic_variants(symbol),
         sch_uuid=str(uuid_node[1]) if uuid_node and len(uuid_node) > 1 else None,
     )
 
@@ -80,6 +115,7 @@ def merge_component(base: Component, other: Component) -> Component:
         in_bom=base.in_bom and other.in_bom,
         in_pos=base.in_pos and other.in_pos,
         fields={**other.fields, **base.fields},
+        variants={**base.variants, **other.variants},
         sch_uuid=base.sch_uuid or other.sch_uuid,
         pcb_uuid=base.pcb_uuid or other.pcb_uuid,
     )

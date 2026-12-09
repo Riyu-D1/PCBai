@@ -377,7 +377,7 @@ def get_registered_validation(key: str) -> JSONResponse:
 
 
 @app.get("/projects/{key}/bom")
-def get_registered_bom(key: str) -> JSONResponse:
+def get_registered_bom(key: str, variant: str | None = None) -> JSONResponse:
     def work() -> Any:
         try:
             from pcbai_core.parts import (
@@ -391,7 +391,7 @@ def get_registered_bom(key: str) -> JSONResponse:
             raise RuntimeError("not_implemented: BOM extraction backend is not present") from exc
         p = project_from_key(key)
         graph = build_design_graph(p)
-        lines = bom_lines_from_graph(graph)
+        lines = bom_lines_from_graph(graph, variant=variant)
         provider_error: Exception | None = None
         provider = None
         try:
@@ -787,7 +787,7 @@ def export_registered_board_glb(key: str) -> JSONResponse:
 
 
 @app.get("/projects/{key}/bom/{line_index}/alternatives")
-def get_bom_alternatives(key: str, line_index: int) -> JSONResponse:
+def get_bom_alternatives(key: str, line_index: int, variant: str | None = None) -> JSONResponse:
     def work() -> list[dict[str, Any]]:
         from pcbai_core.parts import (
             alternatives_for_line,
@@ -795,7 +795,7 @@ def get_bom_alternatives(key: str, line_index: int) -> JSONResponse:
         )
 
         graph = build_design_graph(project_from_key(key))
-        lines = bom_lines_from_graph(graph)
+        lines = bom_lines_from_graph(graph, variant=variant)
         if line_index < 0 or line_index >= len(lines):
             raise FileNotFoundError(f"no BOM line at index {line_index}")
         try:

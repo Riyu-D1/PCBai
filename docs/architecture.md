@@ -132,6 +132,14 @@ flowchart LR
 
 Generation is deterministic for a fixed spec, block versions, rules, random seeds, and input data. A green pipeline means only that the checks actually run passed; it does not mean the board is manufacturable, electrically correct, or proven on hardware.
 
+## KiCad integration and IPC detection
+
+PCBai v1 treats KiCad files as the source of truth. It parses/writes the documented S-expression files directly, invokes `kicad-cli` as an external process for ERC/DRC/render/export work, and uses the legacy `pcbnew` Python module only inside a separate helper process for zone refill. The helper is external because KiCad's Python bindings are GPL-licensed; PCBai does not import or link them into package code.
+
+KiCad's newer IPC API is not required for v1 and is not used to mutate boards. `pcbai doctor --json` still reports an honest `kicad_ipc` detection block with three independent facts: whether `kicad-cli --help` advertises `api-server`, whether the official `kicad-python` package's `kipy` module is importable, and whether `KICAD_API_SOCKET` is configured. This is detection only, so `used_by_pcbai` remains `false`. On the 2026-12-09 development machine, KiCad 10.0.8 did not advertise `api-server` and `kipy` was not installed.
+
+References fetched 2026-12-09: [KiCad IPC API for add-on developers](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/) and the [`kicad-python` PyPI project](https://pypi.org/project/kicad-python/). The IPC transport is a Unix socket on macOS/Linux and a named pipe on Windows; the official Python binding module is `kipy`.
+
 ## Package boundaries
 
 ```mermaid

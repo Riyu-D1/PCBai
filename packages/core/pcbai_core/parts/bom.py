@@ -10,14 +10,44 @@ from .fit import score_fit
 from .provider import PartsProvider
 
 
-def bom_lines_from_graph(graph: DesignGraph) -> list[BomLine]:
+def component_for_variant(component: Component, variant: str | None) -> Component:
+    """Apply a KiCad assembly variant's component-level BOM overrides."""
+    if not variant or variant not in component.variants:
+        return component
+    override = component.variants[variant]
+    fields = dict(component.fields)
+    value = component.value
+    footprint = component.footprint
+    for name, field_value in override.fields.items():
+        if name == "Value":
+            value = field_value
+        elif name == "Footprint":
+            footprint = field_value
+        elif name != "Reference":
+            fields[name] = field_value
+    return component.model_copy(
+        update={
+            "value": value,
+            "footprint": footprint,
+            "dnp": component.dnp if override.dnp is None else override.dnp,
+            "in_bom": component.in_bom if override.in_bom is None else override.in_bom,
+            "in_pos": component.in_pos if override.in_pos is None else override.in_pos,
+            "fields": fields,
+        }
+    )
+
+
+def bom_lines_from_graph(graph: DesignGraph, variant: str | None = None) -> list[BomLine]:
     """Group orderable schematic components into BOM lines.
 
     DNP and ``in_bom=no`` components are excluded. Lines are keyed by value,
-    footprint, and LCSC assignment, matching JLCPCB's BOM grouping model.
+    footprint, and LCSC assignment, matching JLCPCB's BOM grouping model. When
+    ``variant`` is supplied, component-level KiCad 10 variant overrides are
+    applied before grouping.
     """
     groups: dict[tuple[str, str, str | None], list[Component]] = defaultdict(list)
-    for comp in sorted(graph.components.values(), key=lambda c: c.ref):
+    for base_comp in sorted(graph.components.values(), key=lambda c: c.ref):
+        comp = component_for_variant(base_comp, variant)
         if comp.dnp or not comp.in_bom:
             continue
         groups[(comp.value, comp.footprint, comp.lcsc)].append(comp)
@@ -41,6 +71,7 @@ def fit_bom(
     provider: PartsProvider,
     boards: int = 1,
     margin: float = 0.2,
+    variant: str | None = None,
 ) -> list[BomLine]:
     """Fit grouped BOM lines against a parts provider.
 
@@ -49,7 +80,7 @@ def fit_bom(
     """
     fitted: list[BomLine] = []
     needed_multiple = boards * (1 + margin)
-    for line in bom_lines_from_graph(graph):
+    for line in bom_lines_from_graph(graph, variant=variant):
         part: Part | None = provider.get_part(line.lcsc) if line.lcsc else None
         required = int(line.qty * needed_multiple + 0.999)
         fit = score_fit(_component_probe(line), part)
