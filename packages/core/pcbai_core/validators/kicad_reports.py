@@ -40,9 +40,29 @@ def adapt_kicad_report(data: dict[str, Any], source: str) -> list[Finding]:
     positions. We accept both the nested shape and a flat fallback.
     """
     findings: list[Finding] = []
-    violations = data.get("violations") or data.get("items") or []
-    if not isinstance(violations, list):
-        return findings
+    violations: list[dict[str, Any]] = []
+    top_level = data.get("violations") or data.get("items") or []
+    if isinstance(top_level, list):
+        violations.extend(x for x in top_level if isinstance(x, dict))
+    # ERC reports nest violations per schematic sheet in KiCad 10.
+    sheets = data.get("sheets")
+    if isinstance(sheets, list):
+        for sheet in sheets:
+            if not isinstance(sheet, dict):
+                continue
+            sheet_violations = sheet.get("violations")
+            if isinstance(sheet_violations, list):
+                for violation in sheet_violations:
+                    if isinstance(violation, dict):
+                        copy = dict(violation)
+                        copy.setdefault("sheet", sheet.get("path"))
+                        violations.append(copy)
+    # DRC reports separate unconnected items and schematic parity violations in
+    # KiCad 10. They use the same violation object shape and are errors by report.
+    for key in ("unconnected_items", "schematic_parity"):
+        section = data.get(key)
+        if isinstance(section, list):
+            violations.extend(x for x in section if isinstance(x, dict))
     for violation in violations:
         if not isinstance(violation, dict):
             continue

@@ -68,6 +68,14 @@ def test_adapt_drc():
     assert all(f.source.value == "kicad_drc" for f in findings)
 
 
+def test_adapters_include_kicad10_nested_sections():
+    erc = adapt_erc({"sheets": [{"path": "/", "violations": [{"severity": "error", "type": "pin_not_connected", "description": "Pin not connected", "items": []}]}]})
+    assert len(erc) == 1
+    assert erc[0].rule == "pin_not_connected"
+    drc = adapt_drc({"unconnected_items": [{"severity": "error", "type": "unconnected_items", "description": "Missing connection", "items": []}], "schematic_parity": [{"severity": "error", "type": "footprint_mismatch", "description": "Mismatch", "items": []}]})
+    assert {f.rule for f in drc} == {"unconnected_items", "footprint_mismatch"}
+
+
 def test_adapt_empty():
     assert adapt_erc({}) == []
     assert adapt_drc({"violations": "not-a-list"}) == []
