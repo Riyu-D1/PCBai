@@ -132,3 +132,8 @@ def test_ci_web_filter_matches_workspace_package():
         text = read(workflow)
         assert "--filter pcbai-web" not in text
         assert "--filter @pcbai/web" in text
+
+
+def test_kicad_smoke_accepts_kicad10_erc_shape():
+    text = read(".github/workflows/kicad.yml")
+    assert 'erc.get("violations") or erc.get("sheets")' in text

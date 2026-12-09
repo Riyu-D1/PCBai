@@ -58,7 +58,7 @@ jobs:
           drc = json.loads((root / "drc.json").read_text())
           assert erc["coordinate_units"] == "mm"
           assert drc["coordinate_units"] == "mm"
-          assert "violations" in erc
+          assert isinstance(erc.get("violations") or erc.get("sheets"), list)
           assert "violations" in drc
           print("KiCad JSON smoke passed; this only proves report generation, not board correctness.")
           PY
