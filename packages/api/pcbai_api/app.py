@@ -504,12 +504,30 @@ def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
     raise ValueError(f"unsupported structured edit type: {command_type}")
 
 
+def require_unambiguous_command_target(p: Any) -> None:
+    """Reject command application in a directory containing multiple KiCad projects.
+
+    Command journals are directory-scoped today. Applying them in a multi-project
+    directory risks reopening the first project rather than the registered one,
+    so the safe behavior is an explicit error until commands carry a project
+    hint through the journal layer.
+    """
+    pros = sorted(p.path.glob("*.kicad_pro"))
+    if len(pros) > 1:
+        names = ", ".join(path.name for path in pros)
+        raise ValueError(
+            f"commands are disabled in a directory with multiple KiCad projects ({names}); "
+            "move each project into its own directory before editing through PCBai"
+        )
+
+
 @app.post("/projects/{key}/commands")
 def apply_registered_commands(key: str, payload: dict[str, Any] = Body(...)) -> JSONResponse:
     def work() -> dict[str, Any]:
         from pcbai_core.commands import apply_command
 
         p = project_from_key(key)
+        require_unambiguous_command_target(p)
         raw_commands = payload.get("commands")
         if not isinstance(raw_commands, list) or not raw_commands:
             raise ValueError("commands must be a non-empty list")
@@ -531,6 +549,7 @@ def undo_registered_project(key: str, payload: dict[str, Any] = Body(default={})
         from pcbai_core.commands import undo_last
 
         p = project_from_key(key)
+        require_unambiguous_command_target(p)
         actor = str(payload.get("actor") or "human")
         count = int(payload.get("n", 1))
         if count < 1 or count > 20:

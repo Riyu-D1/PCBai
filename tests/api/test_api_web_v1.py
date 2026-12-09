@@ -55,6 +55,30 @@ def test_commands_apply_and_undo_through_api(tmp_path: Path, monkeypatch) -> Non
     assert [entry["command"]["type"] for entry in journal] == ["set_symbol_property", "undo"]
 
 
+def test_commands_reject_multi_project_directories_instead_of_editing_wrong_board(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    response = client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth())
+    assert response.status_code == 200
+    for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro"):
+        source = project / f"demo.{suffix}"
+        source.write_bytes(source.read_bytes())
+        (project / f"other.{suffix}").write_bytes(source.read_bytes())
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+
+    response = client.post(
+        f"/projects/{key}/commands",
+        json={"actor": "human", "commands": [{"type": "set_value", "params": {"ref": "R1", "value": "4k7"}}]},
+        headers=auth(),
+    )
+    assert response.status_code == 400
+    assert "multiple KiCad projects" in response.text
+
+    undo = client.post(f"/projects/{key}/undo", json={"actor": "human", "n": 1}, headers=auth())
+    assert undo.status_code == 400
+    assert "multiple KiCad projects" in undo.text
+
+
 def test_missing_glb_is_explicit_structured_state(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     project = tmp_path / "demo"
