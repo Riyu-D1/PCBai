@@ -14,13 +14,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import yaml
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 from pcbai_core.commands.base import COMMAND_TYPES
-from pcbai_core.commands.journal import JournalError, apply_command, undo_last
+from pcbai_core.commands.journal import JournalError, apply_command, read_journal, undo_last
 from pcbai_core.fab.export import export_fabrication_files
-from pcbai_core.fab.gate import apply_signoff, run_gate as core_run_gate, validate_signoff
+from pcbai_core.fab.gate import apply_signoff, validate_signoff
+from pcbai_core.fab.gate import run_gate as core_run_gate
 from pcbai_core.fab.jlc import write_jlc_bom, write_jlc_cpl
 from pcbai_core.firmware.pinmap import write_firmware_docs
 from pcbai_core.graph.build import build_design_graph
@@ -28,8 +28,6 @@ from pcbai_core.kicad.cli import KiCadCli, KiCadError
 from pcbai_core.kicad.project import (
     ProjectError,
     open_project,
-    read_pcbai_yaml,
-    write_pcbai_yaml,
 )
 from pcbai_core.models import (
     BomLine,
@@ -52,7 +50,7 @@ from pcbai_core.review.fab_review import (
     parse_fab_review_file,
     write_draft_reply,
 )
-from pcbai_core.validators import check_dfm, check_parity, check_review, run_drc, run_erc
+from pcbai_core.validators import check_parity, check_review, run_drc, run_erc
 from pydantic import BaseModel
 
 SERVER_NAME = "pcbai"
@@ -135,13 +133,44 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def deep_merge(target: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
-    for key, value in patch.items():
-        if isinstance(value, dict) and isinstance(target.get(key), dict):
-            deep_merge(target[key], value)
+def plan_path(project: Project) -> Path:
+    return project.path / ".pcbai" / "PLAN.md"
+
+
+def read_plan(project: Project) -> dict[str, Any]:
+    path = plan_path(project)
+    return {
+        "path": path,
+        "exists": path.exists(),
+        "content": path.read_text(encoding="utf-8") if path.exists() else "",
+    }
+
+
+def update_plan(project: Project, section: str, content: str, actor: str, append: bool = True) -> dict[str, Any]:
+    if not section.strip():
+        raise ToolFailure("invalid_arguments", "section must be non-empty")
+    if actor != "manager" and not append:
+        raise ToolFailure("forbidden", "non-manager actors may only append to PLAN.md", {"actor": actor})
+    path = plan_path(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing = path.read_text(encoding="utf-8") if path.exists() else "# PCBai plan\n"
+    heading = f"## {section.strip()}"
+    block = content.rstrip() + "\n"
+    if heading in existing:
+        lines = existing.splitlines(keepends=True)
+        start = next(i for i, line in enumerate(lines) if line.strip() == heading)
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+        if append:
+            lines.insert(end, block)
         else:
-            target[key] = value
-    return target
+            lines[start + 1:end] = [block]
+        updated = "".join(lines)
+    else:
+        if not existing.endswith("\n"):
+            existing += "\n"
+        updated = existing + "\n" + heading + "\n\n" + block
+    path.write_text(updated, encoding="utf-8")
+    return read_plan(project)
 
 
 def ref_key(ref: str) -> tuple[str, int, str]:
@@ -378,6 +407,7 @@ def create_server() -> MCPServer:
                 "components": len(graph.components),
                 "nets": len(graph.nets),
                 "placements": len(graph.placements),
+                "journal_len": len(read_journal(project.path)),
                 "gate_report": gate_path if gate_path.exists() else None,
                 "gate_status": gate_status,
             }
@@ -385,9 +415,30 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="design_graph", structured_output=True)
-    def design_graph() -> ToolResult:
-        """Return the complete derived design graph for the open project."""
-        return capture(lambda: state.graph())
+    def design_graph(
+        include: list[str] | None = None, offset: int = 0, limit: int | None = None
+    ) -> ToolResult:
+        """Return the derived design graph, optionally limited to selected collections."""
+
+        def run() -> dict[str, Any]:
+            graph = serialize(state.graph())
+            allowed = {"components", "nets", "placements", "board_outline", "layers"}
+            selected = include or sorted(key for key in graph if key in allowed)
+            unknown = sorted(set(selected) - allowed)
+            if unknown:
+                raise ToolFailure("invalid_arguments", "unknown design_graph include values", {"unknown": unknown})
+            result: dict[str, Any] = {}
+            for key in selected:
+                value = graph.get(key, {})
+                if isinstance(value, dict):
+                    items = sorted(value.items())
+                    end = None if limit is None else offset + limit
+                    value = dict(items[offset:end])
+                result[key] = value
+            result["pagination"] = {"offset": offset, "limit": limit}
+            return result
+
+        return capture(run)
 
     @server.tool(name="component_get", structured_output=True)
     def component_get(ref: str) -> ToolResult:
@@ -414,21 +465,49 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="render", structured_output=True)
-    def render(side: str = "top", width: int = 1600, output: str | None = None) -> ToolResult:
-        """Render the current PCB through kicad-cli."""
+    def render(
+        target: str = "pcb_top",
+        crop: dict[str, Any] | None = None,
+        width: int = 1600,
+        output: str | None = None,
+    ) -> ToolResult:
+        """Render schematic or PCB views through kicad-cli."""
 
         def run() -> dict[str, Any]:
-            if side not in {"top", "bottom"}:
-                raise ToolFailure("invalid_arguments", "side must be 'top' or 'bottom'", {"side": side})
+            if crop:
+                raise ToolFailure(
+                    "not_implemented",
+                    "crop rendering is not implemented; render the full view instead",
+                    {"crop": crop},
+                )
             project = state.require_project()
-            target = state.output_path(
-                output, project.path / "build" / "pcbai" / "renders" / f"{project.name}-{side}.png"
-            )
             try:
-                proc = KiCadCli.discover().render(project.pcb_path, target, side=side, width=width)
+                cli = KiCadCli.discover()
             except KiCadError as exc:
                 raise ToolFailure("dependency_missing", str(exc)) from exc
-            return {"render": target, "side": side, "exit_code": proc.returncode}
+            if target == "sch":
+                out_dir = state.output_path(output, project.path / "build" / "pcbai" / "renders" / "schematic")
+                out_dir.mkdir(parents=True, exist_ok=True)
+                proc = cli.run(["sch", "export", "svg", "--output", str(out_dir), str(project.sch_path)], check=True)
+                svgs = sorted(out_dir.glob("*.svg"))
+                return {"png_path": None, "svg_path": svgs[0] if svgs else None, "exit_code": proc.returncode}
+            if target not in {"pcb_top", "pcb_bottom", "pcb_3d"}:
+                raise ToolFailure(
+                    "invalid_arguments",
+                    "target must be one of sch, pcb_top, pcb_bottom, pcb_3d",
+                    {"target": target},
+                )
+            path = state.output_path(
+                output, project.path / "build" / "pcbai" / "renders" / f"{project.name}-{target}.png"
+            )
+            args = ["pcb", "render", "--width", str(width), "--output", str(path)]
+            if target == "pcb_bottom":
+                args.extend(["--side", "bottom"])
+            if target == "pcb_3d":
+                args.extend(["--perspective", "--rotate", "-45,0,45"])
+            args.append(str(project.pcb_path))
+            proc = cli.run(args, check=True)
+            return {"png_path": path, "svg_path": None, "exit_code": proc.returncode}
 
         return capture(run)
 
@@ -541,26 +620,62 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="undo", structured_output=True)
-    def undo(actor: str = "agent:mcp") -> ToolResult:
-        """Undo the most recent successful invertible command."""
-        return capture(lambda: undo_last(state.require_project().path, actor=actor))
+    def undo(n: int = 1, actor: str = "agent:mcp") -> ToolResult:
+        """Undo up to n recent successful invertible commands."""
+
+        def run() -> dict[str, Any]:
+            if n < 1:
+                raise ToolFailure("invalid_arguments", "n must be at least 1", {"n": n})
+            entries = []
+            for _ in range(n):
+                try:
+                    entries.append(undo_last(state.require_project().path, actor=actor))
+                except JournalError as exc:
+                    if entries and "nothing to undo" in str(exc):
+                        break
+                    raise
+            return {"applied_inverses": len(entries), "entries": entries}
+
+        return capture(run)
 
     @server.tool(name="parts_search", structured_output=True)
-    def parts_search(query: str, limit: int = 10) -> ToolResult:
-        """Search the configured deterministic parts provider."""
+    def parts_search(
+        query: str,
+        package: str | None = None,
+        part_class: str | None = None,
+        in_stock: bool | None = None,
+        limit: int = 10,
+    ) -> ToolResult:
+        """Search the configured deterministic parts provider with explicit filters."""
 
         def run() -> dict[str, Any]:
             provider = provider_for_project(state.require_project())
-            return {"query": query, "parts": provider.search(query, limit=limit)}
+            parts = provider.search(query, limit=max(limit * 4, limit))
+            if package:
+                parts = [part for part in parts if part.package.lower() == package.lower()]
+            if part_class:
+                parts = [part for part in parts if part.library_type.value.lower() == part_class.lower()]
+            if in_stock is not None:
+                parts = [part for part in parts if ((part.stock or 0) > 0) == in_stock]
+            return {"query": query, "parts": parts[:limit]}
 
         return capture(run)
 
     @server.tool(name="parts_get", structured_output=True)
-    def parts_get(lcsc: str) -> ToolResult:
-        """Get one supplier part by exact LCSC code."""
+    def parts_get(lcsc: str, live: bool = False) -> ToolResult:
+        """Get one supplier part by exact LCSC code; live=true requires configured JLC credentials."""
 
         def run() -> Any:
-            part = provider_for_project(state.require_project()).get_part(lcsc)
+            if live:
+                app_id = os.environ.get("JLC_OPEN_APP_ID")
+                access_key = os.environ.get("JLC_OPEN_ACCESS_KEY")
+                secret_key = os.environ.get("JLC_OPEN_SECRET_KEY")
+                if not (app_id and access_key and secret_key):
+                    raise ToolFailure("backend_unavailable", "live JLC Open API credentials are not configured")
+                provider: PartsProvider = JlcOpenApiClient(app_id=app_id, access_key=access_key, secret_key=secret_key)
+            else:
+                provider = provider_for_project(state.require_project())
+            part = provider.get_part(lcsc)
             if part is None:
                 raise ToolFailure("not_found", f"part {lcsc!r} was not found", {"lcsc": lcsc})
             return part
@@ -747,30 +862,46 @@ def create_server() -> MCPServer:
             out = Path(output_dir).expanduser() if output_dir else project.path / "build" / "pcbai" / "firmware"
             if not out.is_absolute():
                 out = project.path / out
-            return {"files": write_firmware_docs(state.graph(), out, mcu_ref=mcu_ref)}
+            files = write_firmware_docs(state.graph(), out, mcu_ref=mcu_ref)
+            return {
+                "pinmap_json": files.get("pinmap_json") or files.get("pinmap"),
+                "pins_h": files.get("pins_h"),
+                "board_md": files.get("board_md"),
+                "files": files,
+            }
 
         return capture(run)
 
     @server.tool(name="fab_review", structured_output=True)
     def fab_review(
-        text: str | None = None, path: str | None = None, output: str | None = None
+        message: str | None = None,
+        text: str | None = None,
+        path: str | None = None,
+        image_path: str | None = None,
+        refs: list[str] | None = None,
+        output: str | None = None,
     ) -> ToolResult:
         """Parse fabrication feedback deterministically and draft a human-reviewable reply."""
 
         def run() -> dict[str, Any]:
-            if text is None and path is None:
-                raise ToolFailure("invalid_arguments", "fab_review requires either text or path")
-            if text is not None:
-                findings = parse_fab_review(text)
+            source_text = message if message is not None else text
+            if source_text is None and path is None:
+                raise ToolFailure("invalid_arguments", "fab_review requires either message/text or path")
+            if source_text is not None:
+                findings = parse_fab_review(source_text)
             else:
                 assert path is not None
                 review_path = Path(path).expanduser()
                 if not review_path.is_absolute():
                     review_path = state.require_project().path / review_path
                 findings = parse_fab_review_file(review_path)
+            if refs:
+                wanted = {ref.upper() for ref in refs}
+                findings = [finding for finding in findings if (finding.ref or "").upper() in wanted]
             result: dict[str, Any] = {
                 "findings": findings,
-                "draft_reply": generate_draft_reply(findings),
+                "draft_reply_md": generate_draft_reply(findings),
+                "image_path": image_path,
             }
             if output is not None:
                 target = state.output_path(
@@ -788,30 +919,26 @@ def create_server() -> MCPServer:
 
     @server.tool(name="plan_read", structured_output=True)
     def plan_read() -> ToolResult:
-        """Read the current project's pcbai.yaml plan."""
-        return capture(lambda: read_pcbai_yaml(state.require_project().path))
+        """Read the project's single agent coordination plan, .pcbai/PLAN.md."""
+        return capture(lambda: read_plan(state.require_project()))
 
     @server.tool(name="plan_update", structured_output=True)
-    def plan_update(patch: dict[str, Any], merge: bool = True) -> ToolResult:
-        """Update pcbai.yaml with a JSON object patch, using deep merge by default."""
+    def plan_update(
+        section: str,
+        content: str,
+        actor: str = "manager",
+        append: bool = True,
+    ) -> ToolResult:
+        """Update a PLAN.md section; non-manager actors are append-only."""
+        return capture(lambda: update_plan(state.require_project(), section, content, actor, append))
 
-        def run() -> dict[str, Any]:
-            project = state.require_project()
-            if not isinstance(patch, dict):
-                raise ToolFailure("invalid_arguments", "patch must be an object")
-            plan = read_pcbai_yaml(project.path)
-            updated = deep_merge(plan, patch) if merge else dict(patch)
-            write_pcbai_yaml(project.path, updated)
-            state.project = open_project(project.path)
-            return updated
-
-        return capture(run)
-
-    @server.resource("pcbai://project/plan", name="project_plan", mime_type="application/yaml")
+    @server.resource("pcbai://project/plan", name="project_plan", mime_type="text/markdown")
     def project_plan_resource() -> str:
         try:
-            project = state.require_project()
-            return yaml.safe_dump(read_pcbai_yaml(project.path), sort_keys=False)
+            plan = read_plan(state.require_project())
+            if plan["exists"]:
+                return str(plan["content"])
+            return "# PCBai plan\n\nNo plan has been written yet.\n"
         except Exception as exc:
             return json.dumps({"ok": False, "error": {"code": "unavailable", "message": str(exc)}})
 

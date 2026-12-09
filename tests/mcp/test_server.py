@@ -95,10 +95,13 @@ def test_project_state_graph_checks_plan_and_resources(mcp_project_dir: Path) ->
     assert status["ok"] is True
     assert status["data"]["components"] == 2
     assert status["data"]["nets"] == 2
+    assert status["data"]["journal_len"] == 0
 
     graph = call(server, "design_graph")
     assert graph["ok"] is True
     assert sorted(graph["data"]["components"]) == ["C1", "R1"]
+    paged = call(server, "design_graph", {"include": ["components"], "offset": 1, "limit": 1})
+    assert list(paged["data"]["components"]) == ["R1"]
     assert call(server, "component_get", {"ref": "R1"})["data"]["value"] == "10k"
     assert call(server, "component_get", {"ref": "X1"})["error"]["code"] == "not_found"
     assert len(call(server, "net_get", {"name": "GND"})["data"]["pins"]) == 2
@@ -108,11 +111,13 @@ def test_project_state_graph_checks_plan_and_resources(mcp_project_dir: Path) ->
     assert "summary" in check["data"]
     assert (mcp_project_dir / ".pcbai" / "findings.json").exists()
 
-    update = call(server, "plan_update", {"patch": {"intent": "test board", "parts": {"provider": "fixture"}}})
+    update = call(server, "plan_update", {"section": "Current state", "content": "test board", "actor": "manager"})
     assert update["ok"] is True
-    assert update["data"]["intent"] == "test board"
-    assert call(server, "plan_read")["data"]["parts"]["provider"] == "fixture"
-    assert "intent: test board" in read_resource(server, "pcbai://project/plan")
+    assert "test board" in update["data"]["content"]
+    assert call(server, "plan_read")["data"]["exists"] is True
+    assert "test board" in read_resource(server, "pcbai://project/plan")
+    forbidden = call(server, "plan_update", {"section": "Current state", "content": "replace", "actor": "coder", "append": False})
+    assert forbidden["error"]["code"] == "forbidden"
     findings = json.loads(read_resource(server, "pcbai://project/findings"))
     assert "summary" in findings
     missing_gate = json.loads(read_resource(server, "pcbai://project/gate-report"))
@@ -142,7 +147,7 @@ def test_commands_apply_and_undo_are_journaled(mcp_project_dir: Path) -> None:
 
     undone = call(server, "undo", {"actor": "agent:test"})
     assert undone["ok"] is True
-    assert undone["data"]["command"]["type"] == "undo"
+    assert undone["data"]["entries"][0]["command"]["type"] == "undo"
     assert "C25804" in (mcp_project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
 
     bad = call(server, "commands_apply", {"commands": [{"type": "unknown", "params": {}}]})
@@ -174,7 +179,7 @@ def test_parts_bom_cpl_and_pinmap_exports(mcp_project_dir: Path, tmp_path: Path)
     )
     server = create_server()
     open_project(server, mcp_project_dir)
-    assert call(server, "plan_update", {"patch": {"parts": {"provider": "fixture", "database": "parts.sqlite"}}})["ok"]
+    (mcp_project_dir / "pcbai.yaml").write_text("parts:\n  provider: fixture\n  database: parts.sqlite\n", encoding="utf-8")
 
     part = call(server, "parts_get", {"lcsc": "25804"})
     assert part["ok"] is True
@@ -196,6 +201,9 @@ def test_parts_bom_cpl_and_pinmap_exports(mcp_project_dir: Path, tmp_path: Path)
     assert cpl["ok"] is True and Path(cpl["data"]["file"]).exists()
     assert pinmap["ok"] is True
     assert all(Path(path).exists() for path in pinmap["data"]["files"].values())
+    assert Path(pinmap["data"]["pinmap_json"]).name == "pinmap.json"
+    assert Path(pinmap["data"]["pins_h"]).name == "pins.h"
+    assert Path(pinmap["data"]["board_md"]).name == "BOARD.md"
 
 
 def test_gate_sign_requires_exact_human_and_nonempty_name(mcp_project_dir: Path) -> None:
@@ -240,7 +248,7 @@ def test_fab_review_is_deterministic(mcp_project_dir: Path) -> None:
     result = call(server, "fab_review", {"text": "The annular ring near R1 is too small."})
     assert result["ok"] is True
     assert result["data"]["findings"][0]["ref"] == "R1"
-    assert "human" in result["data"]["draft_reply"]
+    assert "human" in result["data"]["draft_reply_md"]
     assert call(server, "fab_review")["error"]["code"] == "invalid_arguments"
 
 
@@ -279,9 +287,10 @@ def test_cpl_export_excludes_dnp_and_not_in_position_parts(mcp_project_dir: Path
 
 
 def test_bom_group_stock_must_cover_all_references(monkeypatch, mcp_project_dir: Path) -> None:
+    from datetime import datetime, timezone
+
     import pcbai_mcp.server as server_module
     from pcbai_core.models import Component, DesignGraph, LibraryType, Part, PartSource
-    from datetime import datetime, timezone
 
     class OneLeft:
         name = "fixture-test"
