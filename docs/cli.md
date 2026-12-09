@@ -1,62 +1,473 @@
 # PCBai CLI
 
-Install the editable packages first:
+`pcbai` is the Typer command surface over `pcbai-core`. Every leaf command accepts `--json` and emits a structured envelope: `ok: true` with `data`, or `ok: false` with `error.code`, `error.message`, and structured `error.details`. Missing core algorithms are explicit `not_implemented` errors; the CLI does not fabricate output.
+
+Install in editable mode during development:
 
 ```bash
-pip install -e packages/core -e packages/cli -e packages/api
+python -m pip install -e packages/core -e packages/cli -e packages/mcp -e packages/api
 ```
 
-Most commands accept `--json` and return a structured envelope: `ok` plus either `data` or `error`. Backend functions that do not exist yet return explicit `not_implemented` errors; the CLI does not simulate them.
+## Evidence used in this document
 
-## Everyday commands
+The outputs below were actually run on 2026-12-09 on a temporary KiCad test project containing two components (`R1`, `C1`), two nets, two placements, KiCad 10.0.8 at `/usr/bin/kicad-cli`, and a small SQLite **fixture** parts database. The fixture row uses `https://example.invalid` provenance and must not be interpreted as live supplier data. Long JSON outputs are excerpted; ellipses mark omitted fields, not hidden success.
+
+## Command inventory
+
+| Command | Core-backed behavior in this checkout |
+|---|---|
+| `pcbai init PATH [--name NAME] [--overwrite]` | Creates blank KiCad project files and `pcbai.yaml`. |
+| `pcbai open PATH` | Opens and summarizes an existing project. |
+| `pcbai status PATH` | Reports project paths, graph counts, journal length, artifacts, and gate state. |
+| `pcbai check PATH [--validators local,parity,review,dfm,erc,drc]` | Runs deterministic local checks plus optional KiCad validators. |
+| `pcbai erc PATH` | Runs external `kicad-cli sch erc` and adapts findings. |
+| `pcbai drc PATH` | Runs external `kicad-cli pcb drc --schematic-parity` and adapts findings. |
+| `pcbai render PATH [--side top|bottom] [--width N] [--output PNG]` | Renders through external `kicad-cli`. |
+| `pcbai graph PATH` | Emits the derived design graph. |
+| `pcbai parts update --url URL [--sha256 HEX] [--cache-dir DIR] [--force]` | Downloads and verifies a snapshot into the local cache. |
+| `pcbai parts search QUERY [--project PATH] [--limit N]` | Searches the configured provider. |
+| `pcbai parts get LCSC [--project PATH]` | Gets one provider row or `not_found`. |
+| `pcbai parts alternatives PATH --ref REF` | Proposes alternatives; never applies them. |
+| `pcbai bom fit PATH [--boards N] [--margin X]` | Fits BOM lines against provider data. |
+| `pcbai bom export PATH [--output CSV]` | Writes the JLCPCB BOM CSV. |
+| `pcbai cpl export PATH [--output CSV]` | Writes the JLCPCB CPL CSV. |
+| `pcbai gerbers export PATH [--output-dir DIR]` | Exports Gerber/drill files and zips them through `kicad-cli`. |
+| `pcbai gate run PATH [--boards N] [--margin X]` | Runs validators/BOM fit and writes `build/pcbai/gate/gate-report.json`. |
+| `pcbai gate status PATH` | Reads gate state and invalidates stale signoff. |
+| `pcbai gate sign PATH --name NAME` | Applies explicit human signoff only when the gate is ready. |
+| `pcbai spec validate SPEC.yaml` | Structured `not_implemented` until core spec validation exists. |
+| `pcbai spec expand SPEC.yaml` | Structured `not_implemented` until core expansion exists. |
+| `pcbai generate SPEC.yaml --out DIR [--route]` | Structured `not_implemented` until the deterministic generator exists. |
+| `pcbai route PATH [--router ROUTER]` | Structured `not_implemented` until the router bridge exists. |
+| `pcbai pinmap PATH [--mcu-ref REF] [--output-dir DIR]` | Writes `pinmap.json`, `pins.h`, and `BOARD.md`. |
+| `pcbai fab-review PATH --message FILE [--output MD]` | Deterministically parses fab feedback and writes a draft reply. |
+| `pcbai library import-lcsc LCSC [--output-dir DIR]` | Structured `not_implemented` until the LCSC importer exists. |
+| `pcbai undo PATH [N]` | Replays up to `N` inverse journal entries; errors when none exist or no inverse exists. |
+| `pcbai journal PATH` | Reads `.pcbai/journal.jsonl`. |
+| `pcbai release PATH [--version NAME] --signoff NAME` | Packages existing signed gate artifacts; refuses unsigned/missing gates. |
+| `pcbai doctor` | Reports Python, KiCad, git, node, provider environment, and versions. |
+| `pcbai mcp serve` | Starts the MCP stdio server; with `--json`, prints launch metadata without blocking. |
+| `pcbai serve [--host H] [--port P]` | Starts the local FastAPI server; with `--json`, prints launch metadata without blocking. |
+
+## Project and inspection commands
+
+Actual command:
+
+```bash
+pcbai status /tmp/pcbai-evidence/demo --json
+```
+
+Actual output excerpt:
+
+```json
+{
+  "data": {
+    "artifacts": [],
+    "components": 2,
+    "gate": {
+      "status": "missing"
+    },
+    "journal_entries": 0,
+    "kicad_version": 20250114,
+    "name": "demo",
+    "nets": 2,
+    "path": "/tmp/pcbai-evidence/demo",
+    "placements": 2
+  },
+  "ok": true
+}
+```
+
+`open` returns the project paths and parsed `pcbai.yaml`; `graph` returns complete component, pin, net, and placement models. `check` defaults to `local,parity,review` and does not require KiCad unless `erc` or `drc` is explicitly included in `--validators`.
+
+Actual `check` excerpt from the test project:
+
+```json
+{
+  "data": {
+    "summary": {
+      "errors": 0,
+      "infos": 0,
+      "warnings": 1
+    },
+    "validators": ["local", "parity", "review"]
+  },
+  "ok": true
+}
+```
+
+The warning was real and useful: `C1 (100nF) has no LCSC part number`.
+
+## Doctor
+
+Actual command:
 
 ```bash
 pcbai doctor --json
-pcbai init ./my-board --name my-board
-pcbai open ./my-board --json
-pcbai status ./my-board --json
-pcbai check ./my-board --json
-pcbai graph ./my-board --json
-pcbai pinmap ./my-board --json
-pcbai journal ./my-board --json
 ```
+
+Actual output excerpt:
+
+```json
+{
+  "data": {
+    "git": {
+      "ok": true,
+      "path": "/usr/bin/git",
+      "version": "git version 2.56.1"
+    },
+    "kicad_cli": {
+      "ok": true,
+      "path": "/usr/bin/kicad-cli",
+      "version": "10.0.8"
+    },
+    "node": {
+      "ok": false,
+      "path": null,
+      "version": null
+    },
+    "parts_provider": {
+      "message": "no parts provider configured; set PCBAI_PARTS_SNAPSHOT to a downloaded sqlite snapshot or PCBAI_PARTS_FIXTURE for labelled fixture data",
+      "ok": false
+    },
+    "parts_snapshot": {
+      "configured": false,
+      "path": null
+    },
+    "python": {
+      "ok": true,
+      "version": "3.10.12"
+    }
+  },
+  "ok": true
+}
+```
+
+`doctor` reports facts; it does not fail merely because optional node or a global parts provider is absent.
 
 ## KiCad-backed commands
 
-These invoke `kicad-cli` as an external process and truthfully report its exit code/report path:
+These commands invoke `kicad-cli` as an external process. Set `PCBAI_KICAD_CLI` if KiCad 10 is not on `PATH`.
 
 ```bash
-pcbai erc ./my-board --json
-pcbai drc ./my-board --json
-pcbai render ./my-board --side top --json
-pcbai gerbers ./my-board --json
+pcbai erc /tmp/pcbai-evidence/demo --json
+pcbai drc /tmp/pcbai-evidence/demo --json
+pcbai render /tmp/pcbai-evidence/demo --side top --json
+pcbai gerbers export /tmp/pcbai-evidence/demo --json
 ```
 
-Set `PCBAI_KICAD_CLI` when KiCad 10's executable is not on `PATH`.
+The test project's ERC output contained real warnings, including:
 
-## Backend-gated commands
+```json
+{
+  "message": "The current configuration does not include the footprint library 'Resistor_SMD'",
+  "rule": "footprint_link_issues",
+  "severity": "warning",
+  "source": "kicad_erc"
+}
+```
+
+Actual render output:
+
+```json
+{
+  "data": {
+    "exit_code": 0,
+    "render": "/tmp/pcbai-evidence/demo/build/pcbai/renders/demo-top.png",
+    "side": "top"
+  },
+  "ok": true
+}
+```
+
+Actual Gerber export output excerpt:
+
+```json
+{
+  "data": {
+    "files": [
+      "/tmp/pcbai-evidence/demo/build/pcbai/order/demo-gerbers.zip",
+      "/tmp/pcbai-evidence/demo/build/pcbai/order/drill/demo.drl",
+      "/tmp/pcbai-evidence/demo/build/pcbai/order/gerbers/demo-B_Cu.gbl",
+      "/tmp/pcbai-evidence/demo/build/pcbai/order/gerbers/demo-Edge_Cuts.gm1",
+      "/tmp/pcbai-evidence/demo/build/pcbai/order/gerbers/demo-F_Cu.gtl"
+    ],
+    "zip": "/tmp/pcbai-evidence/demo/build/pcbai/order/demo-gerbers.zip"
+  },
+  "ok": true
+}
+```
+
+## Parts provider commands
+
+Provider resolution is explicit. Environment variables `PCBAI_PARTS_SNAPSHOT` or `PCBAI_PARTS_FIXTURE` select global provider databases. With `--project`, `parts.provider` and `parts.database` in `pcbai.yaml` are used. The JLC Open API provider requires credentials in the environment and is not tested here because no credentials were available.
+
+Snapshot download support is real but network-dependent. A local `file://` smoke input was used:
 
 ```bash
-pcbai parts ./my-board --json
-pcbai bom ./my-board --json
-pcbai cpl ./my-board --json
-pcbai gate ./my-board --json
-pcbai spec ./my-board --json
-pcbai generate ./my-board --json
-pcbai route ./my-board --json
-pcbai fab-review ./my-board --json
-pcbai library list --json
-pcbai undo ./my-board --json
+pcbai parts update \
+  --url file:///tmp/pcbai-evidence/parts.sqlite \
+  --cache-dir /tmp/pcbai-evidence/cache \
+  --json
 ```
 
-These are wired to core backends when present. In a checkout without those algorithms they return structured `not_implemented` errors.
+Actual output:
 
-## Release and servers
+```json
+{
+  "data": {
+    "cache_dir": "/tmp/pcbai-evidence/cache",
+    "sha256": "e4cf74855d08fc9c824da5dcec6fc5ffd0450c6b4a2a710c54c9fb8bc2c6e145",
+    "snapshot": "/tmp/pcbai-evidence/cache/125a83047d85aa71/parts_snapshot.sqlite",
+    "url": "file:///tmp/pcbai-evidence/parts.sqlite"
+  },
+  "ok": true
+}
+```
+
+Actual search command and output excerpt:
 
 ```bash
-pcbai release ./my-board --signoff "Human Name" --json
-pcbai mcp
-pcbai serve --host 127.0.0.1 --port 8765
+pcbai parts search 10k --project /tmp/pcbai-evidence/demo --json
 ```
 
-Release always requires explicit `--signoff`; PCBai never signs off autonomously.
+```json
+{
+  "data": {
+    "provider": "fixture-sqlite",
+    "query": "10k",
+    "results": [
+      {
+        "lcsc": "C25804",
+        "library_type": "Basic",
+        "mpn": "RC0603FR-0710KL",
+        "package": "0603",
+        "source": {
+          "fixture": true,
+          "provider": "fixture-sqlite",
+          "url": "https://example.invalid/provenance"
+        },
+        "stock": 123
+      }
+    ]
+  },
+  "ok": true
+}
+```
+
+`parts get C25804 --project ...` returns the same row or a structured `not_found`. `parts alternatives` requires `--ref` and a component present in the orderable BOM. This command was also run for `R1`; with only one compatible fixture row available it returned that same `C25804` row with `package_match: true`, `pin_count_match: true`, and fixture provenance. It did not apply anything.
+
+## BOM and CPL
+
+Actual command:
+
+```bash
+pcbai bom fit /tmp/pcbai-evidence/demo --json
+```
+
+Actual output excerpt:
+
+```json
+{
+  "data": {
+    "boards": 1,
+    "lines": [
+      {
+        "designators": ["C1"],
+        "fit": {
+          "notes": ["no supplier part found"],
+          "status": "unfitted"
+        },
+        "lcsc": null,
+        "qty": 1,
+        "value": "100nF"
+      },
+      {
+        "designators": ["R1"],
+        "fit": {
+          "package_match": true,
+          "pin_count_match": true,
+          "status": "fitted"
+        },
+        "lcsc": "C25804",
+        "qty": 1,
+        "value": "10k"
+      }
+    ],
+    "margin": 0.2,
+    "provider": "fixture-sqlite"
+  },
+  "ok": true
+}
+```
+
+`bom export` wrote this actual CSV:
+
+```csv
+Comment,Designator,Footprint,LCSC Part #
+100nF,C1,Capacitor_SMD:C_0603_1608Metric,
+10k,R1,Resistor_SMD:R_0603_1608Metric,C25804
+```
+
+`cpl export` wrote this actual CSV:
+
+```csv
+Designator,Mid X,Mid Y,Layer,Rotation
+C1,20.000,20.000,Bottom,0
+R1,10.000,10.000,Top,90
+```
+
+These are file-format outputs, not evidence that JLCPCB accepted them.
+
+## Gate, signoff, and release
+
+Actual command:
+
+```bash
+pcbai gate run /tmp/pcbai-evidence/demo --json
+```
+
+The test project was correctly **blocked**: KiCad DRC reported unconnected pads and the BOM had an unfitted `C1`. Actual `gate status` after the run:
+
+```json
+{
+  "data": {
+    "invalidated_by": "report or artifacts changed",
+    "report": "/tmp/pcbai-evidence/demo/build/pcbai/gate/gate-report.json",
+    "signed_off": false,
+    "status": "blocked"
+  },
+  "ok": true
+}
+```
+
+Because it was blocked, `gate sign` correctly could not succeed on this project. On a ready project, signoff is explicit:
+
+```bash
+pcbai gate sign <project> --name "Human Name" --json
+```
+
+Agents must not run this for a user without explicit confirmation.
+
+`release` does not create a sham release. Omitting the accountable human produces `signoff_required`. An actual blocked-gate attempt with a name was:
+
+```bash
+pcbai release /tmp/pcbai-evidence/demo --signoff "Doc Human" --json
+```
+
+```json
+{
+  "error": {
+    "code": "invalid_state",
+    "details": {
+      "invalidated_by": "report or artifacts changed",
+      "report": "/tmp/pcbai-evidence/demo/build/pcbai/gate/gate-report.json",
+      "signed_off": false,
+      "status": "blocked"
+    },
+    "message": "Gate is not signed off; run pcbai gate sign first."
+  },
+  "ok": false
+}
+```
+
+Release additionally requires existing signed gate artifacts.
+
+## Pinmap and fabrication review
+
+Actual command:
+
+```bash
+pcbai pinmap /tmp/pcbai-evidence/demo --json
+```
+
+```json
+{
+  "data": {
+    "board_md": "/tmp/pcbai-evidence/demo/build/pcbai/firmware/BOARD.md",
+    "pinmap": "/tmp/pcbai-evidence/demo/build/pcbai/firmware/pinmap.json",
+    "pins_h": "/tmp/pcbai-evidence/demo/build/pcbai/firmware/pins.h",
+    "rows": []
+  },
+  "ok": true
+}
+```
+
+The empty `rows` are truthful: the test project has no `U1` MCU pins. Use `--mcu-ref` for a different reference.
+
+For a message file containing `R1 annular ring is too small.`, actual command:
+
+```bash
+pcbai fab-review /tmp/pcbai-evidence/demo --message /tmp/pcbai-evidence/demo/fab-message.txt --json
+```
+
+returned one error finding for `R1` with rule evidence `annular-ring` and wrote `build/pcbai/fab-review/draft-reply.md`. The reply text explicitly says a human must review it before sending.
+
+## Commands with missing core algorithms
+
+These outputs are the intended behavior, not bugs in the CLI:
+
+```bash
+pcbai spec validate /tmp/pcbai-evidence/demo/spec.yaml --json
+```
+
+```json
+{
+  "error": {
+    "code": "not_implemented",
+    "details": {
+      "command": "spec validate",
+      "looked_for": [
+        "pcbai_core.gen.spec.validate_spec",
+        "pcbai_core.gen.validate_spec"
+      ]
+    },
+    "message": "The core implementation for 'spec validate' is not present in this checkout; no result was fabricated."
+  },
+  "ok": false
+}
+```
+
+```bash
+pcbai route /tmp/pcbai-evidence/demo --json
+```
+
+```json
+{
+  "error": {
+    "code": "not_implemented",
+    "message": "The core implementation for 'route' is not present in this checkout; no result was fabricated."
+  },
+  "ok": false
+}
+```
+
+`spec expand`, `generate`, and `library import-lcsc` return the same structured `not_implemented` shape in this checkout. `undo` is implemented, but on the documentation project there were no journal entries, so the actual result was:
+
+```json
+{
+  "error": {
+    "code": "JournalError",
+    "details": {},
+    "message": "nothing to undo"
+  },
+  "ok": false
+}
+```
+
+## Server commands
+
+`pcbai mcp serve --json` does not start a blocking server; it verifies/describes the launch surface:
+
+```json
+{
+  "data": {
+    "command": "pcbai mcp serve",
+    "note": "omit --json to start the blocking server",
+    "transport": "stdio"
+  },
+  "ok": true
+}
+```
+
+Omit `--json` to run the stdio server. `pcbai serve` starts the FastAPI server on localhost and prints the local API token; `pcbai serve --json` only reports the host/port launch metadata. The web frontend is not started by this CLI command in this checkout.

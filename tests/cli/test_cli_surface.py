@@ -1,0 +1,214 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import shutil
+import sqlite3
+from pathlib import Path
+
+import yaml
+from pcbai_cli.main import app, failure
+from typer.testing import CliRunner
+
+
+def payload(result):
+    assert result.output.strip(), result.output
+    return json.loads(result.output)
+
+
+def make_project(tmp_path: Path) -> Path:
+    runner = CliRunner()
+    project = tmp_path / "board"
+    result = runner.invoke(app, ["init", str(project), "--name", "board", "--json"])
+    assert result.exit_code == 0, result.output
+    assert payload(result)["ok"] is True
+    return project
+
+
+def make_fixture_db(tmp_path: Path) -> Path:
+    db = tmp_path / "parts.sqlite"
+    conn = sqlite3.connect(db)
+    conn.executescript((Path(__file__).parents[1] / "fixtures" / "parts" / "seed.sql").read_text())
+    conn.close()
+    return db
+
+
+def configure_fixture(project: Path, db: Path) -> None:
+    config_path = project / "pcbai.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["parts"]["database"] = str(db)
+    config_path.write_text(yaml.safe_dump(config, sort_keys=False))
+
+
+def make_component_project(tmp_path: Path) -> Path:
+    core_conftest = Path(__file__).parents[1] / "core" / "conftest.py"
+    spec = importlib.util.spec_from_file_location("pcbai_core_test_fixtures", core_conftest)
+    assert spec and spec.loader
+    fixtures = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fixtures)
+    root = tmp_path / "component-board"
+    root.mkdir()
+    (root / "demo.kicad_sch").write_text(fixtures.SCH_WITH_PARTS, encoding="utf-8")
+    (root / "demo.kicad_pcb").write_text(fixtures.PCB_WITH_PARTS, encoding="utf-8")
+    (root / "demo.kicad_pro").write_text(json.dumps(fixtures.PRO), encoding="utf-8")
+    (root / "pcbai.yaml").write_text(yaml.safe_dump({"parts": {"provider": "fixture"}}), encoding="utf-8")
+    return root
+
+
+def test_project_read_commands_json(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    commands = [
+        ["open", str(project), "--json"],
+        ["status", str(project), "--json"],
+        ["check", str(project), "--json"],
+        ["graph", str(project), "--json"],
+        ["pinmap", str(project), "--json"],
+        ["journal", str(project), "--json"],
+        ["doctor", "--json"],
+        ["mcp", "serve", "--json"],
+        ["serve", "--json"],
+    ]
+    for command in commands:
+        result = runner.invoke(app, command)
+        assert result.exit_code == 0, (command, result.output)
+        assert payload(result)["ok"] is True, command
+
+
+def test_parts_and_bom_commands_use_fixture_provider(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    db = make_fixture_db(tmp_path)
+    configure_fixture(project, db)
+
+    result = runner.invoke(app, ["parts", "search", "10k", "--project", str(project), "--json"])
+    assert result.exit_code == 0, result.output
+    search_data = payload(result)["data"]
+    assert search_data["provider"] == "fixture-sqlite"
+    assert search_data["results"][0]["lcsc"] == "C25804"
+    assert search_data["results"][0]["source"]["fixture"] is True
+
+    result = runner.invoke(app, ["parts", "get", "C25804", "--project", str(project), "--json"])
+    assert result.exit_code == 0, result.output
+    assert payload(result)["data"]["part"]["mpn"] == "RC0603FR-0710KL"
+
+    result = runner.invoke(app, ["bom", "fit", str(project), "--json"])
+    assert result.exit_code == 0, result.output
+    assert payload(result)["data"]["provider"] == "fixture-sqlite"
+    assert payload(result)["data"]["lines"] == []
+
+    component_project = make_component_project(tmp_path)
+    configure_fixture(component_project, db)
+    result = runner.invoke(app, ["parts", "alternatives", str(component_project), "--ref", "R1", "--json"])
+    assert result.exit_code == 0, result.output
+    alternatives = payload(result)["data"]["alternatives"]
+    assert alternatives[0]["part"]["lcsc"] == "C25804"
+    assert alternatives[0]["fit"]["status"] == "fitted"
+
+    result = runner.invoke(app, ["bom", "export", str(project), "--json"])
+    assert result.exit_code == 0, result.output
+    bom_csv = Path(payload(result)["data"]["bom_csv"])
+    assert bom_csv.read_text().startswith("Comment,Designator,Footprint,LCSC Part #")
+
+
+def test_cpl_and_fab_review_are_real_file_producing_commands(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+
+    result = runner.invoke(app, ["cpl", "export", str(project), "--json"])
+    assert result.exit_code == 0, result.output
+    assert Path(payload(result)["data"]["cpl_csv"]).read_text().startswith("Designator,Mid X,Mid Y,Layer,Rotation")
+
+    message = tmp_path / "fab-message.txt"
+    message.write_text("R1 annular ring is too small.\n")
+    result = runner.invoke(app, ["fab-review", str(project), "--message", str(message), "--json"])
+    assert result.exit_code == 0, result.output
+    data = payload(result)["data"]
+    assert data["findings"][0]["ref"] == "R1"
+    assert "human" in Path(data["draft_reply"]).read_text().lower()
+
+
+def test_missing_core_algorithms_are_structured_not_implemented(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("spec_version: 1\n")
+    commands = [
+        ["spec", "validate", str(spec), "--json"],
+        ["spec", "expand", str(spec), "--json"],
+        ["generate", str(spec), "--out", str(tmp_path / "generated"), "--json"],
+        ["route", str(project), "--json"],
+        ["library", "import-lcsc", "C25804", "--json"],
+    ]
+    for command in commands:
+        result = runner.invoke(app, command)
+        assert result.exit_code == 1, (command, result.output)
+        body = payload(result)
+        assert body["ok"] is False
+        assert body["error"]["code"] == "not_implemented"
+        assert "no result was fabricated" in body["error"]["message"]
+
+
+def test_gate_sign_and_release_when_kicad_cli_available(tmp_path: Path) -> None:
+    if not shutil.which("kicad-cli"):
+        return
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    configure_fixture(project, make_fixture_db(tmp_path))
+
+    result = runner.invoke(app, ["gate", "run", str(project), "--json"])
+    assert result.exit_code == 0, result.output
+    assert payload(result)["data"]["status"] == "ready_for_signoff"
+
+    result = runner.invoke(app, ["gate", "status", str(project), "--json"])
+    assert result.exit_code == 0, result.output
+    assert payload(result)["data"]["status"] == "ready_for_signoff"
+
+    result = runner.invoke(app, ["gate", "sign", str(project), "--name", "CLI Test Human", "--json"])
+    assert result.exit_code == 0, result.output
+    assert payload(result)["data"]["status"] == "signed_off"
+
+    result = runner.invoke(app, ["release", str(project), "--signoff", "CLI Test Human", "--json"])
+    assert result.exit_code == 0, result.output
+    data = payload(result)["data"]
+    assert Path(data["manifest"]).exists()
+    assert Path(data["zip"]).exists()
+
+
+def test_kicad_commands_report_external_backend(tmp_path: Path) -> None:
+    if not shutil.which("kicad-cli"):
+        return
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    for command in [
+        ["erc", str(project), "--json"],
+        ["drc", str(project), "--json"],
+        ["render", str(project), "--json"],
+        ["gerbers", "export", str(project), "--json"],
+    ]:
+        result = runner.invoke(app, command)
+        assert result.exit_code == 0, (command, result.output)
+        assert payload(result)["ok"] is True
+
+
+def test_every_leaf_command_help_offers_json() -> None:
+    runner = CliRunner()
+    commands = [
+        ["init"], ["open"], ["status"], ["check"], ["erc"], ["drc"], ["render"], ["graph"],
+        ["parts", "update"], ["parts", "search"], ["parts", "get"], ["parts", "alternatives"],
+        ["bom", "fit"], ["bom", "export"], ["cpl", "export"], ["gerbers", "export"],
+        ["gate", "run"], ["gate", "status"], ["gate", "sign"], ["spec", "validate"], ["spec", "expand"],
+        ["generate"], ["route"], ["pinmap"], ["fab-review"], ["library", "import-lcsc"],
+        ["undo"], ["journal"], ["release"], ["doctor"], ["mcp", "serve"], ["serve"],
+    ]
+    for command in commands:
+        result = runner.invoke(app, [*command, "--help"])
+        assert result.exit_code == 0, (command, result.output)
+        assert "--json" in result.output, command
+
+
+def test_backend_not_implemented_exception_maps_to_structured_code() -> None:
+    body = failure(NotImplementedError("provider search is not implemented"))
+    assert body["ok"] is False
+    assert body["error"]["code"] == "not_implemented"
+    assert "provider search" in body["error"]["message"]
