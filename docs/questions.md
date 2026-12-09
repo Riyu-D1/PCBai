@@ -7,3 +7,4 @@ PCBai is being built autonomously; these are non-blocking decisions/questions.
 3. Should generated example `order/` artifacts remain CI artifacts only (current assumption), rather than committed binaries?
 4. Are you comfortable with MIT licensing for all original PCBai code, with GPL/AGPL tools only invoked externally?
 5. Any preference for the initial web visual style beyond the compact technical dashboard implied by the product?
+6. PR #1 (`https://github.com/Riyu-D1/PCBai/pull/1`) is intentionally left unmerged because it creates/changes README product claims, introduces the dependency/licence baseline, and implements JLCPCB-related external-service integration surfaces. Those are restricted merge categories under the brief even when CI is green. Do you want to review and merge it manually?
