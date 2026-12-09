@@ -66,3 +66,16 @@ def test_interactive_bom_matches_tools_sanitized_filename(tmp_path):
     output_dir = tmp_path / "percent-ibom"
     result = export_interactive_bom(board_project, output_dir, executable=ibom_stub(tmp_path))
     assert result["html"] == output_dir / "Sensor 100_.html"
+
+
+def test_interactive_bom_overwrites_stale_percent_revision_output(tmp_path):
+    board_project = project(tmp_path).model_copy(
+        update={"pcb_path": tmp_path / "Sensor 100%r.kicad_pcb"}
+    )
+    output_dir = tmp_path / "revision-ibom"
+    output_dir.mkdir()
+    stale = output_dir / "Sensor 100_r.html"
+    stale.write_text("<html>stale</html>", encoding="utf-8")
+    result = export_interactive_bom(board_project, output_dir, executable=ibom_stub(tmp_path))
+    assert result["html"] == output_dir / "Sensor 100_r.html"
+    assert "stale" not in result["html"].read_text(encoding="utf-8")

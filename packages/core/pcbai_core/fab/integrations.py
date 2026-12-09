@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -81,23 +82,23 @@ def export_interactive_bom(
     exe = Path(executable) if executable else _executable("PCBAI_INTERACTIVE_HTML_BOM", "generate_interactive_bom")
     target_dir = Path(output_dir).expanduser().resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
-    before = set(target_dir.glob("*.html"))
-    _run(
-        [
-            str(exe),
-            str(project.pcb_path),
-            "--no-browser",
-            "--dest-dir",
-            str(target_dir),
-            "--name-format",
-            "%f",
-        ]
-    )
-    sanitized_stem = re.sub(r'[?%*:|"<>]', "_", project.pcb_path.stem)
-    expected = target_dir / f"{sanitized_stem}.html"
-    if not expected.exists():
-        raise IntegrationError(f"InteractiveHtmlBom exited successfully but did not write {expected.name}")
-    html_files = sorted(set(target_dir.glob("*.html")) - before)
-    if expected not in html_files:
-        html_files.insert(0, expected)
-    return {"html": expected, "files": html_files, "tool": "InteractiveHtmlBom"}
+    with tempfile.TemporaryDirectory(prefix="pcbai-ibom-") as tmp:
+        staging_dir = Path(tmp)
+        _run(
+            [
+                str(exe),
+                str(project.pcb_path),
+                "--no-browser",
+                "--dest-dir",
+                str(staging_dir),
+                "--name-format",
+                "%f",
+            ]
+        )
+        written = sorted(staging_dir.glob("*.html"))
+        if len(written) != 1:
+            raise IntegrationError(f"InteractiveHtmlBom exited successfully but wrote {len(written)} HTML files")
+        sanitized_stem = re.sub(r'[?%*:|"<>]', "_", project.pcb_path.stem)
+        expected = target_dir / f"{sanitized_stem}.html"
+        shutil.move(str(written[0]), expected)
+    return {"html": expected, "files": [expected], "tool": "InteractiveHtmlBom"}
