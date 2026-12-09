@@ -111,9 +111,9 @@ export const api = {
     ),
   getGate: (name: string) =>
     request<GateReport>(`/projects/${encodeURIComponent(name)}/gate`),
-  getFabReview: (name: string) =>
+  getFabReview: (name: string, notes: string) =>
     request<FabReviewFinding[]>(
-      `/projects/${encodeURIComponent(name)}/fab-review`,
+      `/projects/${encodeURIComponent(name)}/fab-review?notes=${encodeURIComponent(notes)}`,
     ),
   getJournal: (name: string) =>
     request<JournalEntry[]>(`/projects/${encodeURIComponent(name)}/journal`),

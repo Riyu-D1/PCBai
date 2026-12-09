@@ -157,3 +157,22 @@ def test_fastapi_registry_preserves_file_selected_sibling_board(tmp_path: Path, 
     assert response.json()["data"]["name"] == "second"
     listed = client.get("/projects", headers=headers).json()["data"]
     assert {item["name"] for item in listed} == {"first", "second"}
+
+
+def test_fastapi_fab_review_requires_and_parses_message(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    from pcbai_api.app import app as api_app
+
+    client = TestClient(api_app)
+    headers = {"Authorization": "Bearer test-token"}
+    project = tmp_path / "board"
+    assert client.post("/projects", params={"path": str(project), "name": "board"}, headers=headers).status_code == 200
+    key = client.get("/projects", headers=headers).json()["data"][0]["id"]
+    response = client.get(f"/projects/{key}/fab-review", params={"notes": "R1 annular ring is too small."}, headers=headers)
+    assert response.status_code == 200
+    findings = response.json()["data"]
+    assert findings[0]["ref"] == "R1"
+    assert "annular ring" in findings[0]["message"]

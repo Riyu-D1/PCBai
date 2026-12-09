@@ -320,15 +320,16 @@ def get_registered_gate(key: str) -> JSONResponse:
 @app.get("/projects/{key}/fab-review")
 def get_registered_fab_review(key: str, notes: str | None = None) -> JSONResponse:
     def work() -> Any:
-        if notes is None:
-            return []
+        if notes is None or not notes.strip():
+            raise ValueError("fab review requires the fab message text or a path to it")
         try:
-            from pcbai_core.review.fab import review_fab_message
+            from pcbai_core.review.fab_review import parse_fab_review, parse_fab_review_file
         except ImportError as exc:
             raise RuntimeError("not_implemented: fab review backend is not present") from exc
-        message = Path(notes).read_text(encoding="utf-8") if Path(notes).exists() else notes
-        result = review_fab_message(project_from_key(key).path, message)
-        return result.get("findings", []) if isinstance(result, dict) else result
+        candidate = Path(notes).expanduser()
+        if candidate.exists():
+            return parse_fab_review_file(candidate)
+        return parse_fab_review(notes)
 
     return respond(work)
 

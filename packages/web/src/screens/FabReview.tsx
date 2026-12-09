@@ -1,46 +1,84 @@
+import { FormEvent, useState } from "react";
 import { useProject } from "../App";
 import { api } from "../api/client";
-import { Async, EmptyState } from "../components/states";
+import { EmptyState } from "../components/states";
+import type { FabReviewFinding } from "../api/types";
 
 export default function FabReview() {
   const project = useProject();
+  const [message, setMessage] = useState("");
+  const [findings, setFindings] = useState<FabReviewFinding[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   if (!project) return null;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!project || !message.trim()) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setFindings(await api.getFabReview(project, message));
+    } catch (exc) {
+      setFindings(null);
+      setError(exc instanceof Error ? exc.message : "fab review failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <div>
       <h1>Fab review</h1>
-      <Async load={() => api.getFabReview(project)} deps={[project]}>
-        {(findings) =>
-          findings.length === 0 ? (
-            <EmptyState
-              title="No fab review findings"
-              hint="Either the review has not run yet, or it passed clean. Check the Journal for review commands."
-            />
-          ) : (
-            <table data-testid="fabreview-table">
-              <thead>
-                <tr>
-                  <th>Severity</th>
-                  <th>Ref</th>
-                  <th>Message</th>
-                  <th>Proposed action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {findings.map((f, i) => (
-                  <tr key={i}>
-                    <td>
-                      <span className={`badge ${f.severity}`}>{f.severity}</span>
-                    </td>
-                    <td>{f.ref ?? "—"}</td>
-                    <td>{f.message}</td>
-                    <td>{f.proposed_action ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )
-        }
-      </Async>
+      <form onSubmit={submit} className="card" style={{ marginBottom: "1rem" }}>
+        <label htmlFor="fab-message">Paste the fabrication review message</label>
+        <textarea
+          id="fab-message"
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+          rows={7}
+          style={{ width: "100%", marginTop: "0.5rem" }}
+          placeholder="Example: R1 annular ring is too small…"
+        />
+        <button type="submit" disabled={loading || !message.trim()}>
+          {loading ? "Checking…" : "Check message"}
+        </button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {findings === null ? (
+        <EmptyState
+          title="No fab message checked"
+          hint="Paste a real fabrication review message. PCBai will parse it deterministically; it never sends a reply."
+        />
+      ) : findings.length === 0 ? (
+        <EmptyState
+          title="No fabrication concerns recognized"
+          hint="The deterministic parser found no designator or manufacturing concern in this message. Read the original message before deciding."
+        />
+      ) : (
+        <table data-testid="fabreview-table">
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Ref</th>
+              <th>Message</th>
+              <th>Proposed action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {findings.map((f, i) => (
+              <tr key={i}>
+                <td>
+                  <span className={`badge ${f.severity}`}>{f.severity}</span>
+                </td>
+                <td>{f.ref ?? "—"}</td>
+                <td>{f.message}</td>
+                <td>{f.proposed_action ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }
