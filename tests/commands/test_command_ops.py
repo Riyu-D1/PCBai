@@ -478,6 +478,11 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, mo
     script.chmod(0o755)
     link = project_dir / "linked-lib"
     link.symlink_to(empty_dir, target_is_directory=True)
+    readonly_dir = project_dir / "readonly-lib"
+    readonly_dir.mkdir()
+    readonly_file = readonly_dir / "part.kicad_sym"
+    readonly_file.write_text("read only", encoding="utf-8")
+    readonly_dir.chmod(0o555)
 
     def cancelled_generate(spec_text, out_dir, route=True, overwrite=False):
         open_project(project_dir).pcb_path.write_text("partial", encoding="utf-8")
@@ -490,6 +495,9 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, mo
     assert empty_dir.is_dir()
     assert script.stat().st_mode & 0o111
     assert link.is_symlink() and link.readlink() == empty_dir
+    assert readonly_file.read_text(encoding="utf-8") == "read only"
+    assert readonly_dir.stat().st_mode & 0o777 == 0o555
+    readonly_dir.chmod(0o755)
 
 
 def test_generation_snapshot_rejects_symlink_traversal_before_delete(tmp_path):

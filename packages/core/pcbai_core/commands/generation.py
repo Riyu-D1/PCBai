@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import io
+import os
 import shutil
 import tarfile
 import zipfile
@@ -32,6 +33,17 @@ def _snapshot_bytes(snapshot: str) -> tuple[str, bytes]:
     if snapshot.startswith(TAR_SNAPSHOT_PREFIX):
         return "tar", base64.b64decode(snapshot[len(TAR_SNAPSHOT_PREFIX):])
     return "zip", base64.b64decode(snapshot)
+
+
+def _remove_tree(path: Path) -> None:
+    if not path.exists():
+        return
+    # Directory write permission, not file permission, controls deletion.
+    # Restore it bottom-up first so rollback can remove read-only library dirs.
+    for directory, _subdirs, _files in os.walk(path, topdown=False, followlinks=False):
+        os.chmod(directory, 0o755)
+    os.chmod(path, 0o755)
+    shutil.rmtree(path)
 
 
 def _archive_relative_name(name: str) -> str | None:
@@ -77,14 +89,15 @@ def _restore_tree(path: Path, snapshot: str) -> None:
             # Validate the complete archive before deleting the project tree.
             # Extraction is intentionally manual: Python 3.14's data filter
             # rejects legitimate project symlinks that point outside the tree.
-            shutil.rmtree(path)
+            _remove_tree(path)
             path.mkdir(parents=True, exist_ok=True)
             hardlinks: list[tuple[tarfile.TarInfo, str]] = []
+            directory_modes: list[tuple[Path, int]] = []
             for member, relative in entries:
                 target = path / relative
                 if member.isdir():
                     target.mkdir(parents=True, exist_ok=True)
-                    target.chmod(member.mode & 0o777)
+                    directory_modes.append((target, member.mode & 0o777))
                 elif member.isfile():
                     target.parent.mkdir(parents=True, exist_ok=True)
                     file_stream = tf.extractfile(member)
@@ -107,11 +120,13 @@ def _restore_tree(path: Path, snapshot: str) -> None:
                     raise CommandError(f"missing hard-link target in project snapshot: {member.linkname}")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.hardlink_to(link_source)
+            for directory, mode in sorted(directory_modes, key=lambda item: len(item[0].parts), reverse=True):
+                directory.chmod(mode)
         return
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         for name in zf.namelist():
             _archive_relative_name(name)
-        shutil.rmtree(path)
+        _remove_tree(path)
         path.mkdir(parents=True, exist_ok=True)
         zf.extractall(path)
 
@@ -177,7 +192,7 @@ def _rollback_failed_apply(root: Path, inverse: dict[str, Any]) -> None:
         if snapshot:
             _restore_tree(root, str(snapshot))
     else:
-        shutil.rmtree(root, ignore_errors=True)
+        _remove_tree(root)
 
 
 class GenerateProjectCommand(BaseCommand):
