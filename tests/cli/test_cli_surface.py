@@ -129,19 +129,25 @@ def test_cpl_and_fab_review_are_real_file_producing_commands(tmp_path: Path) -> 
     assert "human" in Path(data["draft_reply"]).read_text().lower()
 
 
-def test_missing_core_algorithms_are_structured_not_implemented(tmp_path: Path) -> None:
+def test_generation_is_real_and_unsupported_algorithms_are_structured(tmp_path: Path) -> None:
     runner = CliRunner()
     project = make_project(tmp_path)
+    source_spec = Path(__file__).parents[2] / "examples" / "fast-test" / "spec.yaml"
     spec = tmp_path / "spec.yaml"
-    spec.write_text("spec_version: 1\n")
-    commands = [
+    spec.write_text(source_spec.read_text(encoding="utf-8"), encoding="utf-8")
+    implemented = [
         ["spec", "validate", str(spec), "--json"],
         ["spec", "expand", str(spec), "--json"],
         ["generate", str(spec), "--out", str(tmp_path / "generated"), "--json"],
-        ["route", str(project), "--json"],
-        ["library", "import-lcsc", "C25804", "--json"],
     ]
-    for command in commands:
+    for command in implemented:
+        result = runner.invoke(app, command)
+        assert result.exit_code == 0, (command, result.output)
+        assert payload(result)["ok"] is True
+    assert (tmp_path / "generated" / "fast-test.kicad_sch").exists()
+    assert (tmp_path / "generated" / "fast-test.kicad_pcb").exists()
+
+    for command in [["route", str(project), "--json"], ["library", "import-lcsc", "C25804", "--json"]]:
         result = runner.invoke(app, command)
         assert result.exit_code == 1, (command, result.output)
         body = payload(result)

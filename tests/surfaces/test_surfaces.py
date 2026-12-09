@@ -196,7 +196,7 @@ def test_fastapi_gate_passes_project_object_and_supplier(tmp_path: Path, monkeyp
     )
     seen = {}
 
-    def fake_run_gate(project, provider=None, write_artifacts=False):
+    def fake_run_gate(project, provider=None, write_artifacts=False, boards=5, margin=0.2):
         seen["project"] = project
         seen["provider"] = provider
         seen["write_artifacts"] = write_artifacts
@@ -204,12 +204,11 @@ def test_fastapi_gate_passes_project_object_and_supplier(tmp_path: Path, monkeyp
 
     monkeypatch.setattr("pcbai_core.fab.gate.run_gate", fake_run_gate)
     monkeypatch.setattr(api_module, "project_from_key", lambda key: project_obj)
-    response = api_module.get_registered_gate("anything")
+    response = api_module.run_registered_gate("anything", {})
     assert response.status_code == 200
     assert seen["project"] is project_obj
-    assert seen["provider"] is not None
-    assert seen["provider"].name == "fixture-sqlite"
-    assert seen["write_artifacts"] is False
+    assert seen["provider"] is None  # core run_gate selects the project-configured provider
+    assert seen["write_artifacts"] is True
 
 
 def test_fastapi_gate_reads_existing_signed_report_without_rerunning(tmp_path: Path, monkeypatch) -> None:

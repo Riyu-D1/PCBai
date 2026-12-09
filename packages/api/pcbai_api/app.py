@@ -464,7 +464,7 @@ def get_registered_board(key: str) -> FileResponse:
 
 
 def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
-    from pcbai_core.commands.base import MoveFootprintCommand, SetSymbolPropertyCommand
+    from pcbai_core.commands import MoveFootprintCommand, SetSymbolPropertyCommand
 
     command_type = str(item.get("type", ""))
     params = item.get("params") if isinstance(item.get("params"), dict) else {}
@@ -571,7 +571,7 @@ def registered_gate_status(key: str) -> JSONResponse:
         if not had_signoff:
             status["invalidated_by"] = None
         recorded = (yaml_gate.get("source_sha256") or {})
-        if status.get("signed_off") and recorded and recorded != _source_file_hashes(p):
+        if recorded and recorded != _source_file_hashes(p):
             report = status.get("report")
             current_status = "ready_for_signoff"
             if report and Path(report).exists():

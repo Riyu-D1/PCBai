@@ -524,20 +524,68 @@ def sign(path: Path = PathArg, name: str = typer.Option(..., "--name"), report: 
 
 @spec_app.command()
 def validate(spec_file: Path = typer.Argument(...), json_output: bool = JsonOpt) -> None:
-    """Validate a design specification through core when available."""
-    run_surface(lambda: call_core("spec validate", ["pcbai_core.gen.spec.validate_spec", "pcbai_core.gen.validate_spec"], read_spec_input(spec_file)), json_output)
+    """Validate a versioned design specification."""
+
+    def work() -> dict[str, Any]:
+        from pcbai_core.gen.spec import validate_spec
+
+        spec, errors = validate_spec(read_spec_input(spec_file))
+        if errors or spec is None:
+            raise SurfaceError("invalid_spec", "spec validation failed; no design was generated", {"errors": errors})
+        return {
+            "valid": True,
+            "spec_version": spec.raw.get("spec_version"),
+            "board": spec.board.get("name"),
+            "blocks": len(spec.blocks),
+            "connections": len(spec.connections),
+        }
+
+    run_surface(work, json_output)
 
 
 @spec_app.command()
 def expand(spec_file: Path = typer.Argument(...), json_output: bool = JsonOpt) -> None:
-    """Expand a design specification through core when available."""
-    run_surface(lambda: call_core("spec expand", ["pcbai_core.gen.spec.expand_spec", "pcbai_core.gen.expand_spec"], read_spec_input(spec_file)), json_output)
+    """Expand a valid design specification into components and nets."""
+
+    def work() -> dict[str, Any]:
+        from pcbai_core.gen.expand import expand_spec
+        from pcbai_core.gen.spec import validate_spec
+
+        spec, errors = validate_spec(read_spec_input(spec_file))
+        if errors or spec is None:
+            raise SurfaceError("invalid_spec", "spec validation failed; expansion was not run", {"errors": errors})
+        design = expand_spec(spec)
+        return {
+            "components": [{"ref": c.ref, "value": c.value, "footprint": c.footprint, "lcsc": c.fields.get("LCSC")} for c in design.components],
+            "nets": {name: [list(pin) for pin in pins] for name, pins in sorted(design.nets.items())},
+            "power_nets": sorted(design.power_nets),
+            "warnings": design.warnings,
+        }
+
+    run_surface(work, json_output)
 
 
 @app.command()
 def generate(spec_file: Path = typer.Argument(...), out: Path = typer.Option(..., "--out"), route: bool = typer.Option(False, "--route"), json_output: bool = JsonOpt) -> None:
-    """Generate a design through the deterministic generator when available."""
-    run_surface(lambda: call_core("generate", ["pcbai_core.gen.generate.generate_design", "pcbai_core.gen.generate_design"], read_spec_input(spec_file), out, route), json_output)
+    """Generate a KiCad project deterministically from a valid spec."""
+
+    def work() -> dict[str, Any]:
+        from pcbai_core.gen.pipeline import generate as generate_project
+
+        if not spec_file.exists():
+            raise FileNotFoundError(f"spec file not found: {spec_file}")
+        result = generate_project(spec_file.read_text(encoding="utf-8"), out, route=route)
+        if not result.ok:
+            raise SurfaceError("invalid_spec", "generation did not run because the spec is invalid", {"errors": result.errors})
+        return {
+            "project_dir": result.project_dir,
+            "files": result.files,
+            "warnings": result.warnings,
+            "unrouted_nets": result.unrouted_nets,
+            "router": result.router,
+        }
+
+    run_surface(work, json_output)
 
 
 @app.command()
