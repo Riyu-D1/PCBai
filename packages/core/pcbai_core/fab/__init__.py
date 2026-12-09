@@ -10,14 +10,33 @@ from .gate import (
     write_gate_report,
 )
 from .jlc import BOM_HEADER, CPL_HEADER, parse_kicad_pos_csv, write_jlc_bom, write_jlc_cpl
-from .project import corrections_for_placements, export_bom, export_bom_unfitted, export_cpl, export_gerbers, rotation_corrections
-from .release import ReleasePackage, build_release_package, sha256_file, write_manifest
+from .pin1 import generate_pin1_artifacts, render_pin1_svg
+from .project import (
+    corrections_for_placements,
+    export_bom,
+    export_bom_unfitted,
+    export_cpl,
+    export_gerbers,
+    rotation_corrections,
+)
+from .release import (
+    ReleasePackage,
+    build_order_release,
+    build_release_package,
+    render_gate_report_md,
+    sha256_file,
+    write_manifest,
+)
 
 __all__ = [
     "BOM_HEADER",
     "CPL_HEADER",
     "apply_signoff",
+    "build_order_release",
     "build_release_package",
+    "generate_pin1_artifacts",
+    "render_gate_report_md",
+    "render_pin1_svg",
     "evaluate_gate",
     "corrections_for_placements",
     "export_bom",

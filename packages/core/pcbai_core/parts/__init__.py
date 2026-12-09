@@ -5,7 +5,16 @@ from .jlc_api import JlcOpenApiClient, sign_request
 from .normalize import load_aliases, normalize_package, packages_match
 from .provider import PartsProvider
 from .select import PartsProviderError, provider_from_environment
-from .snapshot import SnapshotCache, SnapshotPartsProvider, SnapshotSpec
+from .snapshot import (
+    MIN_SNAPSHOT_ROWS,
+    SnapshotCache,
+    SnapshotPartsProvider,
+    SnapshotSpec,
+    read_provenance,
+    snapshot_age_days,
+    update_snapshot,
+    write_provenance,
+)
 
 __all__ = [
     "alternatives_for_line",
@@ -18,6 +27,11 @@ __all__ = [
     "SnapshotCache",
     "SnapshotPartsProvider",
     "SnapshotSpec",
+    "MIN_SNAPSHOT_ROWS",
+    "read_provenance",
+    "snapshot_age_days",
+    "update_snapshot",
+    "write_provenance",
     "find_alternatives",
     "initialize_fixture_db",
     "load_aliases",

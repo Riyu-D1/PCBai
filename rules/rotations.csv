@@ -1,0 +1,23 @@
+# Footprint rotation corrections for JLCPCB assembly.
+#
+# Format: Pattern,Rotation,Offset X,Offset Y  (regex matched case-insensitively
+# against the KiCad footprint name; Rotation in degrees, added
+# counter-clockwise; offsets in mm — currently parsed but only Rotation is
+# applied by pcbai_core.fab).
+#
+# This file intentionally ships with NO corrections. KiCad footprint rotations
+# routinely differ from JLCPCB's library orientation, and an unverified entry
+# here is worse than none: PCBai's orderability validator flags every footprint
+# family without a correction entry for a human pin-1/orientation visual check
+# before ordering. Add entries only after visually verifying a footprint
+# against the JLCPCB assembly preview, and record the verification evidence in
+# the comment above the entry (part number, date, what was compared).
+#
+# Community correction databases you can mine — verify each entry yourself:
+#   https://github.com/Bouni/kicad-jlcpcb-tools (CORRECTIONS.md), derived from
+#   https://github.com/matthewlai/JLCKicadTools
+#   https://github.com/bennymeg/Fabrication-Toolkit (rotations.cf)
+# Project-specific overrides also belong in pcbai.yaml or per-footprint
+# JLC_Rotation_Offset fields.
+# Last reviewed: 2026-12-09.
+Pattern,Rotation,Offset X,Offset Y

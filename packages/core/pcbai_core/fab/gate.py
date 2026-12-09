@@ -58,6 +58,26 @@ def _artifact_hashes(report: dict[str, Any], report_path: Path) -> dict[str, str
     return hashes
 
 
+
+def _source_file_hashes(report: dict) -> dict[str, str]:
+    """sha256 of the project's KiCad source files (schematic + pcb).
+
+    A signoff is only meaningful for the exact source files it reviewed; any
+    later edit must invalidate it. Missing files are simply absent from the
+    mapping — both at signing and validation time — so renaming a project file
+    shows up as a hash change rather than a crash.
+    """
+    hashes: dict[str, str] = {}
+    project = Path(report.get("project") or "")
+    if not project.is_dir():
+        return hashes
+    for pattern in ("*.kicad_sch", "*.kicad_pcb"):
+        for file in sorted(project.glob(pattern)):
+            if file.is_file():
+                hashes[file.name] = hashlib.sha256(file.read_bytes()).hexdigest()
+    return hashes
+
+
 def _write_signoff(report_path: Path, signer: str, output: Path) -> Path:
     report = json.loads(report_path.read_text(encoding="utf-8"))
     payload = {
@@ -66,6 +86,7 @@ def _write_signoff(report_path: Path, signer: str, output: Path) -> Path:
         "report": str(report_path),
         "canonical_report_sha256": _canonical_report_hash(report),
         "artifact_sha256": _artifact_hashes(report, report_path),
+        "source_file_sha256": _source_file_hashes(report),
     }
     output.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
     return output
@@ -108,6 +129,7 @@ def validate_signoff(report_path: str | Path) -> bool:
     valid = (
         signoff.get("canonical_report_sha256") == _canonical_report_hash(report)
         and signoff.get("artifact_sha256") == _artifact_hashes(report, rp)
+        and signoff.get("source_file_sha256", {}) == _source_file_hashes(report)
         and report.get("status") == GateStatus.signed_off.value
     )
     return bool(valid)
@@ -153,6 +175,7 @@ def run_gate(
     margin: float = 0.2,
     provider: Any | None = None,
     write_artifacts: bool = True,
+    version: str | None = None,
 ) -> GateReport:
     """Run the real pre-order gate for a KiCad project.
 
@@ -223,6 +246,56 @@ def run_gate(
             gerbers_zip=str(gerbers["zip"]),
             bom_csv=str(bom_result["bom_csv"]),
             cpl_csv=str(cpl_result["cpl_csv"]),
+        )
+
+        # Pin-1 visual-check artifacts and the versioned release package.
+        from .pin1 import generate_pin1_artifacts
+        from .project import corrections_for_placements
+        from .release import build_order_release
+
+        footprints = {
+            ref: comp.footprint for ref, comp in graph.components.items() if comp.footprint
+        }
+        placements = list(graph.placements.values())
+        corrections = corrections_for_placements(placements, footprints)
+        pin1 = generate_pin1_artifacts(
+            graph,
+            project.pcb_path,
+            bom,
+            artifact_dir / "pin1",
+            rotation_corrections=corrections,
+        )
+        if version is None:
+            version = datetime.now(timezone.utc).strftime("v%Y%m%d-%H%M%S")
+        release = build_order_release(
+            project.path / "order",
+            version,
+            gerbers_zip=gerbers["zip"],
+            bom_csv=bom_result["bom_csv"],
+            cpl_csv=cpl_result["cpl_csv"],
+            gate_report=report,
+            pcb_path=project.pcb_path,
+            cli=cli,
+            pin1_dir=pin1["output_dir"],
+        )
+        report.artifacts = ArtifactSet(
+            gerbers_zip=str(gerbers["zip"]),
+            bom_csv=str(bom_result["bom_csv"]),
+            cpl_csv=str(cpl_result["cpl_csv"]),
+            manifest=str(release["manifest"]),
+        )
+        # The manifest hashes must cover the final report, so rebuild the
+        # release report copies now that artifacts are fully populated.
+        build_order_release(
+            project.path / "order",
+            version,
+            gerbers_zip=gerbers["zip"],
+            bom_csv=bom_result["bom_csv"],
+            cpl_csv=cpl_result["cpl_csv"],
+            gate_report=report,
+            pcb_path=project.pcb_path,
+            cli=cli,
+            pin1_dir=pin1["output_dir"],
         )
     gate_dir = project.path / "build" / "pcbai" / "gate"
     write_gate_report(report, gate_dir / "gate-report.json")

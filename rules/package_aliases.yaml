@@ -1,0 +1,58 @@
+# KiCad footprint names <-> JLCPCB/LCSC package strings.
+#
+# The mapping direction is canonical -> list of alternative spellings. Both
+# KiCad-style names ("R_0603_1608Metric", "SOT-23-3") and JLC-style package
+# strings ("0603", "SOT-23") normalize to the canonical key on the left.
+#
+# These entries cover the packages used by the block library and the example
+# project. Unknown packages must surface as `package_match: unknown` in fit
+# results — never silently treated as matching.
+#
+# Sources:
+#   - JLCPCB parts library package strings as exposed by the jlcparts snapshot
+#     (https://github.com/yaqwsx/jlcparts) and the LCSC part pages those rows
+#     link to.
+#   - KiCad 10 standard library footprint names
+#     (https://gitlab.com/kicad/libraries/kicad-footprints).
+# Last reviewed: 2026-12-09.
+aliases:
+  "0201": ["0201", "R_0201_0603Metric", "C_0201_0603Metric", "L_0201_0603Metric"]
+  "0402": ["0402", "R_0402_1005Metric", "C_0402_1005Metric", "L_0402_1005Metric"]
+  "0603": ["0603", "R_0603_1608Metric", "C_0603_1608Metric", "L_0603_1608Metric", "D_0603_1608Metric"]
+  "0805": ["0805", "R_0805_2012Metric", "C_0805_2012Metric", "L_0805_2012Metric", "D_0805_2012Metric"]
+  "1206": ["1206", "R_1206_3216Metric", "C_1206_3216Metric", "L_1206_3216Metric"]
+  "1210": ["1210", "R_1210_3225Metric", "C_1210_3225Metric"]
+  "2010": ["2010", "R_2010_5025Metric", "C_2010_5025Metric"]
+  "2512": ["2512", "R_2512_6332Metric", "C_2512_6332Metric"]
+  "SOT-23": ["SOT-23", "SOT23", "SOT-23-3", "SOT-23-3L"]
+  "SOT-23-5": ["SOT-23-5", "SOT23-5", "SOT-25", "SOT-25-5"]
+  "SOT-23-6": ["SOT-23-6", "SOT23-6", "SOT-26"]
+  "SOT-223": ["SOT-223", "SOT223", "SOT-223-3_TabPin2"]
+  "SOT-89": ["SOT-89", "SOT89", "SOT-89-3"]
+  "SOT-363": ["SOT-363", "SC-70-6", "SOT-23-6L"]
+  "SOIC-8": ["SOIC-8", "SOIC8", "SOIC-8_3.9x4.9mm_P1.27mm", "SOP-8"]
+  "SOIC-14": ["SOIC-14", "SOIC14", "SOP-14"]
+  "SOIC-16": ["SOIC-16", "SOIC16", "SOP-16"]
+  "TSSOP-8": ["TSSOP-8", "TSSOP8", "MSOP-8"]
+  "TSSOP-14": ["TSSOP-14", "TSSOP14"]
+  "TSSOP-16": ["TSSOP-16", "TSSOP16"]
+  "TSSOP-20": ["TSSOP-20", "TSSOP20"]
+  "TSSOP-28": ["TSSOP-28", "TSSOP28"]
+  "QFN-16": ["QFN-16", "QFN16", "QFN-16-1EP_3x3mm_P0.5mm"]
+  "QFN-20": ["QFN-20", "QFN20"]
+  "QFN-24": ["QFN-24", "QFN24", "QFN-24-1EP_4x4mm_P0.5mm"]
+  "QFN-28": ["QFN-28", "QFN28"]
+  "QFN-32": ["QFN-32", "QFN32", "QFN-32-1EP_5x5mm_P0.5mm"]
+  "QFN-48": ["QFN-48", "QFN48"]
+  "QFP-32": ["QFP-32", "LQFP-32", "TQFP-32"]
+  "LQFP-48": ["LQFP-48", "LQFP48", "QFP-48", "LQFP-48_7x7mm_P0.5mm"]
+  "LQFP-64": ["LQFP-64", "LQFP64", "QFP-64"]
+  "LQFP-100": ["LQFP-100", "LQFP100", "QFP-100"]
+  "SMA": ["SMA", "DO-214AC", "D_SMA"]
+  "SMB": ["SMB", "DO-214AA", "D_SMB"]
+  "SMC": ["SMC", "DO-214AB", "D_SMC"]
+  "SOD-123": ["SOD-123", "SOD123", "D_SOD-123"]
+  "SOD-323": ["SOD-323", "SOD323", "D_SOD-323", "SC-76"]
+  "SOD-523": ["SOD-523", "SOD523", "D_SOD-523", "SC-79"]
+  "TO-252": ["TO-252", "TO-252-2", "DPAK", "TO-252-2_Vertical"]
+  "USB-C_Receptacle": ["USB-C", "USB-C_Receptacle_USB2.0", "USB-C_Receptacle_USB2.0_16P"]
