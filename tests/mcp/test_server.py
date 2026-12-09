@@ -205,9 +205,9 @@ def test_gate_sign_requires_exact_human_and_nonempty_name(mcp_project_dir: Path)
     assert call(server, "gate_sign", {"actor": "agent", "name": "Alice"})["error"]["code"] == "forbidden"
     assert call(server, "gate_sign", {"actor": "human", "name": " "})["error"]["code"] == "invalid_arguments"
 
-    report = evaluate_gate(GateReport(project=str(mcp_project_dir)))
+    report = evaluate_gate(GateReport(project=str(mcp_project_dir), stock_ok=True))
     assert report.status == GateStatus.ready_for_signoff
-    write_gate_report(report, mcp_project_dir / "build" / "pcbai" / "gate-report.json")
+    write_gate_report(report, mcp_project_dir / "build" / "pcbai" / "gate" / "gate-report.json")
     signed = call(server, "gate_sign", {"actor": "human", "name": "Alice Example"})
     assert signed["ok"] is True, signed
     assert signed["data"]["report"]["status"] == "signed_off"

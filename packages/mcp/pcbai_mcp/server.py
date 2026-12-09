@@ -20,7 +20,7 @@ from mcp.types import CallToolResult, TextContent
 from pcbai_core.commands.base import COMMAND_TYPES
 from pcbai_core.commands.journal import JournalError, apply_command, undo_last
 from pcbai_core.fab.export import export_fabrication_files
-from pcbai_core.fab.gate import apply_signoff, evaluate_gate, validate_signoff, write_gate_report
+from pcbai_core.fab.gate import apply_signoff, run_gate as core_run_gate, validate_signoff
 from pcbai_core.fab.jlc import write_jlc_bom, write_jlc_cpl
 from pcbai_core.firmware.pinmap import write_firmware_docs
 from pcbai_core.graph.build import build_design_graph
@@ -32,13 +32,11 @@ from pcbai_core.kicad.project import (
     write_pcbai_yaml,
 )
 from pcbai_core.models import (
-    ArtifactSet,
     BomLine,
     Component,
     Finding,
     FindingSource,
     GateReport,
-    LibraryType,
     Project,
     Severity,
     Summary,
@@ -59,7 +57,7 @@ from pydantic import BaseModel
 
 SERVER_NAME = "pcbai"
 SERVER_VERSION = "0.1.0"
-GATE_REPORT_RELATIVE = Path("build/pcbai/gate-report.json")
+GATE_REPORT_RELATIVE = Path("build/pcbai/gate/gate-report.json")
 FINDINGS_RELATIVE = Path(".pcbai/findings.json")
 
 
@@ -657,54 +655,31 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="gate_run", structured_output=True)
-    def gate_run() -> ToolResult:
-        """Run supported validations, evaluate the fabrication gate, and write its report."""
+    def gate_run(boards: int = 5, margin: float = 0.2) -> ToolResult:
+        """Run the full pre-order gate and write its canonical report."""
 
         def run() -> dict[str, Any]:
+            if boards < 1:
+                raise ToolFailure("invalid_arguments", "boards must be at least 1", {"boards": boards})
+            if margin < 0:
+                raise ToolFailure("invalid_arguments", "margin must not be negative", {"margin": margin})
             project = state.require_project()
-            reports_dir = project.path / "build" / "pcbai" / "reports"
             try:
-                cli = KiCadCli.discover()
-            except KiCadError as exc:
-                raise ToolFailure("dependency_missing", str(exc)) from exc
-            graph = state.graph()
-            erc_findings = run_erc(cli, project.sch_path, reports_dir)
-            drc_findings = run_drc(cli, project.pcb_path, reports_dir, schematic_parity=True)
-            parity_findings = check_parity(graph)
-            dfm_findings = check_dfm(project.pcb_path, graph)
-            bom, _ = bom_lines_for_project(project)
-            artifacts = ArtifactSet(
-                gerbers_zip=str(project.path / "build" / "pcbai" / "fabrication" / f"{project.name}-gerbers.zip")
-                if (project.path / "build" / "pcbai" / "fabrication" / f"{project.name}-gerbers.zip").exists()
-                else None,
-                bom_csv=str(project.path / "build" / "pcbai" / "bom.csv")
-                if (project.path / "build" / "pcbai" / "bom.csv").exists()
-                else None,
-                cpl_csv=str(project.path / "build" / "pcbai" / "cpl.csv")
-                if (project.path / "build" / "pcbai" / "cpl.csv").exists()
-                else None,
-            )
-            fitted_lines = [line for line in bom if line.fit.status.value != "dnp"]
-            report = GateReport(
-                project=str(project.path),
-                kicad_version=str(project.kicad_version) if project.kicad_version else None,
-                erc=Summary.from_findings(erc_findings),
-                drc=Summary.from_findings(drc_findings),
-                parity=Summary.from_findings(parity_findings),
-                dfm=dfm_findings,
-                bom=bom,
-                stock_ok=bool(fitted_lines)
-                and all(line.part is not None and (line.part.stock or 0) > 0 for line in fitted_lines),
-                extended_part_count=sum(
-                    1 for line in bom if line.part and line.part.library_type == LibraryType.extended
-                ),
-                artifacts=artifacts,
-            )
-            report = evaluate_gate(report)
-            output = write_gate_report(report, project.path / GATE_REPORT_RELATIVE)
-            findings = erc_findings + drc_findings + parity_findings + dfm_findings
+                provider = provider_for_project(project)
+            except ToolFailure as plan_error:
+                try:
+                    from pcbai_core.parts.select import provider_from_environment
+
+                    provider = provider_from_environment()
+                except Exception as env_error:
+                    raise ToolFailure(
+                        "backend_unavailable",
+                        f"no parts provider is configured in pcbai.yaml or the environment: {plan_error}; {env_error}",
+                    ) from env_error
+            report = core_run_gate(project, boards=boards, margin=margin, provider=provider, write_artifacts=True)
+            findings = report.erc.findings + report.drc.findings + report.parity.findings + report.dfm
             state.record_findings("gate", findings)
-            return {"report": report, "report_file": output}
+            return {"report": report, "report_file": project.path / GATE_REPORT_RELATIVE}
 
         return capture(run)
 
