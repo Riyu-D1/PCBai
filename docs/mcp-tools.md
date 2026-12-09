@@ -112,7 +112,7 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `check_run` | none | Runs deterministic parity/review/local checks and records findings. |
 | `erc_run` | none | Runs external KiCad ERC and adapts findings. |
 | `drc_run` | optional `schematic_parity` | Runs external KiCad DRC and adapts findings. |
-| `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Currently registered types are only `set_symbol_property` and `move_footprint`; other types fail explicitly. |
+| `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Registered mutation types include component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zones, tracks, and vias. `route_net` and `import_lcsc_library` are registered but explicitly unsupported in this checkout. |
 | `undo` | optional `actor` | Undoes newest successful invertible command. |
 | `parts_search` | `query`, optional `limit` | Searches project-configured fixture/snapshot/JLC provider. |
 | `parts_get` | `lcsc` | Gets exact part or `not_found`. |
@@ -285,7 +285,7 @@ Actual `bom_fit` summary facts: two lines total, one unfitted (`C1` without LCSC
 }
 ```
 
-In this checkout, only `set_symbol_property` and `move_footprint` are registered command types. Calls using the larger desired command vocabulary (`swap_part`, `add_component`, `wire`, `route_net`, and so on) fail explicitly as unknown command types; they are not simulated.
+In this checkout, component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zone, track, and via commands are implemented with inverses. `route_net` and `import_lcsc_library` fail explicitly as unsupported rather than being simulated.
 
 Successful commands are appended to `.pcbai/journal.jsonl` with inverse data. `undo` replays the newest inverse and appends an undo journal entry rather than rewriting history.
 
