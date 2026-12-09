@@ -294,7 +294,7 @@ def provider_for_project(project: Project) -> PartsProvider:
 
 def bom_lines_for_project(project: Project) -> tuple[list[BomLine], str | None]:
     graph = build_design_graph(project)
-    groups: dict[tuple[str, str, str | None], list[Component]] = {}
+    groups: dict[tuple[str, str, str | None, bool], list[Component]] = {}
     for component in graph.components.values():
         if not component.in_bom:
             continue
