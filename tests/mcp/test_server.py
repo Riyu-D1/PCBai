@@ -1,0 +1,244 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import anyio
+from pcbai_core.fab import evaluate_gate, write_gate_report
+from pcbai_core.models import GateReport, GateStatus
+from pcbai_core.parts import initialize_fixture_db
+from pcbai_mcp.server import create_server
+
+EXPECTED_TOOLS = {
+    "project_open",
+    "project_status",
+    "design_graph",
+    "component_get",
+    "net_get",
+    "render",
+    "check_run",
+    "erc_run",
+    "drc_run",
+    "commands_apply",
+    "undo",
+    "parts_search",
+    "parts_get",
+    "parts_alternatives",
+    "bom_fit",
+    "bom_export",
+    "cpl_export",
+    "gerbers_export",
+    "gate_run",
+    "gate_status",
+    "gate_sign",
+    "spec_validate",
+    "spec_expand",
+    "generate",
+    "route_run",
+    "pinmap_export",
+    "fab_review",
+    "library_import_lcsc",
+    "plan_read",
+    "plan_update",
+}
+
+
+def call_result(server: Any, name: str, arguments: dict[str, Any] | None = None) -> Any:
+    async def invoke() -> Any:
+        return await server.call_tool(name, arguments or {})
+
+    return anyio.run(invoke)
+
+
+def call(server: Any, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+    return call_result(server, name, arguments).structured_content
+
+
+def read_resource(server: Any, uri: str) -> str:
+    async def invoke() -> str:
+        contents = await server.read_resource(uri)
+        return list(contents)[0].content
+
+    return anyio.run(invoke)
+
+
+def open_project(server: Any, path: Path) -> None:
+    result = call(server, "project_open", {"path": str(path)})
+    assert result["ok"] is True, result
+
+
+def test_exact_tool_and_resource_inventory() -> None:
+    server = create_server()
+
+    async def invoke() -> tuple[set[str], set[str]]:
+        tools = await server.list_tools()
+        resources = await server.list_resources()
+        return {tool.name for tool in tools}, {str(resource.uri) for resource in resources}
+
+    tool_names, resource_uris = anyio.run(invoke)
+    assert tool_names == EXPECTED_TOOLS
+    assert resource_uris == {
+        "pcbai://project/plan",
+        "pcbai://project/gate-report",
+        "pcbai://project/findings",
+    }
+
+
+def test_project_state_graph_checks_plan_and_resources(mcp_project_dir: Path) -> None:
+    server = create_server()
+    assert call(server, "project_status")["error"]["code"] == "no_project"
+
+    open_project(server, mcp_project_dir)
+    status = call(server, "project_status")
+    assert status["ok"] is True
+    assert status["data"]["components"] == 2
+    assert status["data"]["nets"] == 2
+
+    graph = call(server, "design_graph")
+    assert graph["ok"] is True
+    assert sorted(graph["data"]["components"]) == ["C1", "R1"]
+    assert call(server, "component_get", {"ref": "R1"})["data"]["value"] == "10k"
+    assert call(server, "component_get", {"ref": "X1"})["error"]["code"] == "not_found"
+    assert len(call(server, "net_get", {"name": "GND"})["data"]["pins"]) == 2
+
+    check = call(server, "check_run")
+    assert check["ok"] is True
+    assert "summary" in check["data"]
+    assert (mcp_project_dir / ".pcbai" / "findings.json").exists()
+
+    update = call(server, "plan_update", {"patch": {"intent": "test board", "parts": {"provider": "fixture"}}})
+    assert update["ok"] is True
+    assert update["data"]["intent"] == "test board"
+    assert call(server, "plan_read")["data"]["parts"]["provider"] == "fixture"
+    assert "intent: test board" in read_resource(server, "pcbai://project/plan")
+    findings = json.loads(read_resource(server, "pcbai://project/findings"))
+    assert "summary" in findings
+    missing_gate = json.loads(read_resource(server, "pcbai://project/gate-report"))
+    assert missing_gate["error"]["code"] == "not_found"
+
+
+def test_commands_apply_and_undo_are_journaled(mcp_project_dir: Path) -> None:
+    server = create_server()
+    open_project(server, mcp_project_dir)
+
+    applied = call(
+        server,
+        "commands_apply",
+        {
+            "commands": [
+                {
+                    "type": "set_symbol_property",
+                    "params": {"ref": "R1", "key": "LCSC", "value": "C99999"},
+                }
+            ],
+            "actor": "agent:test",
+        },
+    )
+    assert applied["ok"] is True, applied
+    assert applied["data"]["applied"] == 1
+    assert "C99999" in (mcp_project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+
+    undone = call(server, "undo", {"actor": "agent:test"})
+    assert undone["ok"] is True
+    assert undone["data"]["command"]["type"] == "undo"
+    assert "C25804" in (mcp_project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+
+    bad = call(server, "commands_apply", {"commands": [{"type": "unknown", "params": {}}]})
+    assert bad["ok"] is False
+    assert bad["error"]["code"] == "command_failed"
+
+
+def test_parts_bom_cpl_and_pinmap_exports(mcp_project_dir: Path, tmp_path: Path) -> None:
+    db = mcp_project_dir / "parts.sqlite"
+    initialize_fixture_db(
+        db,
+        [
+            {
+                "lcsc": "C25804",
+                "mpn": "RC0603FR-0710KL",
+                "manufacturer": "YAGEO",
+                "description": "10k resistor 0603",
+                "package": "0603",
+                "category": "Resistors",
+                "library_type": "Basic",
+                "stock": 100,
+                "price_tiers_json": json.dumps([{"qty": 1, "usd": 0.001}]),
+                "datasheet_url": "https://example.invalid/datasheet.pdf",
+                "pin_count": 2,
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "source_url": "https://example.invalid/provenance",
+            }
+        ],
+    )
+    server = create_server()
+    open_project(server, mcp_project_dir)
+    assert call(server, "plan_update", {"patch": {"parts": {"provider": "fixture", "database": "parts.sqlite"}}})["ok"]
+
+    part = call(server, "parts_get", {"lcsc": "25804"})
+    assert part["ok"] is True
+    assert part["data"]["lcsc"] == "C25804"
+    search = call(server, "parts_search", {"query": "10k 0603"})
+    assert search["ok"] is True
+    assert search["data"]["parts"][0]["lcsc"] == "C25804"
+
+    fit = call(server, "bom_fit")
+    assert fit["ok"] is True
+    assert fit["data"]["summary"]["total"] == 2
+    r1_line = next(line for line in fit["data"]["lines"] if line["designators"] == ["R1"])
+    assert r1_line["fit"]["status"] == "fitted"
+
+    bom = call(server, "bom_export")
+    cpl = call(server, "cpl_export")
+    pinmap = call(server, "pinmap_export")
+    assert bom["ok"] is True and Path(bom["data"]["files"][0]).exists()
+    assert cpl["ok"] is True and Path(cpl["data"]["file"]).exists()
+    assert pinmap["ok"] is True
+    assert all(Path(path).exists() for path in pinmap["data"]["files"].values())
+
+
+def test_gate_sign_requires_exact_human_and_nonempty_name(mcp_project_dir: Path) -> None:
+    server = create_server()
+    open_project(server, mcp_project_dir)
+
+    assert call(server, "gate_sign", {"actor": "agent", "name": "Alice"})["error"]["code"] == "forbidden"
+    assert call(server, "gate_sign", {"actor": "human", "name": " "})["error"]["code"] == "invalid_arguments"
+
+    report = evaluate_gate(GateReport(project=str(mcp_project_dir)))
+    assert report.status == GateStatus.ready_for_signoff
+    write_gate_report(report, mcp_project_dir / "build" / "pcbai" / "gate-report.json")
+    signed = call(server, "gate_sign", {"actor": "human", "name": "Alice Example"})
+    assert signed["ok"] is True, signed
+    assert signed["data"]["report"]["status"] == "signed_off"
+    status = call(server, "gate_status")
+    assert status["ok"] is True
+    assert status["data"]["report"]["status"] == "signed_off"
+
+
+def test_unimplemented_generation_routing_and_library_tools_are_explicit(mcp_project_dir: Path) -> None:
+    server = create_server()
+    open_project(server, mcp_project_dir)
+    for name, args in {
+        "spec_validate": {"spec": {}},
+        "spec_expand": {"spec": {}},
+        "generate": {"spec": {}},
+        "route_run": {},
+        "library_import_lcsc": {"lcsc": "C25804"},
+    }.items():
+        raw = call_result(server, name, args)
+        result = raw.structured_content
+        assert raw.is_error is True
+        assert result["ok"] is False
+        assert result["error"]["code"] == "not_implemented"
+        assert "no result was fabricated" in result["error"]["message"]
+
+
+def test_fab_review_is_deterministic(mcp_project_dir: Path) -> None:
+    server = create_server()
+    open_project(server, mcp_project_dir)
+    result = call(server, "fab_review", {"text": "The annular ring near R1 is too small."})
+    assert result["ok"] is True
+    assert result["data"]["findings"][0]["ref"] == "R1"
+    assert "human" in result["data"]["draft_reply"]
+    assert call(server, "fab_review")["error"]["code"] == "invalid_arguments"

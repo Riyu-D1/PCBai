@@ -3,7 +3,7 @@ name = "pcbai-mcp"
 version = "0.1.0"
 description = "PCBai MCP stdio server"
 requires-python = ">=3.10"
-dependencies = ["pcbai-core", "mcp>=1.2,<2"]
+dependencies = ["pcbai-core", "mcp>=2,<3"]
 
 [project.scripts]
 pcbai-mcp = "pcbai_mcp.server:main"
