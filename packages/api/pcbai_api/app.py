@@ -10,15 +10,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
-import importlib
 import json
 import os
 import re
 import secrets
 from collections.abc import AsyncIterator, Callable
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import yaml
 from fastapi import Body, FastAPI, Query, Request
@@ -73,32 +73,6 @@ def respond(fn: Callable[[], Any]) -> JSONResponse:
             code = "not_found" if exc.__class__.__name__ == "ProjectError" else "backend_error"
             status = 404 if code == "not_found" else 500
         return JSONResponse(err(code, str(exc), {"type": exc.__class__.__name__}), status_code=status)
-
-
-def core_function(candidates: list[str]) -> Callable[..., Any] | None:
-    for dotted in candidates:
-        module_name, _, attr = dotted.rpartition(".")
-        try:
-            value = getattr(importlib.import_module(module_name), attr)
-        except (ImportError, AttributeError):
-            continue
-        if callable(value):
-            return cast(Callable[..., Any], value)
-    return None
-
-
-def not_implemented(command: str, candidates: list[str]) -> JSONResponse:
-    return JSONResponse(
-        err("not_implemented", f"The core implementation for '{command}' is not present in this checkout.", {"looked_for": candidates}),
-        status_code=501,
-    )
-
-
-def call_core(command: str, candidates: list[str], *args: Any) -> JSONResponse:
-    fn = core_function(candidates)
-    if fn is None:
-        return not_implemented(command, candidates)
-    return respond(lambda: fn(*args))
 
 
 def project(path: str | Path) -> Project:
@@ -376,39 +350,35 @@ def get_registered_validation(key: str) -> JSONResponse:
     return respond(work)
 
 
+def configured_parts_provider(p: Project) -> Any:
+    try:
+        return provider_from_project(p)
+    except Exception as project_error:
+        try:
+            return provider_from_environment()
+        except Exception as env_error:
+            raise PartsProviderError(f"{project_error}; environment fallback: {env_error}") from env_error
+
+
+def fitted_bom_lines(p: Project, variant: str | None = None) -> list[Any]:
+    from pcbai_core.parts import bom_lines_from_graph, fit_bom
+
+    graph = build_design_graph(p)
+    try:
+        provider = configured_parts_provider(p)
+    except PartsProviderError as provider_error:
+        lines = bom_lines_from_graph(graph, variant=variant)
+        return [
+            line.model_copy(update={"fit": line.fit.model_copy(update={"notes": [str(provider_error)]})})
+            for line in lines
+        ]
+    return fit_bom(graph, provider, variant=variant)
+
+
 @app.get("/projects/{key}/bom")
 def get_registered_bom(key: str, variant: str | None = None) -> JSONResponse:
     def work() -> Any:
-        try:
-            from pcbai_core.parts import (
-                bom_lines_from_graph,
-                fit_bom,
-                provider_from_environment,
-                provider_from_project,
-            )
-            from pcbai_core.parts.select import PartsProviderError
-        except ImportError as exc:
-            raise RuntimeError("not_implemented: BOM extraction backend is not present") from exc
-        p = project_from_key(key)
-        graph = build_design_graph(p)
-        lines = bom_lines_from_graph(graph, variant=variant)
-        provider_error: Exception | None = None
-        provider = None
-        try:
-            provider = provider_from_project(p)
-        except PartsProviderError as project_error:
-            provider_error = project_error
-            try:
-                provider = provider_from_environment()
-                provider_error = None
-            except PartsProviderError as env_error:
-                provider_error = PartsProviderError(f"{project_error}; environment fallback: {env_error}")
-        if provider is None:
-            return [
-                line.model_copy(update={"fit": line.fit.model_copy(update={"notes": [str(provider_error)]})})
-                for line in lines
-            ]
-        return fit_bom(graph, provider, variant=variant)
+        return fitted_bom_lines(project_from_key(key), variant=variant)
 
     return respond(work)
 
@@ -925,56 +895,121 @@ def export_gerbers(path: str, output: str | None = None) -> JSONResponse:
 
 @app.post("/parts")
 def resolve_parts(path: str) -> JSONResponse:
-    return call_core("parts", ["pcbai_core.parts.resolve.resolve_parts", "pcbai_core.parts.resolve_parts"], project(path))
+    return respond(lambda: fitted_bom_lines(project(path)))
 
 
 @app.post("/bom")
 def generate_bom(path: str, output: str | None = None) -> JSONResponse:
-    return call_core("bom", ["pcbai_core.fab.bom.generate_bom", "pcbai_core.fab.generate_bom"], project(path), Path(output) if output else None)
+    def work() -> Any:
+        from pcbai_core.fab.project import export_bom
+
+        p = project(path)
+        target = Path(output) if output else p.path / "build" / "pcbai" / "order" / "BOM.csv"
+        return export_bom(p, target, configured_parts_provider(p))
+
+    return respond(work)
 
 
 @app.post("/cpl")
 def generate_cpl(path: str, output: str | None = None) -> JSONResponse:
-    return call_core("cpl", ["pcbai_core.fab.cpl.generate_cpl", "pcbai_core.fab.generate_cpl"], project(path), Path(output) if output else None)
+    def work() -> Any:
+        from pcbai_core.fab.project import export_cpl
+
+        p = project(path)
+        target = Path(output) if output else p.path / "build" / "pcbai" / "order" / "CPL.csv"
+        return export_cpl(p, target)
+
+    return respond(work)
 
 
 @app.post("/gate")
-def evaluate_gate(path: str) -> JSONResponse:
-    return call_core("gate", ["pcbai_core.validators.gate.evaluate_gate", "pcbai_core.validators.evaluate_gate"], project(path))
+def evaluate_gate(path: str, boards: int = 5, margin: float = 0.2) -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.fab.gate import run_gate
+
+        if boards < 1:
+            raise ValueError("boards must be at least 1")
+        if margin < 0:
+            raise ValueError("margin must not be negative")
+        return run_gate(project(path), boards=boards, margin=margin, write_artifacts=True)
+
+    return respond(work)
 
 
 @app.post("/generate")
-def generate_design(path: str, spec_file: str | None = None) -> JSONResponse:
-    return call_core("generate", ["pcbai_core.gen.generate.generate_design", "pcbai_core.gen.generate_design"], project(path), Path(spec_file) if spec_file else None)
+def generate_design(path: str, spec_file: str, overwrite: bool = False) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.commands.generation import GenerateProjectCommand
+        from pcbai_core.commands.journal import apply_command
+
+        spec_path = Path(spec_file).expanduser()
+        if not spec_path.exists():
+            raise FileNotFoundError(f"spec file not found: {spec_path}")
+        command = GenerateProjectCommand(spec_path.read_text(encoding="utf-8"), overwrite=overwrite)
+        entry = apply_command(Path(path).expanduser(), command, actor="human:api")
+        result = dict(command.result or {})
+        result["journal_entry_id"] = entry.command.id
+        return result
+
+    return respond(work)
 
 
 @app.post("/route")
 def route_board(path: str, router: str = "auto") -> JSONResponse:
-    return call_core("route", ["pcbai_core.route.route_board", "pcbai_core.routing.route.route_board"], project(path), router)
+    def work() -> dict[str, Any]:
+        from pcbai_core.commands.journal import apply_command
+        from pcbai_core.commands.pcb import RouteNetCommand
+
+        command = RouteNetCommand(router=router)
+        entry = apply_command(Path(path).expanduser(), command, actor="human:api")
+        result = dict(command.result or {})
+        result["journal_entry_id"] = entry.command.id
+        return result
+
+    return respond(work)
 
 
 @app.get("/pinmap")
 def pinmap(path: str = Query(...)) -> JSONResponse:
-    candidates = ["pcbai_core.firmware.pinmap.generate_pinmap", "pcbai_core.firmware.generate_pinmap"]
-    fn = core_function(candidates)
-    if fn:
-        return respond(lambda: fn(project(path)))
+    def work() -> dict[str, Any]:
+        from pcbai_core.firmware.pinmap import build_pinmap, infer_mcu_ref
 
-    def fallback() -> dict[str, Any]:
         graph = build_design_graph(project(path))
-        return {name: [pin.model_dump(mode="json") for pin in net.pins] for name, net in graph.nets.items()}
+        rows = build_pinmap(graph)
+        return {"mcu_ref": infer_mcu_ref(graph), "rows": rows}
 
-    return respond(fallback)
+    return respond(work)
 
 
 @app.post("/fab-review")
-def fab_review(path: str, notes: str | None = None) -> JSONResponse:
-    return call_core("fab-review", ["pcbai_core.review.fab.review_fab_feedback", "pcbai_core.review.review_fab_feedback"], project(path), Path(notes) if notes else None)
+def fab_review(path: str, notes: str) -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.review.fab_review import parse_fab_review, parse_fab_review_file
+
+        candidate = Path(notes).expanduser()
+        if candidate.exists():
+            return parse_fab_review_file(candidate)
+        return parse_fab_review(notes)
+
+    return respond(work)
 
 
 @app.get("/library")
 def inspect_library(action: str = "list", query: str | None = None) -> JSONResponse:
-    return call_core("library", ["pcbai_core.gen.library.inspect_library", "pcbai_core.blocks.inspect_library"], action, query)
+    def work() -> Any:
+        from pcbai_core.gen.blocks import GENERATORS, block_ports, expand_block
+
+        if action == "list":
+            return {"block_types": sorted(GENERATORS)}
+        if not query:
+            raise ValueError("query is required for library ports/expand actions")
+        if action == "ports":
+            return {"block_type": query, "ports": sorted(block_ports(query, {}))}
+        if action == "expand":
+            return asdict(expand_block(query, "api", {}))
+        raise ValueError("action must be one of list, ports, or expand")
+
+    return respond(work)
 
 
 @app.get("/journal")
@@ -988,10 +1023,3 @@ def read_journal(path: str = Query(...)) -> JSONResponse:
         return {"journal": jp, "entries": entries}
 
     return respond(work)
-
-
-@app.post("/release")
-def create_release(path: str, signoff: str | None = None) -> JSONResponse:
-    if not signoff:
-        return JSONResponse(err("signoff_required", "Release requires explicit human signoff."), status_code=400)
-    return call_core("release", ["pcbai_core.fab.release.create_release", "pcbai_core.fab.create_release"], project(path), signoff)

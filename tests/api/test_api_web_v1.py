@@ -243,3 +243,30 @@ def test_bom_uses_configured_fixture_provider_and_preserves_provenance(tmp_path:
     variant_r1 = next(line for line in variant_response.json()["data"] if line["designators"] == ["R1"])
     assert variant_r1["lcsc"] == "C999999"
     assert variant_r1["fit"]["status"] == "unfitted"
+
+
+def test_legacy_pinmap_library_and_fab_review_endpoints_are_real(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    example = Path(__file__).parents[2] / "examples" / "fast-test"
+
+    pinmap = client.get("/pinmap", params={"path": str(example)}, headers=auth())
+    assert pinmap.status_code == 200, pinmap.text
+    pin_rows = pinmap.json()["data"]["rows"]
+    assert pin_rows
+    assert {"net", "mcu_ref", "pin", "pin_name"} <= set(pin_rows[0])
+
+    library = client.get("/library", params={"action": "list"}, headers=auth())
+    assert library.status_code == 200, library.text
+    assert "usbc_sink_5v" in library.json()["data"]["block_types"]
+    ports = client.get("/library", params={"action": "ports", "query": "usbc_sink_5v"}, headers=auth())
+    assert ports.status_code == 200, ports.text
+    assert "VBUS" in ports.json()["data"]["ports"]
+
+    review = client.post(
+        "/fab-review",
+        params={"path": str(example), "notes": "Minimum trace is too small near U1."},
+        headers=auth(),
+    )
+    assert review.status_code == 200, review.text
+    findings = review.json()["data"]
+    assert findings[0]["proposed_action"]
