@@ -7,10 +7,12 @@ when a core backend is not present. It binds to localhost by default via the CLI
 from __future__ import annotations
 
 import importlib
+import os
+import secrets
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
@@ -95,6 +97,52 @@ def project_payload(path: str) -> dict[str, Any]:
         "project_file": p.pro_path,
         "config": p.pcbai_yaml,
     }
+
+
+def api_token() -> str:
+    configured = os.environ.get("PCBAI_API_TOKEN")
+    if configured:
+        return configured
+    token_file = Path.home() / ".pcbai" / "api-token"
+    if token_file.exists():
+        return token_file.read_text(encoding="utf-8").strip()
+    token_file.parent.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_urlsafe(32)
+    token_file.write_text(token + "\n", encoding="utf-8")
+    try:
+        token_file.chmod(0o600)
+    except OSError:
+        pass
+    return token
+
+
+def token_matches(candidate: str | None) -> bool:
+    return bool(candidate) and secrets.compare_digest(candidate, api_token())
+
+
+@app.middleware("http")
+async def require_local_token(request: Request, call_next):
+    if request.url.path in {"/health", "/auth/session"}:
+        return await call_next(request)
+    auth = request.headers.get("authorization", "")
+    bearer = auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else None
+    cookie_token = request.cookies.get("pcbai_token")
+    if token_matches(bearer) or token_matches(cookie_token):
+        return await call_next(request)
+    return JSONResponse(err("unauthorized", "A valid PCBai API token is required."), status_code=401)
+
+
+@app.post("/auth/session")
+async def create_auth_session(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not token_matches(str(body.get("token", ""))):
+        return JSONResponse(err("unauthorized", "Invalid PCBai API token."), status_code=401)
+    response = JSONResponse(ok({"authenticated": True}))
+    response.set_cookie("pcbai_token", api_token(), httponly=True, samesite="strict")
+    return response
 
 
 @app.get("/health")

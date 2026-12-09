@@ -389,6 +389,10 @@ def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8765),
     except ImportError as exc:
         emit(failure(SurfaceError("missing_dependency", "uvicorn is not installed; install pcbai-api.")), True)
         return
+    from pcbai_api.app import api_token
+
+    typer.echo(f"PCBai API token: {api_token()}")
+    typer.echo("Paste this token into the web app sign-in screen. Set PCBAI_API_TOKEN to use a fixed token.")
     uvicorn.run("pcbai_api.app:app", host=host, port=port, reload=False)
 
 

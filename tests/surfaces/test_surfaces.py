@@ -72,3 +72,27 @@ def test_fastapi_health_importable() -> None:
     response = TestClient(api_app).get("/health")
     assert response.status_code == 200
     assert response.json()["ok"] is True
+
+
+def test_fastapi_project_endpoints_require_token(monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
+    from pcbai_api.app import app as api_app
+
+    client = TestClient(api_app)
+    assert client.get("/project", params={"path": "/missing"}).status_code == 401
+    assert client.get("/project", params={"path": "/missing"}, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/project", params={"path": "/missing"}, headers={"Authorization": "Bearer test-token"}).status_code == 404
+
+
+def test_fastapi_auth_session_sets_cookie(monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
+    from pcbai_api.app import app as api_app
+
+    client = TestClient(api_app)
+    assert client.post("/auth/session", json={"token": "wrong"}).status_code == 401
+    assert client.post("/auth/session", json={"token": "test-token"}).status_code == 200
+    assert client.get("/project", params={"path": "/missing"}).status_code == 404
