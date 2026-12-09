@@ -111,7 +111,7 @@ def run_router(
     width: float,
     height: float,
     timeout_s: int = 120,
-    max_steps: int = 200000,
+    max_steps: int = 1000000,
 ) -> BridgeOutcome:
     def unavailable(message: str) -> BridgeOutcome:
         return BridgeOutcome(
