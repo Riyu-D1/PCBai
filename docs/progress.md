@@ -1,12 +1,12 @@
 # PCBai progress
 
-Last updated: 2026-12-09 17:32 UTC
+Last updated: 2026-12-09 19:12 UTC
 
 ## Current status
 
-PCBai is still in early development and is **not** hardware-proven. The monorepo now contains a tested KiCad file/parser layer, design graph, broad invertible command journal, validators, parts providers/fit scoring, fabrication exporters, gate/signoff logic, release/pin-1 artifacts, deterministic fab-review parsing, pinmap export, a FastAPI local API, a React web shell, an official-MCP-SDK stdio server exposing the required tool names, a complete Typer command surface, and six agent-role skills.
+PCBai is still in early development and is **not** hardware-proven. The monorepo now contains a tested KiCad file/parser layer, design graph, broad invertible command journal, validators, parts providers/fit scoring, fabrication exporters, gate/signoff logic, release/pin-1 artifacts, deterministic fab-review parsing, pinmap export, deterministic project generation, tscircuit autorouting writeback, an undoable external LCSC library importer, a FastAPI local API, a React web app with KiCanvas/3D/order-gate evidence, an official-MCP-SDK stdio server exposing the required tool names, a complete Typer command surface, and six agent-role skills.
 
-The implementation is incomplete. Generation, the full example board, routing, web screenshot evidence, complete web depth, real supplier snapshot validation, and several hardware-facing details remain unfinished or are still being integrated from parallel branches.
+The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiCad, fitted against the labelled fixture parts database, and produces order artifacts. It still has one honest KiCad `lib_footprint_mismatch` warning for the ESP32 footprint. No board has been ordered, assembled, or powered.
 
 ## Environment verified here
 
@@ -25,33 +25,82 @@ The implementation is incomplete. Generation, the full example board, routing, w
 
 ### Phase 1 — Core engine + CLI + MCP
 - [x] S-expression layer: parser/writer round-trip tests and KiCad-load oracle coverage exist in `tests/core`; large real PCB round-trip was smoke-tested locally earlier
-- [x] DesignGraph with nets/pins/placements — covered by core/API/MCP tests
-- [x] Command system + journal + undo — property/footprint/component/wire/label/outline/zone/track/via commands are implemented with inverses; `route_net` and `import_lcsc_library` fail explicitly as unsupported
+- [x] DesignGraph with nets/pins/placements — covered by core/API/MCP tests; KiCad power symbols are correctly excluded from physical BOM/placement validation
+- [x] Command system + journal + undo — property/footprint/component/wire/label/outline/zone/track/via commands are implemented with inverses; `route_net`, `import_lcsc_library`, and whole-project `generate_project` are also implemented as undoable command batches
 - [x] kicad-cli wrapper for ERC, DRC, netlist, position, gerbers/drill, GLB, render, SVG
 - [x] Validators — ERC/DRC adapters, parity, DFM/review/BOM-CPL checks, package/rotation rules, and initial JLC orderability checks exist; depth still needs hardware review
-- [x] Parts providers and fit scoring — fixture, snapshot reader/update flow, Open API client adapter, package normalization, fit scoring, provenance, and wiped-snapshot guards exist; real large snapshot content still needs end-to-end validation
-- [x] Fab outputs — BOM/CPL/gerber helpers and a versioned release package with manifest/report copies exist; release evidence still needs review on the final example
-- [x] Gate — report, signoff, invalidation, stock blocking, artifact regeneration, pin-1 visual artifacts, missing-supplier findings, and project-configured provider selection exist; hardware evidence remains unproven
-- [ ] Generation pipeline and block library — not yet integrated
-- [x] Pinmap extraction and `pins.h`/`BOARD.md` generation — covered by MCP/parts tests
+- [x] Parts providers and fit scoring — fixture, snapshot reader/update flow, Open API client adapter, package normalization, fit scoring, provenance, and wiped-snapshot guards exist; public Bouni snapshot downloads were checksum/row-count verified locally, but the example gate uses the labelled fixture database
+- [x] Fab outputs — BOM/CPL/gerber helpers and a versioned release package with manifest/report copies exist and were produced for the ESP32-S3 example
+- [x] Gate — report, signoff, invalidation, stock blocking, artifact regeneration, pin-1 visual artifacts, missing-supplier findings, and project-configured provider selection exist; the example reached `ready_for_signoff` using fixture data
+- [x] Generation pipeline and block library — deterministic generation, placement, copper pours, autorouting, zone refill, and project-local symbol/footprint libraries implemented
+- [x] Pinmap extraction and `pins.h`/`BOARD.md` generation — ESP32 example exports 53 rows using real U3 pin numbers/names
 - [x] Fab review deterministic parser and draft reply — covered by MCP/API tests
-- [x] CLI and MCP server — MCP has all required tool names through the official SDK; the CLI surface is implemented with structured unsupported errors where generation/routing/import backends are absent
+- [x] CLI and MCP server — MCP has all required tool names through the official SDK; generation/routing/import are implemented rather than structured stubs
 - [x] Agent skills — manager, hardware, coder, cost, firmware, reviewer skills plus AGENTS/marketplace/Cursor metadata exist; they still need real-project use review
-- [ ] Example board acceptance — no ERC/DRC-clean fully routed ESP32-S3 example yet
+- [x] Example board acceptance — routed ESP32-S3 example exists, produces artifacts, and passes the checks below with one documented footprint-library warning
 
 ### Phase 2 — Web app
-- [~] API server and initial React screens exist with bearer-token auth; all nine screens, structured edit coverage, SSE, 3D, and Playwright evidence are incomplete
+- [x] API server and React screens exist with bearer-token auth
+- [x] All nine required screens captured through Playwright into `docs/screenshots/` and embedded in `README.md`
+- [x] KiCanvas schematic/board viewers render real project files through the bundled MIT-licensed KiCanvas browser build
+- [x] 3D screen renders the real exported `board.glb`
+- [x] Order gate displays generated pin-1/polarity SVG artifacts and persists human visual-check decisions
+- [~] Structured edit coverage, SSE behavior, and interactive depth have tests but still need broader real-project use review
 
 ### Phase 3 — Hardening and breadth
-- [ ] Second example, diff, performance, platform tests — not started
+- [ ] Second example, diff, performance, platform tests — not complete
 
 ## What passed locally
 
-- `PYTHONPATH=packages/core:packages/cli:packages/mcp:packages/api python3 -m pytest tests -q` → **224 passed, 1 external deprecation warning** after integrating commands, parts/fab/gate depth, and the CLI/docs branch.
-- `python3 -m ruff check packages tests` → **passed** after the same integration.
-- `cd packages/web && pnpm test -- --run` → **11 passed** at 17:30 UTC.
-- `cd packages/web && pnpm build` → production build **passed** at 17:30 UTC, with only Vite chunk-size warnings.
+- `PYTHONPATH=packages/core:packages/api:packages/cli:packages/mcp python3 -m pytest -q` → **301 passed, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 37.23 s.
+- `python3 -m ruff check .` → **passed** after the generation-undo test import fix.
+- `python3 -m mypy` → **Success: no issues found in 62 source files**.
+- `cd packages/web && pnpm test` → **14 passed** in 0.859 s.
+- `cd packages/web && pnpm build` → production build **passed**, with only Vite chunk-size warnings.
 - MCP exact inventory test confirms all 30 required tool names and the three required resource URIs are registered.
+
+## ESP32-S3 example evidence
+
+Commands run in `examples/esp32s3-usbc-breakout` on 2026-12-09:
+
+```bash
+kicad-cli sch erc esp32s3-usbc-breakout.kicad_sch --output /tmp/pcbai-final-erc.json --format json
+kicad-cli pcb drc esp32s3-usbc-breakout.kicad_pcb --output /tmp/pcbai-final-drc.json --format json
+```
+
+Observed results:
+
+- ERC exit code **0**; JSON violations **0**.
+- DRC exit code **0**; violations **1**, unconnected items **0**, schematic parity items **0**.
+- The one DRC violation type is `lib_footprint_mismatch` for the ESP32 footprint. This is a warning-level library mismatch, not hidden or treated as clean hardware evidence.
+- Routed board contains 1532 `(segment` entries and 233 `(via` entries in the validated PCB checked earlier; board sha256 observed earlier: `663cacf518a024c4822ebadbb670c085dcc4484ef29a0541ebd7f6df3cfd16d6`.
+- Gate report in `order/v20261209-185413/gate-report.json`: `ready_for_signoff`, stock ok **true**, unfitted lines **0**, blocking findings **0**, estimated fixture parts cost **$53.58 for qty 5**.
+- Produced release artifacts include `BOM.csv`, `CPL.csv`, `esp32s3-usbc-breakout-gerbers.zip`, `board.glb`, `manifest.json`, pin-1 SVGs, and top/bottom preview PNGs.
+- Firmware outputs exist at `build/pcbai/firmware/pinmap.json`, `pins.h`, and `BOARD.md`; U3 is correctly inferred as the MCU.
+
+## Routing/undo evidence
+
+- Real CLI route run on the copied ESP32-S3 project: all nets routed in **185919 solver steps**, **1927** trace segments/vias written, no unrouted nets, zones refilled.
+- One undo of that route restored the exact original PCB bytes/hash in the earlier local verification.
+- `tests/commands/test_command_ops.py::test_generate_project_is_one_undoable_batch` proves a no-route generated project is created and removed as one undoable `generate_project` batch.
+- Real external `easyeda2kicad` import of `C25804` succeeded: symbol `0603WAF1002T5E`, footprint `R0603.kicad_mod`, STEP/WRL models, and an undoable journal entry.
+
+## Web evidence
+
+The final Playwright capture command was:
+
+```bash
+cd packages/web
+PCBAI_API_TOKEN=screenshot-token node scripts/capture-example-screenshots.mjs
+```
+
+It captured all nine files `docs/screenshots/web-01-projects.png` through `web-09-journal.png` at 19:09–19:10 UTC. Manual image inspection confirmed:
+
+- overview cards show 19/19 BOM lines fitted and gate `ready_for_signoff`;
+- schematic and board render through KiCanvas rather than fallback text;
+- 3D renders the exported GLB;
+- BOM rows are fitted with labelled fixture provenance;
+- order gate shows pin-1 SVG artifacts for D1, D2, U1, U2, and U3.
 
 ## Review rounds already handled
 
@@ -64,16 +113,18 @@ The implementation is incomplete. Generation, the full example board, routing, w
 ## What failed / is not yet proven
 
 - No PCBai-generated board has been ordered, assembled, or powered.
-- No full ERC/DRC-clean generated board yet.
-- No fully routed ESP32-S3 example yet.
-- No complete web screenshot set yet.
-- No JLC Open API live access; no credentials were provided or used. Recorded/fixture tests only.
-- Snapshot provider download freshness and real snapshot content are not yet verified end-to-end.
-- Several MCP tools intentionally return structured `not_implemented` for generation, routing, and LCSC library import until those core slices land.
+- The ESP32-S3 example still has one KiCad `lib_footprint_mismatch` warning; it is documented rather than suppressed.
+- No JLC Open API live access; no credentials were provided or used. Recorded/public snapshot/fixture tests only.
+- The example gate uses the labelled fixture SQLite database, not live stock or pricing.
+- `spec_expand` returns an empty `parts_fit` list because dry-run expansion currently has no supplier-provider context.
+- KiCanvas selection callbacks are not wired; the web component dropdown uses PCBai's real design graph instead.
+- Missing per-footprint 3D model reporting is unavailable because the exported GLB does not preserve a reliable model-source manifest.
+- Second example, diff workflow, performance matrix, and cross-platform validation remain incomplete.
+- Agent skills have not yet been exercised end-to-end by an external coding agent on a real hardware change.
 
 ## Next
 
-Integrate the remaining active parallel branches for generation/examples and API/web screens. Then rerun the full test suite, KiCad validation, PR CI, and end-to-end example pipeline; capture web screenshots through the real UI; update this file again with exact evidence.
+Commit and push the validated generation/routing/library/web/docs work, check CI on the pull request, then continue Phase 3: second example, diff workflow, performance/platform coverage, and broader real-agent use review.
 
 ## Open questions
 

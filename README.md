@@ -41,6 +41,23 @@ claude mcp add pcbai -- pcbai-mcp
 
 See `docs/cli.md`, `docs/mcp-tools.md`, and `docs/agents.md` for details.
 
+
+## Local web app evidence
+
+The React web app is local-first and uses bearer-token authentication for API and file assets. The images below are Playwright captures of the routed ESP32-S3 USB-C breakout example; they are evidence of the software UI, not proof that the board works.
+
+| Projects | Overview | Schematic |
+|---|---|---|
+| ![Projects](docs/screenshots/web-01-projects.png) | ![Overview](docs/screenshots/web-02-overview.png) | ![Schematic](docs/screenshots/web-03-schematic.png) |
+
+| Board | 3D | BOM and parts |
+|---|---|---|
+| ![Board](docs/screenshots/web-04-board.png) | ![3D](docs/screenshots/web-05-3d.png) | ![BOM and parts](docs/screenshots/web-06-bom-parts.png) |
+
+| Order gate | Fab review | Journal |
+|---|---|---|
+| ![Order gate](docs/screenshots/web-07-order-gate.png) | ![Fab review](docs/screenshots/web-08-fab-review.png) | ![Journal](docs/screenshots/web-09-journal.png) |
+
 ## Repository layout
 
 - `packages/core` — deterministic engine and data model

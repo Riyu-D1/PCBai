@@ -10,11 +10,11 @@
 }
 ```
 
-Failures use `ok: false`, structured `error.code/message/details`, and `isError=true` at the MCP layer. Missing core algorithms return `not_implemented`; the server does not invent results.
+Failures use `ok: false`, structured `error.code/message/details`, and `isError=true` at the MCP layer. Tools either perform the documented deterministic/external-process work or return an explicit structured failure; the server does not invent results.
 
 ## Evidence used in this document
 
-The example outputs below were actually produced on 2026-12-09 by instantiating `create_server()` and calling tools against the same temporary two-component KiCad test project documented in `docs/cli.md`. The project used a small SQLite **fixture** parts database with `example.invalid` provenance. Fixture values are not live stock or pricing. Long outputs are excerpts.
+The example outputs below were actually produced on 2026-12-09 by instantiating `create_server()`, by running the documented CLI commands, or by running the pytest suites cited in `docs/progress.md`. Project/BOM examples used a small SQLite **fixture** parts database with `example.invalid` provenance. Fixture values are not live stock or pricing. Long outputs are excerpts.
 
 ## Starting and registering the server
 
@@ -112,7 +112,7 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `check_run` | none | Runs deterministic parity/review/local checks and records findings. |
 | `erc_run` | none | Runs external KiCad ERC and adapts findings. |
 | `drc_run` | optional `schematic_parity` | Runs external KiCad DRC and adapts findings. |
-| `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Registered mutation types include component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zones, tracks, and vias. `route_net` and `import_lcsc_library` are registered but explicitly unsupported in this checkout. |
+| `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Registered mutation types include component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zones, tracks, vias, automatic routing, LCSC library import, and whole-project generation. |
 | `undo` | optional `actor` | Undoes newest successful invertible command. |
 | `parts_search` | `query`, optional `limit` | Searches project-configured fixture/snapshot/JLC provider. |
 | `parts_get` | `lcsc` | Gets exact part or `not_found`. |
@@ -124,15 +124,15 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `gate_run` | none | Runs supported validators and writes gate report. |
 | `gate_status` | optional `report_path` | Reads report and signoff validity. |
 | `gate_sign` | `actor`, `name`, optional `report_path` | Requires exact `actor: "human"` and non-empty name; agents are forbidden. |
-| `spec_validate` | optional `spec`/`spec_file` | Always `not_implemented` in this checkout. |
-| `spec_expand` | optional `spec`/`spec_file` | Always `not_implemented` in this checkout. |
-| `generate` | optional `spec`/`spec_file` | Always `not_implemented` in this checkout. |
-| `route_run` | optional `router` | Always `not_implemented` in this checkout. |
+| `spec_validate` | optional `spec`/`spec_file` | Validates the generation spec and returns `{ok, errors[]}`. |
+| `spec_expand` | optional `spec`/`spec_file` | Dry-run expansion to `{components, nets, power_nets, parts_fit, warnings}`; `parts_fit` is empty in v1 because expansion has no supplier-provider context. |
+| `generate` | optional `spec`/`spec_file`, `out_dir`, `route`, `overwrite` | Generates a real KiCad project as one undoable `generate_project` journal command. |
+| `route_run` | optional `router` | Runs the tscircuit autorouter bridge on a generated project, writes tracks/vias, refills zones, and journals one undoable `route_net` command. |
 | `pinmap_export` | optional `output_dir`, `mcu_ref` | Writes `pinmap.json`, `pins.h`, `BOARD.md`. |
 | `fab_review` | `text` or `path`, optional `output` | Deterministic fab-message findings plus human-review draft. |
-| `library_import_lcsc` | `lcsc`, optional `output_dir` | Always `not_implemented` in this checkout. |
-| `plan_read` | none | Reads `pcbai.yaml`; this is not the separate `.pcbai/PLAN.md` workflow document. |
-| `plan_update` | `patch`, optional `merge` | Deep-merge updates `pcbai.yaml`. |
+| `library_import_lcsc` | `lcsc`, optional `output_dir`, `overwrite` | Runs external `easyeda2kicad` as a separate executable and journals one undoable `import_lcsc_library` command. |
+| `plan_read` | none | Reads the single agent-coordination plan `.pcbai/PLAN.md`. |
+| `plan_update` | `section`, `content`, optional `actor`, `append` | Updates `.pcbai/PLAN.md`; non-manager actors are append-only. |
 
 ## Session workflow
 
@@ -350,31 +350,89 @@ Actual output excerpt:
 }
 ```
 
-## Explicitly unavailable tools
+## Generation, routing, and library-import evidence
 
-Actual `spec_validate` output:
+Actual `spec_validate` output for `examples/fast-test/spec.yaml` on 2026-12-09:
 
 ```json
 {
-  "error": {
-    "code": "not_implemented",
-    "details": {
-      "feature": "spec_validate"
-    },
-    "message": "spec_validate is not implemented in pcbai-core yet; no result was fabricated."
-  },
-  "ok": false
+  "ok": true,
+  "data": {"ok": true, "errors": [], "spec_version": 1, "blocks": 3},
+  "error": null
 }
 ```
 
-`spec_expand`, `generate`, `route_run`, and `library_import_lcsc` return equivalent structured `not_implemented` failures in this checkout.
+Actual `spec_expand` output excerpt for the same spec:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "components": [
+      {"ref": "J1", "value": "USB_C_Receptacle", "footprint": "USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal", "lcsc": "C5184243", "block": "usb"}
+    ],
+    "nets": {"usb_D+": [["J1", "A6"], ["J1", "B6"], ["U1", "1"]]},
+    "power_nets": ["+3V3", "+5V", "GND"],
+    "parts_fit": [],
+    "warnings": []
+  },
+  "error": null
+}
+```
+
+Actual `generate` no-route output excerpt for the same spec:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "project": "/tmp/pcbai-mcp-docgen",
+    "files": ["fast-test.kicad_sch", "fast-test.kicad_pcb", "fast-test.kicad_pro", "pcbai.kicad_sym", "pcbai.pretty", "sym-lib-table", "fp-lib-table"],
+    "warnings": ["copper zones refilled"],
+    "findings": [],
+    "unrouted_nets": ["+3V3", "+5V", "GND", "led_led_a", "usb_CC1", "usb_CC2", "usb_D+", "usb_D-"],
+    "router": null,
+    "journal_entry": {"command": {"type": "generate_project"}, "result": "ok"}
+  },
+  "error": null
+}
+```
+
+Actual CLI `route_net` output excerpt on the routed ESP32-S3 example (the MCP tool returns the same command result shape with actor `agent:mcp`):
+
+```json
+{
+  "ok": true,
+  "router": "tscircuit",
+  "segments_and_vias": 1927,
+  "unrouted_nets": [],
+  "zones_refilled": true,
+  "messages": ["all nets routed in 185919 solver steps", "copper zones refilled", "router wrote 1927 trace segments/vias"]
+}
+```
+
+Actual CLI `library import-lcsc C25804` output excerpt (the MCP tool returns the same command result shape with actor `agent:mcp`):
+
+```json
+{
+  "ok": true,
+  "data": {
+    "converter": "easyeda2kicad",
+    "lcsc": "C25804",
+    "symbols": ["0603WAF1002T5E"],
+    "footprints": ["/tmp/pcbai-libdoc/C25804/C25804.pretty/R0603.kicad_mod"],
+    "models": ["R0603.step", "R0603.wrl"],
+    "journal_entry": {"command": {"type": "import_lcsc_library"}, "result": "ok"}
+  }
+}
+```
 
 ## Resources
 
 The server exposes exactly these resources:
 
-- `pcbai://project/plan` — YAML serialization of `pcbai.yaml`;
+- `pcbai://project/plan` — Markdown content of `.pcbai/PLAN.md`;
 - `pcbai://project/gate-report` — gate report JSON or structured not-found JSON;
 - `pcbai://project/findings` — consolidated findings summary written by check/gate tools.
 
-These resources do not replace the workflow's human-readable `<project>/.pcbai/PLAN.md`; `plan_read` and the plan resource currently concern `pcbai.yaml` only.
+The plan resource and plan tools both concern the workflow's human-readable `<project>/.pcbai/PLAN.md`; project metadata remains in `pcbai.yaml`.

@@ -12,13 +12,13 @@ PCBai is original MIT-licensed code. This file tracks external projects whose be
 - Uvicorn — BSD-3-Clause — ASGI server.
 - MCP Python SDK — MIT — Model Context Protocol server.
 - React/Vite/TypeScript/three.js — MIT — web application stack.
-- KiCanvas — MIT — browser KiCad viewer embedded as a dependency when the web app is built.
+- KiCanvas — MIT — browser KiCad viewer bundled in `packages/web/public/kicanvas/` from upstream commit `b031159eb74aaa7eef2b026fd85d35bc05ff2095`; upstream license included beside it.
 
 ## External processes, never vendored or linked
 
 - KiCad — GPL-3.0 — `kicad-cli` is invoked as an external executable.
 - Freerouting — GPL-3.0 — optional external executable.
-- easyeda2kicad — AGPL-3.0 — optional external executable used only through its CLI.
+- easyeda2kicad — MIT — optional external executable used only through its CLI.
 
 ## Referenced open-source rule/format sources
 
