@@ -139,6 +139,10 @@ def test_mcp_commands_use_open_project_file_hint_and_undo_rejects_shared_directo
     copy_fast_test_project(source, target, "zeta")
     shutil.copyfile(source / "pcbai.yaml", target / "pcbai.yaml")
     shutil.copyfile(source / "fp-lib-table", target / "fp-lib-table")
+    # Project files are optional in PCBai's reader; stem detection must not
+    # depend on .kicad_pro files being present.
+    (target / "alpha.kicad_pro").unlink()
+    (target / "zeta.kicad_pro").unlink()
     alpha_before = (target / "alpha.kicad_sch").read_text(encoding="utf-8")
 
     server = create_server()

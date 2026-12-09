@@ -539,9 +539,13 @@ def require_unambiguous_command_target(p: Any) -> None:
     so the safe behavior is an explicit error until commands carry a project
     hint through the journal layer.
     """
-    pros = sorted(p.path.glob("*.kicad_pro"))
-    if len(pros) > 1:
-        names = ", ".join(path.name for path in pros)
+    stems = sorted({
+        path.name[: -len(suffix)]
+        for suffix in (".kicad_sch", ".kicad_pcb", ".kicad_pro")
+        for path in p.path.glob(f"*{suffix}")
+    })
+    if len(stems) > 1:
+        names = ", ".join(stems)
         raise ValueError(
             f"commands are disabled in a directory with multiple KiCad projects ({names}); "
             "move each project into its own directory before editing through PCBai"

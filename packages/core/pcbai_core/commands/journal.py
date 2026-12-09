@@ -31,10 +31,18 @@ def command_journal_root(root: Path) -> Path:
     return path.parent if path.suffix in KICAD_PROJECT_SUFFIXES else path
 
 
+def project_file_stems(root: Path) -> set[str]:
+    stems: set[str] = set()
+    for suffix in KICAD_PROJECT_SUFFIXES:
+        for path in root.glob(f"*{suffix}"):
+            stems.add(path.name[: -len(suffix)])
+    return stems
+
+
 def reject_ambiguous_undo_root(root: Path) -> None:
-    projects = sorted(root.glob("*.kicad_pro"))
-    if len(projects) > 1:
-        names = ", ".join(path.name for path in projects)
+    stems = sorted(project_file_stems(root))
+    if len(stems) > 1:
+        names = ", ".join(stems)
         raise JournalError(
             f"undo is disabled in a directory with multiple KiCad projects ({names}); "
             "move each project into its own directory so inverse chains stay unambiguous"
