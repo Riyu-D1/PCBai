@@ -23,3 +23,27 @@ def test_kikit_missing_executable_is_an_honest_error(tmp_path):
 def test_interactive_bom_missing_executable_is_an_honest_error(tmp_path):
     with pytest.raises(IntegrationError, match="generate_interactive_bom failed|No such file"):
         export_interactive_bom(project(tmp_path), tmp_path / "ibom", executable=tmp_path / "missing-ibom")
+
+
+def ibom_stub(tmp_path: Path) -> Path:
+    script = tmp_path / "ibom-stub"
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        "out = Path(sys.argv[sys.argv.index('--dest-dir') + 1])\n"
+        "out.mkdir(parents=True, exist_ok=True)\n"
+        "(out / (Path(sys.argv[1]).stem + '.html')).write_text('<html></html>')\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return script
+
+
+def test_interactive_bom_relative_output_resolves_against_caller_cwd(tmp_path, monkeypatch):
+    caller_cwd = tmp_path / "caller"
+    caller_cwd.mkdir()
+    monkeypatch.chdir(caller_cwd)
+    result = export_interactive_bom(project(tmp_path), "relative-ibom", executable=ibom_stub(tmp_path))
+    assert result["html"] == (caller_cwd / "relative-ibom" / "demo.html").resolve()
+    assert result["html"].exists()

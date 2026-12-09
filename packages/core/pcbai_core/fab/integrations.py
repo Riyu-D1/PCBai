@@ -78,7 +78,7 @@ def export_interactive_bom(
 ) -> dict[str, Any]:
     """Generate a self-contained InteractiveHtmlBom page."""
     exe = Path(executable) if executable else _executable("PCBAI_INTERACTIVE_HTML_BOM", "generate_interactive_bom")
-    target_dir = Path(output_dir)
+    target_dir = Path(output_dir).expanduser().resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
     before = set(target_dir.glob("*.html"))
     _run(
