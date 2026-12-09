@@ -1,0 +1,64 @@
+name: kicad
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  kicad-cli-smoke:
+    runs-on: ubuntu-latest
+    container:
+      image: kicad/kicad:10.0-full
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Verify KiCad executable
+        run: |
+          kicad-cli version
+          kicad-cli sch erc --help >/dev/null
+          kicad-cli pcb drc --help >/dev/null
+          kicad-cli pcb export pos --help >/dev/null
+
+      - name: Exercise KiCad JSON reports on blank templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          workdir="$(mktemp -d)"
+          cp packages/core/pcbai_core/kicad/templates/blank.kicad_sch "$workdir/blank.kicad_sch"
+          cp packages/core/pcbai_core/kicad/templates/blank.kicad_pcb "$workdir/blank.kicad_pcb"
+          kicad-cli sch erc --format json --output "$workdir/erc.json" "$workdir/blank.kicad_sch"
+          kicad-cli pcb drc --format json --output "$workdir/drc.json" "$workdir/blank.kicad_pcb"
+          python - "$workdir" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          root = pathlib.Path(sys.argv[1])
+          erc = json.loads((root / "erc.json").read_text())
+          drc = json.loads((root / "drc.json").read_text())
+          assert erc["coordinate_units"] == "mm"
+          assert drc["coordinate_units"] == "mm"
+          assert "violations" in erc
+          assert "violations" in drc
+          print("KiCad JSON smoke passed; this only proves report generation, not board correctness.")
+          PY

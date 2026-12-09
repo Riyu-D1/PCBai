@@ -1,0 +1,69 @@
+name: e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "examples/**"
+      - "packages/**"
+      - "action.yml"
+      - ".github/workflows/e2e.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  example-projects:
+    runs-on: ubuntu-latest
+    container:
+      image: kicad/kicad:10.0-full
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Install PCBai packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e packages/core -e packages/cli
+
+      - name: Check example projects when present
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          examples=(examples/*)
+          if [ ${#examples[@]} -eq 0 ]; then
+            echo "No examples exist yet; end-to-end example validation is not applicable."
+            exit 0
+          fi
+          for example in "${examples[@]}"; do
+            [ -d "$example" ] || continue
+            echo "Checking $example"
+            pcbai check "$example" --json
+          done
+
+      - name: Build web e2e prerequisites when present
+        shell: bash
+        run: |
+          if [ -f pnpm-lock.yaml ] && [ -f packages/web/package.json ]; then
+            pnpm install --frozen-lockfile
+            pnpm --filter pcbai-web build
+          else
+            echo "Web package or lockfile absent; web end-to-end checks are not applicable."
+          fi
