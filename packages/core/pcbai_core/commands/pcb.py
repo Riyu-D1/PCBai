@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 from pathlib import Path
 from typing import Any
@@ -147,7 +148,22 @@ class RouteNetCommand(BaseCommand):
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
         project = open_project(root)
-        return {"pcb_text": project.pcb_path.read_text(encoding="utf-8")}
+        return {"pcb_bytes_b64": base64.b64encode(project.pcb_path.read_bytes()).decode("ascii")}
+
+    def _restore_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("route command has no recorded inverse")
+        project = open_project(root)
+        encoded = self.inverse.get("pcb_bytes_b64")
+        if isinstance(encoded, str):
+            project.pcb_path.write_bytes(base64.b64decode(encoded))
+            return
+        # Journals written before byte-exact route inverses only have text.
+        # They still restore design content, though not CRLF byte endings.
+        if "pcb_text" in self.inverse:
+            project.pcb_path.write_text(str(self.inverse["pcb_text"]), encoding="utf-8")
+            return
+        raise CommandError("route command has no recorded PCB inverse")
 
     def apply(self, root: Path) -> None:
         if self.router not in {"auto", "tscircuit", "freerouting"}:
@@ -164,15 +180,11 @@ class RouteNetCommand(BaseCommand):
             # so the pre-route PCB must be restored immediately; an error
             # journal entry is not undoable and must not be the only recovery
             # mechanism.
-            project = open_project(root)
-            project.pcb_path.write_text(str(self.inverse["pcb_text"]), encoding="utf-8")
+            self._restore_inverse(root)
             raise
 
     def apply_inverse(self, root: Path) -> None:
-        if self.inverse is None or "pcb_text" not in self.inverse:
-            raise CommandError("route command has no recorded PCB inverse")
-        project = open_project(root)
-        project.pcb_path.write_text(str(self.inverse["pcb_text"]), encoding="utf-8")
+        self._restore_inverse(root)
 
     @classmethod
     def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> RouteNetCommand:
