@@ -630,3 +630,24 @@ def test_generated_example_pinmap_uses_real_mcu_ref_and_pin_names():
     psram_rows = [row for row in rows if row["pin_name"] in {"IO35", "IO36", "IO37"}]
     assert psram_rows
     assert all(row["net"].startswith("unconnected-") for row in psram_rows)
+
+
+def test_expanded_parts_fit_excludes_mounting_holes(tmp_path) -> None:
+    from pcbai_core.gen.expand import expand_spec
+    from pcbai_core.gen.parts_fit import parts_fit_for_expanded_design
+    from pcbai_core.gen.spec import validate_spec
+    from pcbai_core.parts import FixturePartsProvider, initialize_fixture_db
+
+    spec, errors = validate_spec({
+        "spec_version": 1,
+        "board": {"name": "holes", "size_mm": [20, 20], "layers": 2},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "ldo"}]},
+        "blocks": [{"type": "usbc_sink_5v", "id": "usb"}, {"type": "ldo_3v3", "id": "reg"}, {"type": "mounting_holes", "id": "holes"}],
+        "connections": [{"from": "usb.VBUS", "to": "reg.VIN"}],
+    })
+    assert not errors and spec is not None
+    db = tmp_path / "empty.sqlite"
+    initialize_fixture_db(db, [])
+    rows = parts_fit_for_expanded_design(expand_spec(spec), FixturePartsProvider(db))
+    assert rows
+    assert all(not ref.startswith("H") for row in rows for ref in row["refs"])

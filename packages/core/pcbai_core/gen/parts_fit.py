@@ -17,6 +17,8 @@ def parts_fit_for_expanded_design(design: ExpandedDesign, provider: PartsProvide
     groups: dict[tuple[str, str, str | None], list[str]] = defaultdict(list)
     probes: dict[tuple[str, str, str | None], Component] = {}
     for component in design.components:
+        if component.prefix == "H":
+            continue
         lcsc = component.fields.get("LCSC")
         key = (component.value, component.footprint, lcsc)
         groups[key].append(component.ref or "?")
