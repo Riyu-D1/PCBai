@@ -276,3 +276,14 @@ def test_spec_from_text_returns_prompt_without_calling_llm() -> None:
     assert "spec_version: 1" in data["prompt"]
     assert "esp32s3_wroom1" in data["prompt"]
     assert "does not call an LLM" in data["note"]
+
+
+def test_doctor_accepts_optional_freerouting_jar(tmp_path):
+    jar = tmp_path / "freerouting.jar"
+    jar.write_bytes(b"not a real jar")
+    runner = CliRunner()
+    result = runner.invoke(app, ["doctor", "--json"], env={"PCBAI_FREEROUTING": str(jar)})
+    assert result.exit_code == 0, result.output
+    data = payload(result)["data"]
+    assert data["freerouting"]["ok"] is True
+    assert data["freerouting"]["path"] == str(jar)

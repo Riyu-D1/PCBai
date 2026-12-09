@@ -821,7 +821,10 @@ def doctor(json_output: bool = JsonOpt) -> None:
                 return None
             import subprocess
 
-            proc = subprocess.run([executable, *args], capture_output=True, text=True, check=False)
+            try:
+                proc = subprocess.run([executable, *args], capture_output=True, text=True, check=False)
+            except OSError:
+                return None
             return (proc.stdout or proc.stderr).strip().splitlines()[0] if (proc.stdout or proc.stderr).strip() else None
 
         checks: dict[str, Any] = {
@@ -838,11 +841,18 @@ def doctor(json_output: bool = JsonOpt) -> None:
             checks["kicad_cli"]["message"] = str(exc)
             checks["kicad_ipc"] = detect_ipc_adapter(None)
         freerouting_path = os.environ.get("PCBAI_FREEROUTING") or shutil.which("freerouting-cli") or shutil.which("freerouting")
+        freerouting_version = None
+        if freerouting_path and freerouting_path.lower().endswith(".jar"):
+            java = shutil.which("java")
+            if java:
+                freerouting_version = executable_version(java, ["-jar", freerouting_path, "-h"])
+        elif freerouting_path:
+            freerouting_version = executable_version(freerouting_path, ["-h"])
         checks["freerouting"] = {
             "ok": bool(freerouting_path),
             "path": freerouting_path,
             "required": False,
-            "version": executable_version(freerouting_path, ["-h"]) if freerouting_path else None,
+            "version": freerouting_version,
         }
         checks["parts_provider"] = {"ok": True, "provider": None}
         try:
