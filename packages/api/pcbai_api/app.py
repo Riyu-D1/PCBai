@@ -1023,6 +1023,8 @@ def inspect_library(action: str = "list", query: str | None = None) -> JSONRespo
             return {"block_types": sorted(GENERATORS)}
         if not query:
             raise ValueError("query is required for library ports/expand actions")
+        if query not in GENERATORS:
+            raise ValueError(f"unknown block type {query!r}")
         if action == "ports":
             return {"block_type": query, "ports": sorted(block_ports(query, {}))}
         if action == "expand":

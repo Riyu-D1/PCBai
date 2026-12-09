@@ -280,6 +280,9 @@ def test_legacy_pinmap_library_and_fab_review_endpoints_are_real(tmp_path: Path,
     ports = client.get("/library", params={"action": "ports", "query": "usbc_sink_5v"}, headers=auth())
     assert ports.status_code == 200, ports.text
     assert "VBUS" in ports.json()["data"]["ports"]
+    unknown = client.get("/library", params={"action": "ports", "query": "not-a-block"}, headers=auth())
+    assert unknown.status_code == 400
+    assert "unknown block type" in unknown.text
 
     review = client.post(
         "/fab-review",
