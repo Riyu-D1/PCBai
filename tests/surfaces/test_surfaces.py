@@ -176,3 +176,11 @@ def test_fastapi_fab_review_requires_and_parses_message(tmp_path: Path, monkeypa
     findings = response.json()["data"]
     assert findings[0]["ref"] == "R1"
     assert "annular ring" in findings[0]["message"]
+
+
+def test_api_missing_backend_is_not_implemented() -> None:
+    from pcbai_api.app import respond
+
+    response = respond(lambda: (_ for _ in ()).throw(RuntimeError("not_implemented: test backend absent")))
+    assert response.status_code == 501
+    assert response.body and b"not_implemented" in response.body

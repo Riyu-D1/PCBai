@@ -56,8 +56,11 @@ def respond(fn: Callable[[], Any]) -> JSONResponse:
     except FileNotFoundError as exc:
         return JSONResponse(err("not_found", str(exc)), status_code=404)
     except Exception as exc:
-        code = "not_found" if exc.__class__.__name__ == "ProjectError" else "backend_error"
-        status = 404 if code == "not_found" else 500
+        if str(exc).startswith("not_implemented:"):
+            code, status = "not_implemented", 501
+        else:
+            code = "not_found" if exc.__class__.__name__ == "ProjectError" else "backend_error"
+            status = 404 if code == "not_found" else 500
         return JSONResponse(err(code, str(exc), {"type": exc.__class__.__name__}), status_code=status)
 
 
