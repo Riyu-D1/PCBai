@@ -1,31 +1,24 @@
 {
   "name": "pcbai-agent-skills",
   "version": "0.1.0",
-  "description": "PCBai role skills for manager, hardware, coder, cost, firmware, and reviewer agents",
-  "skills": [
+  "description": "PCBai role skills for KiCad/JLCPCB manager, hardware, coder, cost, firmware, and reviewer agents",
+  "owner": {
+    "name": "PCBai"
+  },
+  "plugins": [
     {
-      "name": "pcbai-manager",
-      "path": "manager/SKILL.md"
-    },
-    {
-      "name": "pcbai-hardware",
-      "path": "hardware/SKILL.md"
-    },
-    {
-      "name": "pcbai-coder",
-      "path": "coder/SKILL.md"
-    },
-    {
-      "name": "pcbai-cost",
-      "path": "cost/SKILL.md"
-    },
-    {
-      "name": "pcbai-firmware",
-      "path": "firmware/SKILL.md"
-    },
-    {
-      "name": "pcbai-reviewer",
-      "path": "reviewer/SKILL.md"
+      "name": "pcbai",
+      "version": "0.1.0",
+      "description": "Evidence-first PCBai workflow roles and command guidance",
+      "source": "./",
+      "skills": [
+        "skills/manager/SKILL.md",
+        "skills/hardware/SKILL.md",
+        "skills/coder/SKILL.md",
+        "skills/cost/SKILL.md",
+        "skills/firmware/SKILL.md",
+        "skills/reviewer/SKILL.md"
+      ]
     }
   ]
 }

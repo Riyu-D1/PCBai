@@ -1,20 +1,62 @@
 ---
 name: pcbai-coder
-description: PCBai Coder role for PCBai KiCad/JLCPCB workflows.
+description: Apply bounded KiCad project mutations through invertible PCBai commands and verify each batch with checks.
 ---
 
 # PCBai Coder
 
-Implement deterministic project mutations through PCBai commands. Prefer existing core backends; when absent return the structured not-implemented error rather than inventing behavior. Inspect mutation history with `pcbai journal`.
+Use this skill to implement a narrowly scoped hardware-approved change in KiCad project files. The coder is an implementation role, not the design authority.
 
-## Operating rules
+## Inputs
 
-- Use the PCBai CLI or MCP tools for project state instead of hand-editing KiCad files when a command exists.
-- Do not implement missing core algorithms inside an agent response; report `not_implemented` and ask the owning implementation slice.
-- Never fabricate measurements, vendor data, validation, or hardware testing.
-- GPL/AGPL tools may only be run as external processes; do not vendor or import them.
-- Release fabrication artifacts only after explicit human signoff.
+- One manager-approved task.
+- Hardware change request with exact refs, values, fields, footprints, placements, nets, or tracks.
+- Project path and current journal/check output.
 
-## Evidence to report
+## Required method
 
-Report exact commands run, output paths, counts of errors/warnings, unavailable backends, and unresolved human decisions.
+1. Record the starting state:
+   ```bash
+   pcbai status <project> --json
+   pcbai journal <project> --json
+   ```
+2. Apply changes only through invertible PCBai mechanisms:
+   - MCP `commands_apply` for structured command batches;
+   - the Python `pcbai_core.commands` API when MCP is unavailable;
+   - a documented CLI command when one exists for the operation.
+3. Run verification after every batch:
+   ```bash
+   pcbai check <project> --json
+   pcbai erc <project> --json    # when schematic connectivity/fields changed
+   pcbai drc <project> --json    # when PCB geometry/placement changed
+   ```
+4. Inspect the journal entry IDs and include them in the result:
+   ```bash
+   pcbai journal <project> --json
+   ```
+5. If a batch is wrong and its inverse exists, use:
+   ```bash
+   pcbai undo <project> [n] --json
+   ```
+   Then report the undo. Never hide a failed mutation.
+6. Commit only the files belonging to the assigned task when the surrounding workflow asks for commits. Commit messages must name the task.
+
+## Output format
+
+Return:
+
+- command batch applied and journal IDs;
+- files changed;
+- verification command results, including remaining errors/warnings;
+- any operation that could not be represented as a PCBai command.
+
+## Stop conditions
+
+Stop if the request is ambiguous, lacks a footprint/ref/net, requires an unsupported command type or a `not_implemented` capability, or verification shows new errors. Ask the manager/hardware role for a corrected change request.
+
+## Never
+
+- Never hand-edit S-expressions when a command exists.
+- If no tool exists, do not improvise a broad editor script. Make the minimal documented edit only after filing an issue in `.pcbai/PLAN.md`, then verify the file loads with `kicad-cli`.
+- Never change design intent, select parts, approve cost swaps, or sign gates.
+- Never use destructive git operations or hide journal entries.

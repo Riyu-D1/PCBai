@@ -1,49 +1,380 @@
-# PCBai MCP tools
+# PCBai MCP server and tools
 
-Install and register the stdio server:
+`pcbai-mcp` is a stdio MCP server implemented with the official Python MCP SDK. It keeps one open project per server process. Tools return structured JSON content in a consistent envelope:
+
+```json
+{
+  "ok": true,
+  "data": {},
+  "error": null
+}
+```
+
+Failures use `ok: false`, structured `error.code/message/details`, and `isError=true` at the MCP layer. Missing core algorithms return `not_implemented`; the server does not invent results.
+
+## Evidence used in this document
+
+The example outputs below were actually produced on 2026-12-09 by instantiating `create_server()` and calling tools against the same temporary two-component KiCad test project documented in `docs/cli.md`. The project used a small SQLite **fixture** parts database with `example.invalid` provenance. Fixture values are not live stock or pricing. Long outputs are excerpts.
+
+## Starting and registering the server
 
 ```bash
-pip install -e packages/core -e packages/mcp
+python -m pip install -e packages/core -e packages/mcp
+pcbai-mcp
+```
+
+Equivalent through the CLI:
+
+```bash
+pcbai mcp serve
+```
+
+### Claude Code
+
+```bash
 claude mcp add pcbai -- pcbai-mcp
 ```
 
-The server speaks JSON-RPC over stdio and returns structured content. Missing backend algorithms produce `ok: false`, `error.code: "not_implemented"` rather than invented results.
+### Cursor
 
-## Exposed tools
+Cursor-compatible MCP JSON shape:
 
-- `pcbai_init_project`
-- `pcbai_open_project`
-- `pcbai_project_status`
-- `pcbai_check_project`
-- `pcbai_run_erc`
-- `pcbai_run_drc`
-- `pcbai_render_board`
-- `pcbai_design_graph`
-- `pcbai_resolve_parts`
-- `pcbai_generate_bom`
-- `pcbai_generate_cpl`
-- `pcbai_export_gerbers`
-- `pcbai_evaluate_gate`
-- `pcbai_validate_spec`
-- `pcbai_generate_design`
-- `pcbai_route_board`
-- `pcbai_generate_pinmap`
-- `pcbai_review_fab_feedback`
-- `pcbai_inspect_library`
-- `pcbai_undo_command`
-- `pcbai_read_journal`
-- `pcbai_create_release`
-- `pcbai_doctor`
-
-All project-scoped tools take a `path` argument unless noted otherwise. `pcbai_create_release` additionally requires non-empty `signoff` naming the accountable human.
-
-## Manual smoke test
-
-```bash
-printf '%s\n' \
-  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
-  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
-  | pcbai-mcp
+```json
+{
+  "mcpServers": {
+    "pcbai": {
+      "command": "pcbai-mcp",
+      "args": []
+    }
+  }
+}
 ```
 
-The response to `tools/list` includes the tool inventory and JSON input schemas.
+### Codex and other stdio hosts
+
+Use command `pcbai-mcp` with no arguments and stdio transport. For hosts using a Codex-style TOML shape, the equivalent is:
+
+```toml
+[mcp_servers.pcbai]
+command = "pcbai-mcp"
+args = []
+```
+
+Devin sessions do not use a repository-local MCP client configuration file. For Devin agents, include the command in environment/instructions when MCP registration is available; otherwise use the documented `pcbai` CLI plus `AGENTS.md`. Do not represent that as a tested Devin MCP integration.
+
+## Tool inventory in this checkout
+
+The exact inventory returned by the running server on 2026-12-09 was:
+
+```json
+[
+  "bom_export",
+  "bom_fit",
+  "check_run",
+  "commands_apply",
+  "component_get",
+  "cpl_export",
+  "design_graph",
+  "drc_run",
+  "erc_run",
+  "fab_review",
+  "gate_run",
+  "gate_sign",
+  "gate_status",
+  "generate",
+  "gerbers_export",
+  "library_import_lcsc",
+  "net_get",
+  "parts_alternatives",
+  "parts_get",
+  "parts_search",
+  "pinmap_export",
+  "plan_read",
+  "plan_update",
+  "project_open",
+  "project_status",
+  "render",
+  "route_run",
+  "spec_expand",
+  "spec_validate",
+  "undo"
+]
+```
+
+| Tool | Input | Behavior in this checkout |
+|---|---|---|
+| `project_open` | `path` | Opens project and stores it in server process state. |
+| `project_status` | none | Project paths plus component/net/placement counts and gate-file state. |
+| `design_graph` | none | Complete derived graph; not paginated in v1. |
+| `component_get` | `ref` | Component or `not_found`. |
+| `net_get` | `name` | Net with pins/positions or `not_found`. |
+| `render` | `side`, `width`, optional `output` | Runs `kicad-cli` board render. |
+| `check_run` | none | Runs deterministic parity/review/local checks and records findings. |
+| `erc_run` | none | Runs external KiCad ERC and adapts findings. |
+| `drc_run` | optional `schematic_parity` | Runs external KiCad DRC and adapts findings. |
+| `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Currently registered types are only `set_symbol_property` and `move_footprint`; other types fail explicitly. |
+| `undo` | optional `actor` | Undoes newest successful invertible command. |
+| `parts_search` | `query`, optional `limit` | Searches project-configured fixture/snapshot/JLC provider. |
+| `parts_get` | `lcsc` | Gets exact part or `not_found`. |
+| `parts_alternatives` | `ref`, optional `limit` | Scores fitted alternatives; never applies them. |
+| `bom_fit` | none | Groups BOM and scores supplier fit. |
+| `bom_export` | optional `output`, `max_refs_per_row` | Writes JLCPCB BOM CSV. |
+| `cpl_export` | optional `output`, `rotation_corrections` | Writes JLCPCB CPL CSV. |
+| `gerbers_export` | optional `output_dir` | Runs KiCad Gerber/drill export and zip. |
+| `gate_run` | none | Runs supported validators and writes gate report. |
+| `gate_status` | optional `report_path` | Reads report and signoff validity. |
+| `gate_sign` | `actor`, `name`, optional `report_path` | Requires exact `actor: "human"` and non-empty name; agents are forbidden. |
+| `spec_validate` | optional `spec`/`spec_file` | Always `not_implemented` in this checkout. |
+| `spec_expand` | optional `spec`/`spec_file` | Always `not_implemented` in this checkout. |
+| `generate` | optional `spec`/`spec_file` | Always `not_implemented` in this checkout. |
+| `route_run` | optional `router` | Always `not_implemented` in this checkout. |
+| `pinmap_export` | optional `output_dir`, `mcu_ref` | Writes `pinmap.json`, `pins.h`, `BOARD.md`. |
+| `fab_review` | `text` or `path`, optional `output` | Deterministic fab-message findings plus human-review draft. |
+| `library_import_lcsc` | `lcsc`, optional `output_dir` | Always `not_implemented` in this checkout. |
+| `plan_read` | none | Reads `pcbai.yaml`; this is not the separate `.pcbai/PLAN.md` workflow document. |
+| `plan_update` | `patch`, optional `merge` | Deep-merge updates `pcbai.yaml`. |
+
+## Session workflow
+
+Call `project_open` first. Other project tools return `no_project` otherwise. Example actual `project_open` output excerpt:
+
+```json
+{
+  "data": {
+    "kicad_version": 20250114,
+    "name": "demo",
+    "path": "/tmp/pcbai-evidence/demo",
+    "pcb": "/tmp/pcbai-evidence/demo/demo.kicad_pcb",
+    "schematic": "/tmp/pcbai-evidence/demo/demo.kicad_sch"
+  },
+  "error": null,
+  "ok": true
+}
+```
+
+Actual `project_status` output excerpt:
+
+```json
+{
+  "data": {
+    "components": 2,
+    "gate_report": null,
+    "gate_status": null,
+    "nets": 2,
+    "placements": 2
+  },
+  "error": null,
+  "ok": true
+}
+```
+
+## Design facts
+
+Actual `component_get` call:
+
+```json
+{
+  "name": "component_get",
+  "arguments": {"ref": "R1"}
+}
+```
+
+Actual output:
+
+```json
+{
+  "data": {
+    "dnp": false,
+    "fields": {
+      "LCSC": "C25804"
+    },
+    "footprint": "Resistor_SMD:R_0603_1608Metric",
+    "in_bom": true,
+    "in_pos": true,
+    "lib_id": "Device:R",
+    "ref": "R1",
+    "value": "10k"
+  },
+  "error": null,
+  "ok": true
+}
+```
+
+Actual `net_get` output for `GND` showed two real pad positions:
+
+```json
+{
+  "data": {
+    "name": "GND",
+    "pins": [
+      {
+        "component_ref": "R1",
+        "layer": "F.Cu",
+        "number": "1",
+        "position_mm": [10.0, 10.8]
+      },
+      {
+        "component_ref": "C1",
+        "layer": "B.Cu",
+        "number": "1",
+        "position_mm": [19.2, 20.0]
+      }
+    ]
+  },
+  "error": null,
+  "ok": true
+}
+```
+
+## Checks and parts
+
+Actual `check_run` output excerpt:
+
+```json
+{
+  "data": {
+    "summary": {
+      "errors": 0,
+      "infos": 0,
+      "warnings": 1
+    }
+  },
+  "error": null,
+  "ok": true
+}
+```
+
+The warning was `C1 (100nF) has no LCSC part number`; it was not suppressed.
+
+Actual `parts_get` output excerpt:
+
+```json
+{
+  "data": {
+    "lcsc": "C25804",
+    "library_type": "Basic",
+    "mpn": "RC0603FR-0710KL",
+    "package": "0603",
+    "source": {
+      "fixture": true,
+      "provider": "fixture-sqlite",
+      "url": "https://example.invalid/provenance"
+    },
+    "stock": 123
+  },
+  "error": null,
+  "ok": true
+}
+```
+
+Actual `bom_fit` summary facts: two lines total, one unfitted (`C1` without LCSC), and `R1` fitted to the fixture row. Do not quote the fixture price or stock as live supplier state.
+
+## Mutation and undo
+
+`commands_apply` accepts objects shaped as:
+
+```json
+{
+  "commands": [
+    {
+      "type": "set_symbol_property",
+      "params": {"ref": "R1", "key": "LCSC", "value": "C99999"}
+    }
+  ],
+  "actor": "agent:example"
+}
+```
+
+In this checkout, only `set_symbol_property` and `move_footprint` are registered command types. Calls using the larger desired command vocabulary (`swap_part`, `add_component`, `wire`, `route_net`, and so on) fail explicitly as unknown command types; they are not simulated.
+
+Successful commands are appended to `.pcbai/journal.jsonl` with inverse data. `undo` replays the newest inverse and appends an undo journal entry rather than rewriting history.
+
+## Fabrication outputs and gate
+
+`bom_export`, `cpl_export`, and `gerbers_export` write real files. `gate_run` runs ERC, DRC, parity, DFM, and BOM fitting, evaluates blockers, and writes `build/pcbai/gate-report.json` (note: the MCP server uses this path; the CLI writes under `build/pcbai/gate/gate-report.json`).
+
+`gate_sign` is intentionally restricted:
+
+- `actor` must be exactly `"human"`;
+- `name` must be non-empty;
+- the gate report must already be `ready_for_signoff`.
+
+Agent callers must not invoke it merely because a workflow reached the end; they need explicit current-user confirmation and must identify the accountable human.
+
+## Pinmap and fabrication review
+
+Actual `pinmap_export` output:
+
+```json
+{
+  "data": {
+    "files": {
+      "board_md": "/tmp/pcbai-evidence/demo/build/pcbai/mcp-firmware/BOARD.md",
+      "pinmap": "/tmp/pcbai-evidence/demo/build/pcbai/mcp-firmware/pinmap.json",
+      "pins_h": "/tmp/pcbai-evidence/demo/build/pcbai/mcp-firmware/pins.h"
+    }
+  },
+  "error": null,
+  "ok": true
+}
+```
+
+The demo has no `U1`, so the files contain no MCU rows; that is honest output rather than a guessed pin map.
+
+Actual `fab_review` call:
+
+```json
+{
+  "name": "fab_review",
+  "arguments": {"text": "The annular ring near R1 is too small."}
+}
+```
+
+Actual output excerpt:
+
+```json
+{
+  "data": {
+    "draft_reply": "Thank you for the fabrication review. We are checking the following points against the PCB files:\n\n1. The annular ring near R1 is too small. for R1. Check drill-to-copper annular ring against the quoted process.\n\nWe will reply with either corrected files or measurements and a decision. This draft must be reviewed by a human before sending.",
+    "findings": [
+      {
+        "message": "The annular ring near R1 is too small.",
+        "proposed_action": "Check drill-to-copper annular ring against the quoted process.",
+        "ref": "R1",
+        "severity": "error"
+      }
+    ]
+  },
+  "error": null,
+  "ok": true
+}
+```
+
+## Explicitly unavailable tools
+
+Actual `spec_validate` output:
+
+```json
+{
+  "error": {
+    "code": "not_implemented",
+    "details": {
+      "feature": "spec_validate"
+    },
+    "message": "spec_validate is not implemented in pcbai-core yet; no result was fabricated."
+  },
+  "ok": false
+}
+```
+
+`spec_expand`, `generate`, `route_run`, and `library_import_lcsc` return equivalent structured `not_implemented` failures in this checkout.
+
+## Resources
+
+The server exposes exactly these resources:
+
+- `pcbai://project/plan` — YAML serialization of `pcbai.yaml`;
+- `pcbai://project/gate-report` — gate report JSON or structured not-found JSON;
+- `pcbai://project/findings` — consolidated findings summary written by check/gate tools.
+
+These resources do not replace the workflow's human-readable `<project>/.pcbai/PLAN.md`; `plan_read` and the plan resource currently concern `pcbai.yaml` only.
