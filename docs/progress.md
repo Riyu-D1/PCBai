@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-09 20:55 UTC
+Last updated: 2026-12-09 21:12 UTC
 
 ## Current status
 
@@ -59,10 +59,10 @@ The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiC
 
 ## What passed locally
 
-- `PYTHONPATH=packages/core:packages/api:packages/cli:packages/mcp python3 -m pytest -q` → **338 passed, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 76.02 s.
-- `python3 -m ruff check .` → **passed** after the generation-undo test import fix.
-- `python3 -m mypy` → **Success: no issues found in 67 source files**.
-- `cd packages/web && pnpm test` → **14 passed** in 0.859 s.
+- `pytest -q` → **341 passed, 1 skipped, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 51.69 s. The skipped test is an optional integration test whose external precondition is not configured in this environment.
+- `ruff check .` → **passed**.
+- `mypy` → **Success: no issues found in 67 source files**.
+- `cd packages/web && pnpm test` → **14 passed** in 0.971 s.
 - `cd packages/web && pnpm build` → production build **passed**, with only Vite chunk-size warnings.
 - `cd packages/router-bridge && node test/selftest.js` → **selftest passed**; bridge routed 2/2 test nets without degradation.
 - MCP exact inventory test confirms all 30 required tool names and the three required resource URIs are registered.
@@ -92,7 +92,7 @@ Observed results:
 - Real CLI route run on the copied ESP32-S3 project: all nets routed in **185919 solver steps**, **1927** trace segments/vias written, no unrouted nets, zones refilled.
 - Real optional Freerouting CLI 2.6.0 run on a freshly generated unrouted fast-test project: Specctra DSN export/import through external `pcbnew` processes succeeded, **87** trace segments/vias were written, Freerouting reported **0** unrouted items, zones refilled, and strict KiCad DRC exited **0** with zero violations/unconnected/schematic-parity items. With the Node/tscircuit backend unavailable, `generate(..., route=True)` also used the automatic fallback successfully and wrote **74** trace segments/vias on a fresh fast-test project. Freerouting remains optional and is never vendored or imported.
 - One undo of that route restored the exact original PCB bytes/hash in the earlier local verification.
-- `tests/commands/test_command_ops.py::test_generate_project_is_one_undoable_batch` proves a no-route generated project is created and removed as one undoable `generate_project` batch.
+- `tests/commands/test_command_ops.py::test_generate_project_is_one_undoable_batch` proves a no-route generated project is created and removed as one undoable `generate_project` batch. Cancellation tests now prove interrupted generation restores PCB content, empty directories, executable permissions, symlinks, read-only directories, and rejects malicious symlink traversal before deleting the original tree.
 - Real external `easyeda2kicad` import of `C25804` succeeded: symbol `0603WAF1002T5E`, footprint `R0603.kicad_mod`, STEP/WRL models, and an undoable journal entry.
 
 ## Web evidence
@@ -122,6 +122,8 @@ It captured all nine files `docs/screenshots/web-01-projects.png` through `web-0
 - Sixth Devin Review round: two InteractiveHtmlBom findings fixed; fixes pushed through `5f610413b83dec275b59385de3f25bc3e9e862fb`.
 - Seventh Devin Review round: three open findings fixed (sanitized BOM filename, inline absolute parts database, mounting-hole dry-fit exclusion); fixes pushed through `f3c5d0ef0af4a128e35c31b03ffcdb75a0a2e29f`.
 - Eighth Devin Review round: three open findings fixed (move/rotate carrying embedded footprint zones, rotated keepout geometry passed to the autorouter, dense explicit-size placement failing explicitly instead of violating keepouts); fixes pushed through `b0e78b28421dacce6ca1cea8ad20fe3d5fc06f12`.
+- Later 2026-12-09 rounds: flipped-footprint routing placement/oracle issues, complete embedded-zone transforms, interruption rollback, exact byte-preserving route undo, stale unsupported command scaffolding, and Freerouting jar probing were fixed through `98898b1ecf869bb4d3670e7aa457381a6f7b4da0`.
+- Generation rollback review round: file-only rollback was replaced by validated tar snapshots preserving symlinks, empty directories, executable bits, hardlinks, and read-only directories; manual extraction avoids Python 3.14 filter rejection of legitimate project links while rejecting symlink traversal before deletion. Fixes are pushed through `762798e80a046bbfe851521032f917c625b41845`.
 
 ## Phase 3 evidence
 
