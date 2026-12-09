@@ -87,6 +87,7 @@ def test_workflows_and_action_are_valid_yaml():
     steps = action["runs"]["steps"]
     assert any(step.get("uses") == "actions/setup-python@v5" for step in steps)
     assert any("pcbai check" in step.get("run", "") for step in steps)
+    assert any("$GITHUB_ACTION_PATH/packages/core" in step.get("run", "") for step in steps)
 
 
 def test_workflows_use_required_tooling():
