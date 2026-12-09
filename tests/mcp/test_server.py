@@ -126,6 +126,34 @@ def test_project_state_graph_checks_plan_and_resources(mcp_project_dir: Path) ->
     assert missing_gate["error"]["code"] == "not_found"
 
 
+def copy_fast_test_project(source: Path, target: Path, stem: str) -> None:
+    for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro"):
+        shutil.copyfile(source / f"fast-test.{suffix}", target / f"{stem}.{suffix}")
+
+
+def test_mcp_commands_use_open_project_file_hint_and_undo_rejects_shared_directory(tmp_path: Path) -> None:
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "shared"
+    target.mkdir()
+    copy_fast_test_project(source, target, "alpha")
+    copy_fast_test_project(source, target, "zeta")
+    shutil.copyfile(source / "pcbai.yaml", target / "pcbai.yaml")
+    shutil.copyfile(source / "fp-lib-table", target / "fp-lib-table")
+    alpha_before = (target / "alpha.kicad_sch").read_text(encoding="utf-8")
+
+    server = create_server()
+    open_project(server, target / "zeta.kicad_pcb")
+    applied = call(server, "commands_apply", {"commands": [{"type": "set_value", "params": {"ref": "R1", "value": "4.7k"}}]})
+    assert applied["ok"] is True, applied
+    assert (target / "alpha.kicad_sch").read_text(encoding="utf-8") == alpha_before
+    assert "4.7k" in (target / "zeta.kicad_sch").read_text(encoding="utf-8")
+    assert (target / ".pcbai" / "journal.jsonl").exists()
+
+    undone = call(server, "undo")
+    assert undone["ok"] is False
+    assert "multiple KiCad projects" in undone["error"]["message"]
+
+
 def test_plan_update_does_not_confuse_shared_heading_prefixes(mcp_project_dir: Path) -> None:
     server = create_server()
     open_project(server, mcp_project_dir)

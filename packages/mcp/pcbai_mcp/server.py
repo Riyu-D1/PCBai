@@ -570,7 +570,7 @@ def create_server() -> MCPServer:
                             {"supported": sorted(COMMAND_TYPES)},
                         )
                     command = cls.from_params(params, None)  # type: ignore[attr-defined]
-                    entries.append(apply_command(project.path, command, actor=actor, git_commit=git_commit))
+                    entries.append(apply_command(project.sch_path, command, actor=actor, git_commit=git_commit))
                 except Exception as exc:
                     errors.append(
                         {
@@ -600,7 +600,7 @@ def create_server() -> MCPServer:
             entries = []
             for _ in range(n):
                 try:
-                    entries.append(undo_last(state.require_project().path, actor=actor))
+                    entries.append(undo_last(state.require_project().sch_path, actor=actor))
                 except JournalError as exc:
                     if entries and "nothing to undo" in str(exc):
                         break
@@ -935,7 +935,7 @@ def create_server() -> MCPServer:
 
             project = state.require_project()
             command = RouteNetCommand(router=router, target_path=project.pcb_path.name)
-            entry = apply_command(project.path, command, actor="agent:mcp")
+            entry = apply_command(project.sch_path, command, actor="agent:mcp")
             result = dict(command.result or {})
             journal_entry = entry.model_dump(mode="json")
             journal_entry["command"].pop("inverse", None)

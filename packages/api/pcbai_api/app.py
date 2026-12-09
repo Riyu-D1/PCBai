@@ -565,7 +565,7 @@ def apply_registered_commands(key: str, payload: dict[str, Any] = Body(...)) -> 
             for raw in raw_commands:
                 if not isinstance(raw, dict):
                     raise ValueError("each command must be an object")
-                entries.append(apply_command(p.path, _command_for_payload(raw, graph), actor=actor, git_commit=True))
+                entries.append(apply_command(p.sch_path, _command_for_payload(raw, graph), actor=actor, git_commit=True))
         return {"applied": len(entries), "entries": entries}
 
     return respond(work)
@@ -583,7 +583,7 @@ def undo_registered_project(key: str, payload: dict[str, Any] = Body(default={})
         if count < 1 or count > 20:
             raise ValueError("undo count must be between 1 and 20")
         with mutation_lock_for(p.path):
-            return {"entries": [undo_last(p.path, actor=actor) for _ in range(count)]}
+            return {"entries": [undo_last(p.sch_path, actor=actor) for _ in range(count)]}
 
     return respond(work)
 

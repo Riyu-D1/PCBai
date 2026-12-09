@@ -23,6 +23,23 @@ class JournalError(RuntimeError):
     pass
 
 
+KICAD_PROJECT_SUFFIXES = {".kicad_sch", ".kicad_pcb", ".kicad_pro"}
+
+
+def command_journal_root(root: Path) -> Path:
+    path = Path(root)
+    return path.parent if path.suffix in KICAD_PROJECT_SUFFIXES else path
+
+
+def reject_ambiguous_undo_root(root: Path) -> None:
+    projects = sorted(root.glob("*.kicad_pro"))
+    if len(projects) > 1:
+        names = ", ".join(path.name for path in projects)
+        raise JournalError(
+            f"undo is disabled in a directory with multiple KiCad projects ({names}); "
+            "move each project into its own directory so inverse chains stay unambiguous"
+        )
+
 def journal_path(root: Path) -> Path:
     return Path(root) / ".pcbai" / "journal.jsonl"
 
@@ -95,30 +112,33 @@ def apply_command(
     actor: str = "agent:unknown",
     git_commit: bool = False,
 ) -> JournalEntry:
-    root = Path(root)
-    root_existed = root.exists()
+    target = Path(root)
+    journal_root = command_journal_root(target)
+    root_existed = journal_root.exists()
     try:
-        command.apply(root)
+        command.apply(target)
     except Exception as exc:
         record = command.record(actor=actor)
         entry = JournalEntry(command=record, result="error", message=str(exc))
         if root_existed:
-            append_entry(root, entry)
+            append_entry(journal_root, entry)
         raise
     record = command.record(actor=actor)
     message = None
     if git_commit:
-        sha = _git_commit(root, f"pcbai: {command.type} {json.dumps(command.params(), sort_keys=True)[:80]}")
+        sha = _git_commit(journal_root, f"pcbai: {command.type} {json.dumps(command.params(), sort_keys=True)[:80]}")
         if sha:
             message = f"git:{sha}"
     entry = JournalEntry(command=record, result="ok", message=message)
-    append_entry(root, entry)
+    append_entry(journal_root, entry)
     return entry
 
 
 def undo_last(root: Path, actor: str = "agent:unknown") -> JournalEntry:
     """Undo the most recent successful non-undo command. Returns the undo entry."""
-    root = Path(root)
+    input_path = Path(root)
+    root = command_journal_root(input_path)
+    reject_ambiguous_undo_root(root)
     entries = read_journal(root)
     undone_ids = {
         str(entry.command.params.get("undone_command_id"))
@@ -135,8 +155,8 @@ def undo_last(root: Path, actor: str = "agent:unknown") -> JournalEntry:
             continue
         if record.inverse is None:
             raise JournalError(f"command {record.id} ({record.type}) has no inverse; cannot undo")
-        target = command_from_record(record)
-        target.apply_inverse(root)
+        inverse_command = command_from_record(record)
+        inverse_command.apply_inverse(root)
         undo_record = CommandRecord(
             type="undo",
             params={"undone_command_id": record.id, "undone_type": record.type},
@@ -164,7 +184,8 @@ def undo_command(root: Path, command_id: str | None = None, actor: str = "agent:
     """
     if hasattr(root, "path"):
         root = Path(root.path)  # accept a Project object as well as a path
-    root = Path(root)
+    root = command_journal_root(Path(root))
+    reject_ambiguous_undo_root(root)
     if command_id is None:
         entry = undo_last(root, actor=actor)
         return entry.model_dump(mode="json")
