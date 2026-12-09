@@ -586,7 +586,7 @@ def test_route_input_models_unconnected_and_rotated_pads_as_obstacles(tmp_path):
     route_input = build_route_input(design, placements, 40, 30)
     pads = route_input["pads"]
     assert any(str(pad["net"]).startswith("__unconnected_") for pad in pads)
-    assert route_input["clearance_mm"] == pytest.approx(0.1)
+    assert route_input["clearance_mm"] == pytest.approx(0.12)
     assert route_input["hole_clearance_mm"] == pytest.approx(0.15)
 
 

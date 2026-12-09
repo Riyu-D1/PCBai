@@ -5,8 +5,8 @@ spec:
   board:
     name: fast-test
     size_mm:
+    - 40
     - 30
-    - 20
     layers: 2
     shape: rect
   power:
@@ -38,5 +38,9 @@ spec:
   constraints:
     fab: jlcpcb
     prefer_basic_parts: true
+  parts: &id001
+    provider: fixture
+    database: fixture-parts.sqlite
 generated: true
 generator: pcbai_core.gen
+parts: *id001

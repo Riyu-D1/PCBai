@@ -2,8 +2,8 @@ spec_version: 1
 board:
   name: fast-test
   size_mm:
+  - 40
   - 30
-  - 20
   layers: 2
   shape: rect
 power:
@@ -35,3 +35,7 @@ connections:
 constraints:
   fab: jlcpcb
   prefer_basic_parts: true
+
+parts:
+  provider: fixture
+  database: fixture-parts.sqlite

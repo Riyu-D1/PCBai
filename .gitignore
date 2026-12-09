@@ -17,7 +17,7 @@ playwright-report/
 test-results/
 
 # PCBai runtime state and generated outputs
-.pcbai/journal.jsonl
+**/.pcbai/journal.jsonl
 order/
 *.zip
 *.glb
