@@ -39,6 +39,14 @@ JLCPCB_TOOLS_RELEASE_API = (
 MIN_SNAPSHOT_ROWS = 10_000
 
 
+def sha256_file(path: str | Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 @dataclass(frozen=True)
 class SnapshotSpec:
     url: str
@@ -83,7 +91,7 @@ class SnapshotCache:
 
     @staticmethod
     def verify(path: Path, expected_sha256: str | None) -> str:
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest = sha256_file(path)
         if expected_sha256 and digest.lower() != expected_sha256.lower():
             raise ValueError(
                 f"snapshot checksum mismatch for {path}: got {digest}, expected {expected_sha256}"
@@ -98,7 +106,7 @@ class SnapshotCache:
                 {
                     "url": spec.url,
                     "path": str(path),
-                    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "sha256": sha256_file(path),
                 }
             )
         out = Path(output)

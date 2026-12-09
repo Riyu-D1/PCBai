@@ -110,6 +110,14 @@ def make_snapshot_db(path: Path, rows: int) -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_snapshot_checksum_streaming_matches_hashlib(tmp_path):
+    from pcbai_core.parts.snapshot import sha256_file
+
+    target = tmp_path / "large.bin"
+    target.write_bytes(b"abc123" * 1000)
+    assert sha256_file(target) == hashlib.sha256(target.read_bytes()).hexdigest()
+
+
 def test_update_snapshot_records_provenance_and_hash(tmp_path):
     source = tmp_path / "upstream.sqlite"
     make_snapshot_db(source, MIN_SNAPSHOT_ROWS)
