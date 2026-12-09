@@ -444,6 +444,47 @@ def test_mounting_hole_courtyard_is_centered_on_the_drill():
     assert fp.height_mm == pytest.approx(6.9)
 
 
+def test_bottom_edge_row_shifts_to_avoid_corner_mounting_holes():
+    spec = base_spec(
+        board={
+            "name": "bottom-row-holes",
+            "size_mm": [33, 25],
+            "layers": 2,
+            "shape": "rect",
+            "mounting_holes": {"count": 4, "diameter_mm": 3.2},
+        },
+        blocks=[
+            {"type": "usbc_sink_5v", "id": "usb"},
+            {"type": "button", "id": "boot", "params": {"function": "boot"}},
+            {"type": "button", "id": "reset", "params": {"function": "reset"}},
+            {"type": "mounting_holes", "id": "mh", "params": {"count": 4, "diameter_mm": 3.2}},
+        ],
+        connections=[],
+    )
+    validated, errors = validate_spec(spec)
+    assert errors == []
+    design = expand_spec(validated)
+    placements = plan_placement(design, 33, 25)
+
+    def comp_box(ref):
+        comp = next(c for c in design.components if c.ref == ref)
+        fp = load_footprint(comp.footprint)
+        placement = placements[ref]
+        w = fp.height_mm if int(placement.rotation) % 180 else fp.width_mm
+        h = fp.width_mm if int(placement.rotation) % 180 else fp.height_mm
+        return (placement.x - w / 2, placement.y - h / 2, placement.x + w / 2, placement.y + h / 2)
+
+    def overlap(a, b):
+        return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
+
+    holes = [c.ref for c in design.components if c.prefix == "H"]
+    edges = [c.ref for c in design.components if c.placement == "edge_bottom"]
+    assert holes and edges
+    for hole in holes:
+        for edge in edges:
+            assert not overlap(comp_box(hole), comp_box(edge)), (hole, edge, comp_box(hole), comp_box(edge))
+
+
 def test_kicad_rotation_moves_positive_x_toward_negative_y():
     from pcbai_core.gen.symbols import rotate_kicad_point
 

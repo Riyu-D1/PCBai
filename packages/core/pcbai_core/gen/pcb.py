@@ -110,12 +110,57 @@ def plan_placement(
     edge_right_y = margin + 3.0
     edge_comps = [c for c in comps if c.placement in {"edge_left", "edge_right", "edge_bottom"}]
     bottom_comps = [c for c in edge_comps if c.placement == "edge_bottom"]
-    bottom_width = 0.0
-    for comp in bottom_comps:
-        w, h = sizes[comp.ref]
-        bottom_width += axis_size(comp.ref, horizontal_rotation(w, h))[0] + 2.5
-    bottom_width = max(0.0, bottom_width - 2.5)
-    edge_bottom_x = max(0.0, (width - bottom_width) / 2)
+    deferred_bottom: list[object] = []
+
+    def measure_bottom_row() -> float:
+        row_width = 0.0
+        for comp in bottom_comps:
+            w, h = sizes[comp.ref]
+            row_width += axis_size(comp.ref, horizontal_rotation(w, h))[0] + 2.5
+        return max(0.0, row_width - 2.5)
+
+    bottom_width = measure_bottom_row()
+    ideal_bottom_x = max(0.0, (width - bottom_width) / 2)
+
+    def bottom_row_collides(start_x: float) -> bool:
+        cursor = start_x
+        for comp in bottom_comps:
+            w, h = sizes[comp.ref]
+            rotation = horizontal_rotation(w, h)
+            ew, eh = axis_size(comp.ref, rotation)
+            inset = 0.0 if "USB_C_Receptacle" in comp.footprint else margin
+            box = bbox(cursor + ew / 2, height - inset - eh / 2, ew + 0.5, eh + 0.5)
+            if any(overlaps(box, other) for other in occupied):
+                return True
+            cursor += ew + 2.5
+        return False
+
+    def choose_bottom_start() -> float | None:
+        candidates: list[float] = []
+        max_start = max(0.0, width - bottom_width)
+        steps = int(max_start / 0.25)
+        for step in range(steps + 1):
+            candidate = round(step * 0.25, 3)
+            if not bottom_row_collides(candidate):
+                candidates.append(candidate)
+        if not candidates:
+            return None
+        ideal = max(0.0, (width - bottom_width) / 2)
+        return min(candidates, key=lambda x: (abs(x - ideal), x))
+
+    edge_bottom_x = ideal_bottom_x
+    if bottom_comps:
+        chosen = choose_bottom_start()
+        while chosen is None and any("USB_C_Receptacle" not in comp.footprint for comp in bottom_comps):
+            for comp in reversed(bottom_comps):
+                if "USB_C_Receptacle" not in comp.footprint:
+                    bottom_comps.remove(comp)
+                    deferred_bottom.append(comp)
+                    break
+            bottom_width = measure_bottom_row()
+            chosen = choose_bottom_start()
+        if chosen is not None:
+            edge_bottom_x = chosen
     right_comps = [c for c in edge_comps if c.placement == "edge_right"]
     right_height = 0.0
     for comp in right_comps:
@@ -125,6 +170,8 @@ def plan_placement(
     balance_right_edges = len(right_comps) > 1 and right_height > height - margin * 2
     right_index = 0
     for comp in edge_comps:
+        if comp in deferred_bottom:
+            continue
         w, h = sizes[comp.ref]
         edge_kind = comp.placement
         if edge_kind == "edge_right" and balance_right_edges:
@@ -188,7 +235,12 @@ def plan_placement(
     # Scan-pack free and near-module parts. A 1mm grid is coarse enough to be
     # fast and fine enough for 0603 passives. The inflated boxes provide a
     # minimum courtyard/copper working gap; exact spacing remains DRC's job.
-    for comp in [c for c in comps if c.placement not in {"corner", "edge_left", "edge_right", "edge_bottom", "center"}]:
+    scan_comps = [
+        c
+        for c in comps
+        if c.placement not in {"corner", "edge_left", "edge_right", "edge_bottom", "center"} or c in deferred_bottom
+    ]
+    for comp in scan_comps:
         w, h = sizes[comp.ref]
         scan_x0 = max(left_band + 0.8 + w / 2, margin + w / 2)
         scan_x1 = min(right_band - 0.8 - w / 2, width - margin - w / 2)
