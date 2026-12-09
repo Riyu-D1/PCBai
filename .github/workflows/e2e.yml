@@ -72,17 +72,31 @@ jobs:
           echo $! >/tmp/pcbai-api.pid
           pnpm --filter @pcbai/web dev --host 127.0.0.1 --port 5173 >/tmp/pcbai-web.log 2>&1 &
           echo $! >/tmp/pcbai-web.pid
-          for url in http://127.0.0.1:8765/health http://127.0.0.1:5173/projects; do
-            for attempt in $(seq 1 60); do
-              if curl -fsS "$url" >/dev/null 2>&1; then break; fi
-              if [ "$attempt" = 60 ]; then
-                echo "server did not start: $url"
-                cat /tmp/pcbai-api.log /tmp/pcbai-web.log
-                exit 1
-              fi
-              sleep 1
-            done
-          done
+          python3 - <<'PY'
+          import pathlib
+          import sys
+          import time
+          import urllib.request
+
+          failed = None
+          for url in ("http://127.0.0.1:8765/health", "http://127.0.0.1:5173/projects"):
+              for _ in range(60):
+                  try:
+                      with urllib.request.urlopen(url, timeout=1):
+                          break
+                  except Exception:
+                      time.sleep(1)
+              else:
+                  failed = url
+                  break
+          if failed:
+              print(f"server did not start: {failed}")
+              for log in ("/tmp/pcbai-api.log", "/tmp/pcbai-web.log"):
+                  path = pathlib.Path(log)
+                  if path.exists():
+                      print(path.read_text(errors="replace"))
+              sys.exit(1)
+          PY
 
       - name: Capture all nine web screens with Playwright
         env:
