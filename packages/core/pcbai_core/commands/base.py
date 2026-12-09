@@ -184,6 +184,10 @@ class MoveFootprintCommand(BaseCommand):
         root_node = parsed[0]
         assert isinstance(root_node, list)
         fp = self._find(root_node)
+        from ..kicad.project import position
+
+        _, _, old_rotation = position(fp)
+        rotation_delta = rotation - old_rotation
         at = first_child(fp, "at")
         if at is None:
             fp.append(["at", str(x), str(y), str(rotation)])
@@ -196,6 +200,21 @@ class MoveFootprintCommand(BaseCommand):
                 at[3] = str(rotation)
             else:
                 at.append(str(rotation))
+        if rotation_delta:
+            for pad in children(fp, "pad"):
+                pad_at = first_child(pad, "at")
+                if pad_at is None or len(pad_at) < 3:
+                    continue
+                try:
+                    pad_rotation = float(pad_at[3]) if len(pad_at) > 3 else 0.0
+                except (TypeError, ValueError):
+                    pad_rotation = 0.0
+                adjusted = (pad_rotation + rotation_delta) % 360
+                text = str(int(adjusted)) if adjusted.is_integer() else str(round(adjusted, 6)).rstrip("0").rstrip(".")
+                if len(pad_at) > 3:
+                    pad_at[3] = text
+                else:
+                    pad_at.append(text)
         _save(project.pcb_path, parsed)
 
     def apply(self, root: Path) -> None:

@@ -58,6 +58,15 @@ def test_numeric_property_value_is_written_as_string(project_dir):
     assert '(property "Value" "100"' in sch_text
 
 
+def test_rotate_footprint_updates_pad_angles(project_dir):
+    apply_command(project_dir, MoveFootprintCommand("R1", 10.0, 10.0, rotation=45.0))
+    pcb_text = open_project(project_dir).pcb_path.read_text()
+    assert "(at -0.8 0 315)" in pcb_text
+    undo_last(project_dir)
+    pcb_text = open_project(project_dir).pcb_path.read_text()
+    assert "(at -0.8 0)" in pcb_text or "(at -0.8 0 0)" in pcb_text
+
+
 def test_journal_records_entries(project_dir):
     apply_command(project_dir, SetSymbolPropertyCommand("R1", "Value", "4k7"), actor="agent:test")
     entries = read_journal(project_dir)
