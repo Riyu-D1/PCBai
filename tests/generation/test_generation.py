@@ -670,7 +670,11 @@ def test_bottom_side_keepout_matches_kicad_flip_oracle() -> None:
     keepout = build_route_input(design, placement, 90, 70)["keepouts"][0]
     assert keepout["x"] == pytest.approx(45.0)
     assert keepout["y"] == pytest.approx(24.9)
-    assert keepout["rotation"] == pytest.approx(180.0)
+    assert abs(float(keepout["rotation"])) == pytest.approx(180.0)
+
+    angled = {"U1": Placement("U1", 45.0, 35.0, 45.0, "Bottom")}
+    angled_keepout = build_route_input(design, angled, 90, 70)["keepouts"][0]
+    assert angled_keepout["rotation"] == pytest.approx(-45.0)
 
 
 def test_generated_project_contains_self_contained_libraries(tmp_path):

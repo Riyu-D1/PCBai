@@ -65,10 +65,12 @@ def build_route_input(
             local_cx = (keepout.min_x + keepout.max_x) / 2
             local_cy = (keepout.min_y + keepout.max_y) / 2
             rx, ry = transform_footprint_local_point(local_cx, local_cy, rot, placement.side)
-            # KiCad positive rotation is clockwise in the x/right, y/down PCB
-            # coordinate plane; tscircuit's ccwRotationDegrees uses the opposite
-            # numeric sign. A bottom-side mirror flips that sign again.
-            ccw_rotation = -rot if placement.side == "Top" else rot
+            # KiCad's numeric footprint rotation is the negative of a normal
+            # Cartesian counter-clockwise angle. A bottom-side mirror makes the
+            # footprint transform a reflection, but the resulting symmetric
+            # rectangle still has that same effective axis angle; at non-right
+            # angles flipping the sign would tilt the obstacle the wrong way.
+            ccw_rotation = -rot
             keepouts.append({
                 "id": f"{ref}.keepout{keepout_index}",
                 "x": round(origin_x + rx, 4),
