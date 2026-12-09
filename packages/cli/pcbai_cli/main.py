@@ -8,8 +8,9 @@ import os
 import platform
 import shutil
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import typer
 import yaml
@@ -156,7 +157,7 @@ JsonOpt = typer.Option(False, "--json", help="Emit machine-readable JSON.")
 
 
 @app.command()
-def init(path: Path = typer.Argument(..., help="Directory to initialize."), name: str | None = typer.Option(None), overwrite: bool = typer.Option(False), json_output: bool = JsonOpt) -> None:
+def init(path: Path = typer.Argument(..., help="Directory to initialize."), name: str | None = typer.Option(None), overwrite: bool = typer.Option(False), json_output: bool = JsonOpt) -> None:  # noqa: B008
     """Create a blank KiCad project and pcbai.yaml."""
     run_surface(lambda: project_payload(init_project(path, name=name, overwrite=overwrite).path), json_output, lambda r: typer.echo(f"Initialized {r['data']['path']}"))
 
@@ -218,7 +219,7 @@ def drc(path: Path = PathArg, json_output: bool = JsonOpt) -> None:
 
 
 @app.command()
-def render(path: Path = PathArg, side: str = typer.Option("top"), output: Path | None = typer.Option(None), width: int = typer.Option(1600), json_output: bool = JsonOpt) -> None:
+def render(path: Path = PathArg, side: str = typer.Option("top"), output: Path | None = typer.Option(None), width: int = typer.Option(1600), json_output: bool = JsonOpt) -> None:  # noqa: B008
     """Render the board using external kicad-cli."""
 
     def work() -> dict[str, Any]:
@@ -243,19 +244,19 @@ def parts(path: Path = PathArg, json_output: bool = JsonOpt) -> None:
 
 
 @app.command()
-def bom(path: Path = PathArg, output: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
+def bom(path: Path = PathArg, output: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:  # noqa: B008
     """Generate a JLCPCB BOM through the core fabrication backend when available."""
     run_surface(lambda: call_core("bom", ["pcbai_core.fab.bom.generate_bom", "pcbai_core.fab.generate_bom"], project_at(path), output), json_output)
 
 
 @app.command()
-def cpl(path: Path = PathArg, output: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
+def cpl(path: Path = PathArg, output: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:  # noqa: B008
     """Generate a JLCPCB CPL through the core fabrication backend when available."""
     run_surface(lambda: call_core("cpl", ["pcbai_core.fab.cpl.generate_cpl", "pcbai_core.fab.generate_cpl"], project_at(path), output), json_output)
 
 
 @app.command()
-def gerbers(path: Path = PathArg, output: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
+def gerbers(path: Path = PathArg, output: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:  # noqa: B008
     """Export Gerber and drill files using external kicad-cli."""
 
     def work() -> dict[str, Any]:
@@ -276,13 +277,13 @@ def gate(path: Path = PathArg, json_output: bool = JsonOpt) -> None:
 
 
 @app.command()
-def spec(path: Path = PathArg, spec_file: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
+def spec(path: Path = PathArg, spec_file: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:  # noqa: B008
     """Validate a design specification through core when available."""
     run_surface(lambda: call_core("spec", ["pcbai_core.gen.spec.validate_spec", "pcbai_core.gen.validate_spec"], project_at(path), spec_file), json_output)
 
 
 @app.command()
-def generate(path: Path = PathArg, spec_file: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
+def generate(path: Path = PathArg, spec_file: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:  # noqa: B008
     """Generate a design through the deterministic generator when available."""
     run_surface(lambda: call_core("generate", ["pcbai_core.gen.generate.generate_design", "pcbai_core.gen.generate_design"], project_at(path), spec_file), json_output)
 
@@ -304,7 +305,7 @@ def pinmap(path: Path = PathArg, json_output: bool = JsonOpt) -> None:
 
 
 @app.command(name="fab-review")
-def fab_review(path: Path = PathArg, notes: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
+def fab_review(path: Path = PathArg, notes: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:  # noqa: B008
     """Review fabrication feedback through core when available."""
     run_surface(lambda: call_core("fab-review", ["pcbai_core.review.fab.review_fab_feedback", "pcbai_core.review.review_fab_feedback"], project_at(path), notes), json_output)
 
@@ -339,7 +340,7 @@ def journal(path: Path = PathArg, json_output: bool = JsonOpt) -> None:
 
 
 @app.command()
-def release(path: Path = PathArg, signoff: str | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
+def release(path: Path = PathArg, signoff: str | None = typer.Option(None), json_output: bool = JsonOpt) -> None:  # noqa: B008
     """Build a fabrication release through core when available; never signs off implicitly."""
     if not signoff:
         result = {"ok": False, "error": {"code": "signoff_required", "message": "Release requires explicit --signoff <name-or-email>.", "details": {}}}
@@ -386,7 +387,7 @@ def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8765),
         return
     try:
         import uvicorn
-    except ImportError as exc:
+    except ImportError:
         emit(failure(SurfaceError("missing_dependency", "uvicorn is not installed; install pcbai-api.")), True)
         return
     from pcbai_api.app import api_token

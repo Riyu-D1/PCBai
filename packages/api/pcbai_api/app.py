@@ -6,14 +6,16 @@ when a core backend is not present. It binds to localhost by default via the CLI
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib
 import json
 import os
 import secrets
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -181,10 +183,8 @@ def api_token() -> str:
     if token_file.exists():
         return token_file.read_text(encoding="utf-8").strip()
     token_file.parent.mkdir(parents=True, exist_ok=True)
-    try:
+    with contextlib.suppress(OSError):
         token_file.parent.chmod(0o700)
-    except OSError:
-        pass
     token = secrets.token_urlsafe(32)
     try:
         fd = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

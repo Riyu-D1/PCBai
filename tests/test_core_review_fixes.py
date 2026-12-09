@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-
 from pcbai_core.graph.build import _component_from_footprint, build_design_graph, pad_position
 from pcbai_core.kicad.project import ProjectError, init_project, open_project
 from pcbai_core.kicad.sexpr import dumps, parse
