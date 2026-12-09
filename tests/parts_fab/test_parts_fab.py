@@ -488,6 +488,52 @@ def test_run_gate_without_supplier_still_writes_design_findings(tmp_path, monkey
     assert any("parts provider unavailable" in note for note in report.bom[0].fit.notes)
 
 
+def test_snapshot_provider_reads_bouni_parts_database_schema(tmp_path):
+    import sqlite3
+
+    from pcbai_core.parts import SnapshotPartsProvider
+
+    db = tmp_path / "bouni.sqlite"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE VIRTUAL TABLE parts USING fts5 ("
+        "'LCSC Part', 'First Category', 'Second Category', 'MFR.Part', 'Package', "
+        "'Solder Joint' unindexed, 'Manufacturer', 'Library Type', 'Description', "
+        "'Datasheet' unindexed, 'Price' unindexed, 'Stock' unindexed)"
+    )
+    conn.execute("CREATE TABLE meta (filename, size, partcount, date, last_update)")
+    conn.execute(
+        "INSERT INTO parts VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            "C25804",
+            "Resistors",
+            "Chip Resistor",
+            "RC0603FR-0710KL",
+            "0603",
+            "2",
+            "YAGEO",
+            "Basic",
+            "10k resistor",
+            "https://example.invalid/datasheet.pdf",
+            "1-99:0.010,100-:0.005",
+            "1234",
+        ),
+    )
+    conn.execute("INSERT INTO meta VALUES ('cache.sqlite3', 0, 1, '2026-01-02', '2026-01-02T03:04:05')")
+    conn.commit()
+    conn.close()
+
+    provider = SnapshotPartsProvider(db, snapshot_date="2026-01-02")
+    part = provider.get_part("c25804")
+    assert part is not None
+    assert part.lcsc == "C25804"
+    assert part.package == "0603"
+    assert part.stock == 1234
+    assert [(tier.qty, tier.usd) for tier in part.price_tiers] == [(1, 0.01), (100, 0.005)]
+    assert part.source.fixture is False
+    assert provider.search("10k", package="0603", part_class="basic", in_stock=True, limit=1)[0].lcsc == "C25804"
+
+
 def test_project_provider_accepts_documented_jlcpcb_env_names(tmp_path, monkeypatch):
     from pcbai_core.kicad.project import init_project
     from pcbai_core.parts import provider_from_project

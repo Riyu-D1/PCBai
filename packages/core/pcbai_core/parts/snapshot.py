@@ -7,9 +7,10 @@ import json
 import shutil
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
-from pcbai_core.models import Part
+from pcbai_core.models import LibraryType, Part, PartSource, PriceTier
 
 # Documented real snapshot sources. Neither is scraped HTML: both are published
 # release artifacts of open-source projects that build filtered sqlite databases
@@ -158,7 +159,134 @@ class SnapshotPartsProvider:
                 "as broken rather than as real supplier data. Re-download the snapshot."
             )
 
+    def _connect(self):
+        import sqlite3
+
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _columns(self, table: str) -> set[str]:
+        with self._connect() as conn:
+            return {row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')}
+
+    def _uses_bouni_schema(self) -> bool:
+        try:
+            columns = self._columns("parts")
+        except Exception:
+            return False
+        return {"LCSC Part", "MFR.Part", "Library Type", "Price", "Stock"}.issubset(columns)
+
+    def _snapshot_timestamp(self, conn) -> datetime:
+        for query in ("SELECT last_update FROM meta ORDER BY rowid DESC LIMIT 1", "SELECT date FROM meta ORDER BY rowid DESC LIMIT 1"):
+            try:
+                row = conn.execute(query).fetchone()
+            except Exception:
+                continue
+            if row and row[0]:
+                try:
+                    value = datetime.fromisoformat(str(row[0]).replace("Z", "+00:00"))
+                    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+                except ValueError:
+                    pass
+        if self.snapshot_date:
+            try:
+                value = datetime.fromisoformat(str(self.snapshot_date).replace("Z", "+00:00"))
+                return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+            except ValueError:
+                pass
+        return datetime.fromtimestamp(self.db_path.stat().st_mtime, tz=timezone.utc)
+
+    def _bouni_row_to_part(self, row, fetched_at: datetime) -> Part:
+        def val(name: str):
+            try:
+                return row[name]
+            except (KeyError, IndexError):
+                return None
+
+        tiers = []
+        for entry in str(val("Price") or "").split(","):
+            try:
+                qty_range, usd = entry.split(":", 1)
+                qty = int(qty_range.split("-", 1)[0])
+                tiers.append(PriceTier(qty=qty, usd=float(usd)))
+            except (TypeError, ValueError):
+                continue
+        raw_type = str(val("Library Type") or "Unknown")
+        try:
+            library_type = LibraryType(raw_type)
+        except ValueError:
+            library_type = LibraryType.unknown
+        stock_raw = val("Stock")
+        try:
+            stock = int(stock_raw) if stock_raw not in (None, "") else None
+        except (TypeError, ValueError):
+            stock = None
+        return Part(
+            lcsc=str(val("LCSC Part") or ""),
+            mpn=str(val("MFR.Part") or ""),
+            manufacturer=str(val("Manufacturer") or ""),
+            description=str(val("Description") or ""),
+            package=str(val("Package") or ""),
+            category=str(val("Second Category") or val("First Category") or ""),
+            library_type=library_type,
+            stock=stock,
+            price_tiers=tiers,
+            datasheet_url=val("Datasheet") or None,
+            pin_count=None,
+            source=PartSource(
+                provider=self.name,
+                fetched_at=fetched_at,
+                snapshot_date=self.snapshot_date,
+                fixture=False,
+            ),
+        )
+
+    def _get_bouni_part(self, lcsc: str) -> Part | None:
+        from .provider import normalize_lcsc
+
+        with self._connect() as conn:
+            row = conn.execute(
+                'SELECT * FROM parts WHERE upper("LCSC Part") = ?', (normalize_lcsc(lcsc),)
+            ).fetchone()
+            fetched = self._snapshot_timestamp(conn)
+        return self._bouni_row_to_part(row, fetched) if row else None
+
+    def _search_bouni(
+        self,
+        query: str,
+        limit: int,
+        package: str | None,
+        part_class: str | None,
+        in_stock: bool | None,
+    ) -> list[Part]:
+        terms = [term.lower() for term in query.split() if term.strip()]
+        haystack = (
+            "lower(coalesce(\"LCSC Part\", '') || ' ' || coalesce(\"MFR.Part\", '') || ' ' || "
+            "coalesce(\"Manufacturer\", '') || ' ' || coalesce(\"Description\", '') || ' ' || "
+            "coalesce(\"Package\", '') || ' ' || coalesce(\"First Category\", '') || ' ' || coalesce(\"Second Category\", ''))"
+        )
+        clauses = [f"{haystack} LIKE ?" for _ in terms] or ["1=1"]
+        params: list[object] = [f"%{term}%" for term in terms]
+        if package:
+            clauses.append("lower(coalesce(\"Package\", '')) = lower(?)")
+            params.append(package)
+        if part_class:
+            clauses.append("lower(coalesce(\"Library Type\", '')) = lower(?)")
+            params.append(part_class)
+        if in_stock is not None:
+            clauses.append('CAST(coalesce("Stock", 0) AS INTEGER) > 0' if in_stock else '"Stock" IS NOT NULL AND CAST("Stock" AS INTEGER) <= 0')
+        where = " AND ".join(clauses)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f'SELECT * FROM parts WHERE {where} ORDER BY "LCSC Part" LIMIT ?', (*params, limit)
+            ).fetchall()
+            fetched = self._snapshot_timestamp(conn)
+        return [self._bouni_row_to_part(row, fetched) for row in rows]
+
     def get_part(self, lcsc: str) -> Part | None:
+        if self._uses_bouni_schema():
+            return self._get_bouni_part(lcsc)
         return self._convert(self._fixture.get_part(lcsc))
 
     def search(
@@ -169,6 +297,8 @@ class SnapshotPartsProvider:
         part_class: str | None = None,
         in_stock: bool | None = None,
     ) -> list[Part]:
+        if self._uses_bouni_schema():
+            return self._search_bouni(query, limit, package, part_class, in_stock)
         converted = []
         for part in self._fixture.search(
             query, limit, package=package, part_class=part_class, in_stock=in_stock
