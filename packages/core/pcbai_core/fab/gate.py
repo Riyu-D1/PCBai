@@ -24,7 +24,7 @@ def evaluate_gate(report: GateReport) -> GateReport:
     ]
     report.unfitted = unfitted
     report.blocking = blocking
-    report.status = GateStatus.blocked if (blocking or unfitted) else GateStatus.ready_for_signoff
+    report.status = GateStatus.blocked if (blocking or unfitted or not report.stock_ok) else GateStatus.ready_for_signoff
     return report
 
 
@@ -199,7 +199,12 @@ def run_gate(
         parity=Summary.from_findings(parity),
         dfm=dfm,
         bom=bom,
-        stock_ok=all(line.fit.status == FitStatus.fitted or line.fit.status == FitStatus.dnp for line in bom),
+        stock_ok=all(
+            line.fit.status in {FitStatus.fitted, FitStatus.dnp}
+            and line.part is not None
+            and line.part.stock is not None
+            for line in bom
+        ) if bom else True,
         extended_part_count=sum(1 for line in bom if line.part and line.part.library_type == LibraryType.extended),
         estimated_parts_cost=(
             CostEstimate(qty=boards, usd=round(total_cost, 4), source=f"{provider.name}; supplier price tiers captured at provider fetch/snapshot time")

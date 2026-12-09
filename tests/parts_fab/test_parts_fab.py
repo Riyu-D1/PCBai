@@ -473,3 +473,11 @@ def test_jlc_adapter_omits_unknown_prices() -> None:
         }
     )
     assert [(tier.qty, tier.usd) for tier in part.price_tiers] == [(10, 0.02)]
+
+
+def test_gate_blocks_unknown_supplier_stock() -> None:
+    from pcbai_core.fab.gate import evaluate_gate
+    from pcbai_core.models import GateReport, GateStatus
+
+    report = evaluate_gate(GateReport(project="demo", stock_ok=False))
+    assert report.status == GateStatus.blocked
