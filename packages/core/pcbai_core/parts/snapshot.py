@@ -510,7 +510,7 @@ def update_snapshot(
     if validate_rows and path.suffix in {".sqlite", ".db", ".sqlite3"}:
         provider = SnapshotPartsProvider(path)
         row_count = provider.count_rows()
-        provider.validate_usable(BOUNI_VARIANT_MIN_ROWS[variant])
+        provider.validate_usable()
     provenance = write_provenance(cache_dir, spec, path, digest, row_count)
     return {
         "path": str(path),
