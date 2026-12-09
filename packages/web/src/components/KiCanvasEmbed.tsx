@@ -16,15 +16,26 @@ const KICANVAS_SCRIPT = "/kicanvas/kicanvas.js";
 
 function loadScript(url: string): Promise<void> {
   return new Promise((resolve, reject) => {
+    const defined = () => Boolean(customElements.get("kicanvas-embed"));
     const existing = document.querySelector(`script[src="${url}"]`);
     if (existing) {
-      resolve();
+      if (defined()) resolve();
+      else reject(new Error("kicanvas custom element is unavailable"));
       return;
     }
     const script = document.createElement("script");
     script.src = url;
     script.type = "module";
-    script.onload = () => resolve();
+    script.onload = () => {
+      if (defined()) {
+        resolve();
+        return;
+      }
+      const timeout = new Promise<never>((_, timeoutReject) =>
+        window.setTimeout(() => timeoutReject(new Error("kicanvas custom element did not register")), 1500),
+      );
+      Promise.race([customElements.whenDefined("kicanvas-embed"), timeout]).then(() => resolve(), reject);
+    };
     script.onerror = () => reject(new Error("script load failed"));
     document.head.appendChild(script);
   });

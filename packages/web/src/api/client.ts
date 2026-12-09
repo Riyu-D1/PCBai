@@ -99,6 +99,11 @@ export const api = {
     request<Project>(`/projects/open?path=${encodeURIComponent(path)}`, {
       method: "POST",
     }),
+  initFromSpec: (path: string, spec: string, intent: string) =>
+    request<Project & { generation?: string }>(`/projects/init-spec`, {
+      method: "POST",
+      body: JSON.stringify({ path, spec, intent }),
+    }),
   getProject: (name: string) =>
     request<Project>(`/projects/${encodeURIComponent(name)}`),
   getGraph: (name: string) =>
@@ -109,14 +114,78 @@ export const api = {
     request<ValidationReport>(
       `/projects/${encodeURIComponent(name)}/validation`,
     ),
+  runDrc: (name: string) =>
+    request<{ report: string; exit_code: number; stderr: string }>(
+      `/projects/${encodeURIComponent(name)}/drc`,
+      { method: "POST", body: "{}" },
+    ),
   getGate: (name: string) =>
     request<GateReport>(`/projects/${encodeURIComponent(name)}/gate`),
+  runGate: (name: string, boards = 5, margin = 0.2) =>
+    request<GateReport>(`/projects/${encodeURIComponent(name)}/gate/run`, {
+      method: "POST",
+      body: JSON.stringify({ boards, margin }),
+    }),
   getFabReview: (name: string, notes: string) =>
     request<FabReviewFinding[]>(
       `/projects/${encodeURIComponent(name)}/fab-review?notes=${encodeURIComponent(notes)}`,
     ),
+  getFabReviewDraft: (name: string, notes: string) =>
+    request<{ draft_reply_md: string; findings: FabReviewFinding[] }>(
+      `/projects/${encodeURIComponent(name)}/fab-review/draft?notes=${encodeURIComponent(notes)}`,
+    ),
   getJournal: (name: string) =>
     request<JournalEntry[]>(`/projects/${encodeURIComponent(name)}/journal`),
+  getPlan: (name: string) =>
+    request<{ path: string; markdown: string }>(
+      `/projects/${encodeURIComponent(name)}/plan`,
+    ),
+  applyCommands: (
+    name: string,
+    commands: Array<{ type: string; params: Record<string, unknown> }>,
+    actor = "human",
+  ) =>
+    request<{ applied: number; entries: JournalEntry[] }>(
+      `/projects/${encodeURIComponent(name)}/commands`,
+      { method: "POST", body: JSON.stringify({ commands, actor }) },
+    ),
+  undo: (name: string, n = 1) =>
+    request<{ entries: JournalEntry[] }>(
+      `/projects/${encodeURIComponent(name)}/undo`,
+      { method: "POST", body: JSON.stringify({ n, actor: "human" }) },
+    ),
+  getGateStatus: (name: string) =>
+    request<{
+      status: string;
+      signed_off: boolean;
+      invalidated_by: string | null;
+      report?: string;
+    }>(`/projects/${encodeURIComponent(name)}/gate/status`),
+  signGate: (name: string, signer: string) =>
+    request<GateReport>(`/projects/${encodeURIComponent(name)}/gate/sign`, {
+      method: "POST",
+      body: JSON.stringify({ actor: "human", name: signer }),
+    }),
+  saveVisualCheck: (name: string, ref: string, status: string) =>
+    request<{ ref: string; status: string; at: string; method: string }>(
+      `/projects/${encodeURIComponent(name)}/visual-checks`,
+      { method: "POST", body: JSON.stringify({ ref, status }) },
+    ),
+  getAlternatives: (name: string, lineIndex: number) =>
+    request<Array<{ part: import("./types").Part; fit: import("./types").FitResult; approval: string }>>(
+      `/projects/${encodeURIComponent(name)}/bom/${lineIndex}/alternatives`,
+    ),
+  export3dModel: (name: string) =>
+    request<{ artifact: string; exists: boolean }>(
+      `/projects/${encodeURIComponent(name)}/3d-model/export`,
+      { method: "POST", body: "{}" },
+    ),
+  artifactUrl: (name: string, kind: string) =>
+    `${BASE}/projects/${encodeURIComponent(name)}/artifacts/${encodeURIComponent(kind)}`,
+  modelUrl: (name: string) =>
+    `${BASE}/projects/${encodeURIComponent(name)}/3d-model`,
+  eventsUrl: (name: string) =>
+    `${BASE}/projects/${encodeURIComponent(name)}/events`,
   // Binary/asset URLs (schematic SVG, board render inputs) are consumed
   // directly by viewers; these helpers only build the URLs.
   schematicUrl: (name: string) =>
@@ -124,3 +193,42 @@ export const api = {
   boardUrl: (name: string) =>
     `${BASE}/projects/${encodeURIComponent(name)}/board`,
 };
+
+export async function fetchAuthorized(url: string): Promise<Response> {
+  const token = storedToken();
+  const res = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+  if (!res.ok) throw new ApiError(res.status, `asset request failed (${res.status})`);
+  return res;
+}
+
+export async function watchProject(
+  name: string,
+  onChange: () => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const token = storedToken();
+  const res = await fetch(api.eventsUrl(name), {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    signal,
+  });
+  if (!res.ok || !res.body) return;
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (!signal.aborted) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary !== -1) {
+      const message = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      if (message.split("\n").some((line) => line === "event: project-change")) {
+        onChange();
+      }
+      boundary = buffer.indexOf("\n\n");
+    }
+  }
+}

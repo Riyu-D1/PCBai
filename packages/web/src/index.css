@@ -99,3 +99,89 @@ td {
   border: 1px solid #2a313c;
   border-radius: 8px;
 }
+.muted {
+  color: #8b98a8;
+  font-size: 0.85rem;
+}
+.split-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 1rem;
+  align-items: start;
+}
+.side-panel {
+  min-width: 0;
+}
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+}
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+label {
+  display: block;
+  margin: 0.55rem 0;
+}
+input, select, textarea {
+  background: #11151a;
+  color: #d7dde5;
+  border: 1px solid #3a4450;
+  border-radius: 5px;
+  padding: 0.45rem;
+}
+button {
+  background: #28465f;
+  color: #e7f2ff;
+  border: 1px solid #47729a;
+  border-radius: 5px;
+  padding: 0.45rem 0.7rem;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.link-button {
+  border: 0;
+  background: transparent;
+  color: #7ab3ff;
+  padding: 0;
+  text-decoration: underline;
+}
+.drawer {
+  position: fixed;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: min(720px, 92vw);
+  overflow: auto;
+  background: #171b21;
+  border-left: 1px solid #354052;
+  padding: 1rem;
+  box-shadow: -8px 0 24px #0009;
+  z-index: 10;
+}
+.plan-markdown {
+  white-space: pre-wrap;
+  max-height: 480px;
+  overflow: auto;
+  background: #11151a;
+  padding: 1rem;
+  border-radius: 6px;
+}
+.invalidation {
+  border-color: #915d2d;
+  color: #ffd88a;
+}
+dl {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  gap: 0.25rem;
+}
+dt { color: #8b98a8; }
+dd { margin: 0; }
