@@ -497,7 +497,7 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, mo
     assert script.stat().st_mode & 0o111
     assert link.is_symlink() and link.readlink() == empty_dir
     assert readonly_file.read_text(encoding="utf-8") == "read only"
-    assert readonly_dir.stat().st_mode & 0o777 == 0o555
+    assert readonly_dir.stat().st_mode & 0o7777 == 0o555
     readonly_dir.chmod(0o755)
 
 
@@ -538,7 +538,7 @@ def test_generate_project_cancellation_through_symlink_preserves_root_mode(proje
     import pcbai_core.gen.pipeline as pipeline
 
     original = pcb_text(project_dir)
-    project_dir.chmod(0o750)
+    project_dir.chmod(0o2750)
     link = tmp_path / "linked-project"
     link.symlink_to(project_dir, target_is_directory=True)
 
@@ -551,7 +551,7 @@ def test_generate_project_cancellation_through_symlink_preserves_root_mode(proje
         GenerateProjectCommand("spec_version: 1").apply(link)
     assert link.is_symlink()
     assert pcb_text(project_dir) == original
-    assert project_dir.stat().st_mode & 0o777 == 0o750
+    assert project_dir.stat().st_mode & 0o7777 == 0o2750
 
 
 def test_remove_tree_does_not_chmod_writable_directories(tmp_path, monkeypatch):
