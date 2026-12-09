@@ -34,6 +34,7 @@ def generate(
     out_dir: str | Path,
     route: bool = True,
     name: str | None = None,
+    overwrite: bool = False,
 ) -> GenerateResult:
     spec, errors = validate_spec_text(spec_text)
     out = Path(out_dir)
@@ -54,6 +55,18 @@ def generate(
     sch_path = out / f"{board_name}.kicad_sch"
     pcb_path = out / f"{board_name}.kicad_pcb"
     pro_path = out / f"{board_name}.kicad_pro"
+    yaml_path = out / "pcbai.yaml"
+    existing = [path for path in (sch_path, pcb_path, pro_path, yaml_path) if path.exists()]
+    if existing and not overwrite:
+        return GenerateResult(
+            ok=False,
+            project_dir=str(out),
+            errors=[
+                "refusing to overwrite existing generated project files: "
+                + ", ".join(path.name for path in existing)
+                + "; choose an empty output directory or pass overwrite=True"
+            ],
+        )
 
     sch = build_schematic(design, project=board_name)
     sheet_uuid = child_value(sch, "uuid")

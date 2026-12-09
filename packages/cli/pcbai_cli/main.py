@@ -579,7 +579,7 @@ def expand(spec_file: Path = typer.Argument(...), json_output: bool = JsonOpt) -
 
 
 @app.command()
-def generate(spec_file: Path = typer.Argument(...), out: Path = typer.Option(..., "--out"), route: bool = typer.Option(False, "--route"), json_output: bool = JsonOpt) -> None:
+def generate(spec_file: Path = typer.Argument(...), out: Path = typer.Option(..., "--out"), route: bool = typer.Option(False, "--route"), overwrite: bool = typer.Option(False, "--overwrite"), json_output: bool = JsonOpt) -> None:
     """Generate a KiCad project deterministically from a valid spec."""
 
     def work() -> dict[str, Any]:
@@ -587,7 +587,7 @@ def generate(spec_file: Path = typer.Argument(...), out: Path = typer.Option(...
 
         if not spec_file.exists():
             raise FileNotFoundError(f"spec file not found: {spec_file}")
-        result = generate_project(spec_file.read_text(encoding="utf-8"), out, route=route)
+        result = generate_project(spec_file.read_text(encoding="utf-8"), out, route=route, overwrite=overwrite)
         if not result.ok:
             raise SurfaceError("invalid_spec", "generation did not run because the spec is invalid", {"errors": result.errors})
         return {

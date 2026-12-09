@@ -860,6 +860,7 @@ def create_server() -> MCPServer:
         spec_file: str | None = None,
         out_dir: str | None = None,
         route: bool = False,
+        overwrite: bool = False,
     ) -> ToolResult:
         """Generate a KiCad project deterministically from a valid spec."""
 
@@ -871,7 +872,7 @@ def create_server() -> MCPServer:
                 output = Path(out_dir).expanduser()
             else:
                 output = state.require_project().path / "build" / "pcbai" / "generated"
-            result = generate_project(text, output, route=route)
+            result = generate_project(text, output, route=route, overwrite=overwrite)
             if not result.ok:
                 raise ToolFailure("invalid_spec", "generation did not run because the spec is invalid", {"errors": result.errors})
             return {

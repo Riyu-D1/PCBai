@@ -410,6 +410,24 @@ class TestBlocksStandalone:
         assert violations == [], f"{btype} ERC errors: {[v['description'] for v in violations][:4]}"
 
 
+def test_generate_refuses_to_overwrite_existing_project_without_explicit_opt_in(tmp_path):
+    spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+    out = tmp_path / "out"
+    first = generate(spec_text, out, route=False)
+    assert first.ok
+    marker = out / "fast-test.kicad_pcb"
+    marker.write_text("manual edit that must not be lost", encoding="utf-8")
+
+    second = generate(spec_text, out, route=False)
+    assert not second.ok
+    assert "refusing to overwrite" in second.errors[0]
+    assert marker.read_text(encoding="utf-8") == "manual edit that must not be lost"
+
+    third = generate(spec_text, out, route=False, overwrite=True)
+    assert third.ok
+    assert "manual edit" not in marker.read_text(encoding="utf-8")
+
+
 class TestTraceWriteback:
     def test_apply_traces_segments_load_in_pcbnew(self, tmp_path):
         from pcbai_core.gen.pcb import apply_traces
