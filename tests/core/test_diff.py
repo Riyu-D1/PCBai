@@ -57,3 +57,23 @@ def test_diff_reports_net_pin_change(tmp_path):
     by_net = {item["net"]: item for item in result["nets"]["changed"]}
     assert by_net["led_led_a"]["pins_removed"]
     assert by_net["usb_CC1"]["pins_added"]
+
+
+def test_diff_preserves_file_hint_when_directory_has_multiple_projects(tmp_path):
+    source = REPO / "examples" / "fast-test"
+    project = tmp_path / "project"
+    project.mkdir()
+    for stem in ("alpha", "beta"):
+        for suffix in (".kicad_sch", ".kicad_pcb", ".kicad_pro"):
+            shutil.copy2(source / f"fast-test{suffix}", project / f"{stem}{suffix}")
+    git(project, "init")
+    git(project, "add", ".")
+    git(project, "-c", "user.name=PCBai Test", "-c", "user.email=test@example.invalid", "commit", "-m", "baseline")
+
+    beta_pcb = project / "beta.kicad_pcb"
+    text = beta_pcb.read_text()
+    assert "(at 30.28 9.8)" in text
+    beta_pcb.write_text(text.replace("(at 30.28 9.8)", "(at 31.28 9.8)", 1))
+
+    result = diff_project(project / "beta.kicad_sch", "HEAD")
+    assert result["summary"]["placements_moved"] == 1

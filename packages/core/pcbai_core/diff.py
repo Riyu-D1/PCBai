@@ -30,13 +30,13 @@ def _git(project_root: Path, args: list[str]) -> str:
 
 def _graph_at_revision(project_root: Path, revision: str) -> DesignGraph:
     current = open_project(project_root)
-    repo_root = Path(_git(project_root, ["rev-parse", "--show-toplevel"]).strip())
+    repo_root = Path(_git(current.path, ["rev-parse", "--show-toplevel"]).strip())
     files = [current.sch_path, current.pcb_path, current.pro_path]
     contents: dict[Path, bytes] = {}
     for file in files:
         rel = file.resolve().relative_to(repo_root.resolve()).as_posix()
         proc = subprocess.run(
-            ["git", "-C", str(project_root), "show", f"{revision}:{rel}"],
+            ["git", "-C", str(current.path), "show", f"{revision}:{rel}"],
             capture_output=True,
             check=False,
         )
@@ -60,9 +60,11 @@ def _pinset(graph: DesignGraph, net: str) -> set[tuple[str, str]]:
 
 def diff_project(project_root: str | Path, revision: str) -> dict[str, Any]:
     """Compare the current project with the same schematic/PCB at a git revision."""
-    root = open_project(project_root).path
-    old = _graph_at_revision(root, revision)
-    new = build_design_graph(open_project(root))
+    supplied = Path(project_root).expanduser().resolve()
+    current_project = open_project(supplied)
+    root = current_project.path
+    old = _graph_at_revision(supplied, revision)
+    new = build_design_graph(current_project)
 
     component_changes: dict[str, list[dict[str, Any]]] = {"added": [], "removed": [], "changed": []}
     for ref in sorted(new.components.keys() - old.components.keys()):
