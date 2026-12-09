@@ -489,8 +489,13 @@ def create_server() -> MCPServer:
                 out_dir = state.output_path(output, project.path / "build" / "pcbai" / "renders" / "schematic")
                 out_dir.mkdir(parents=True, exist_ok=True)
                 proc = cli.run(["sch", "export", "svg", "--output", str(out_dir), str(project.sch_path)], check=True)
-                svgs = sorted(out_dir.glob("*.svg"))
-                return {"png_path": None, "svg_path": svgs[0] if svgs else None, "exit_code": proc.returncode}
+                expected = out_dir / f"{project.sch_path.stem}.svg"
+                if expected.exists():
+                    svg_path = expected
+                else:
+                    svgs = sorted(out_dir.glob("*.svg"), key=lambda path: path.stat().st_mtime_ns, reverse=True)
+                    svg_path = svgs[0] if svgs else None
+                return {"png_path": None, "svg_path": svg_path, "exit_code": proc.returncode}
             if target not in {"pcb_top", "pcb_bottom", "pcb_3d"}:
                 raise ToolFailure(
                     "invalid_arguments",

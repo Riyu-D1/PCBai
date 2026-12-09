@@ -280,6 +280,18 @@ def test_gate_sign_requires_exact_human_and_nonempty_name(mcp_project_dir: Path)
     assert status["data"]["report"]["status"] == "signed_off"
 
 
+def test_schematic_render_returns_current_export_not_older_svg(mcp_project_dir: Path) -> None:
+    server = create_server()
+    open_project(server, mcp_project_dir)
+    out = mcp_project_dir / "build" / "pcbai" / "renders" / "schematic"
+    out.mkdir(parents=True)
+    (out / "aaa-old.svg").write_text("<svg>old</svg>", encoding="utf-8")
+
+    result = call(server, "render", {"target": "sch"})
+    assert result["ok"] is True, result
+    assert Path(result["data"]["svg_path"]).name == "demo.svg"
+
+
 def test_unimplemented_generation_routing_and_library_tools_are_explicit(mcp_project_dir: Path) -> None:
     server = create_server()
     open_project(server, mcp_project_dir)
