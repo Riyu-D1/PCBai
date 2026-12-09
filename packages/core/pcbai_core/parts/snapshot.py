@@ -11,12 +11,38 @@ from pathlib import Path
 
 from pcbai_core.models import Part
 
+# Documented real snapshot sources. Neither is scraped HTML: both are published
+# release artifacts of open-source projects that build filtered sqlite databases
+# from JLCPCB/LCSC data. Sizes are large (hundreds of MB); the files are never
+# committed to this repository — `pcbai parts update` downloads them into the
+# user cache and records provenance. Because upstream publish hashes are not
+# stable across releases, integrity is enforced by recording the sha256 of what
+# was actually downloaded; a spec may optionally pin a sha256 to reproduce an
+# exact snapshot.
+#
+# Sources (last reviewed 2026-12-09):
+#   - Bouni/kicad-jlcpcb-tools publishes a filtered "recently stocked" sqlite in
+#     its GitHub releases, built by the db_build workflow:
+#     https://github.com/Bouni/kicad-jlcpcb-tools/releases
+#   - yaqwsx/jlcparts publishes a split cache.zip sqlite:
+#     https://yaqwsx.github.io/jlcparts/ (note: upstream CI incidents have wiped
+#     rows before; validate row counts after download).
+JLCPCB_TOOLS_RELEASE_API = (
+    "https://api.github.com/repos/Bouni/kicad-jlcpcb-tools/releases/latest"
+)
+
+# Minimum plausible row count for a usable snapshot. The Sept 2026 jlcparts CI
+# incident wiped most rows; this guards against treating a broken snapshot as
+# real supplier data.
+MIN_SNAPSHOT_ROWS = 10_000
+
 
 @dataclass(frozen=True)
 class SnapshotSpec:
     url: str
     sha256: str | None = None
     filename: str = "parts_snapshot.sqlite"
+    description: str = ""
 
 
 class SnapshotCache:
@@ -103,6 +129,35 @@ class SnapshotPartsProvider:
         part.source.snapshot_date = self.snapshot_date
         return part
 
+    def count_rows(self) -> int:
+        import sqlite3
+
+        conn = sqlite3.connect(self.db_path)
+        try:
+            tables = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            ]
+            if "parts" in tables:
+                return int(conn.execute("SELECT count(*) FROM parts").fetchone()[0])
+            # jlcparts/kicad-jlcpcb-tools schema uses a `components` table.
+            if "components" in tables:
+                return int(conn.execute("SELECT count(*) FROM components").fetchone()[0])
+            return 0
+        finally:
+            conn.close()
+
+    def validate_usable(self) -> None:
+        rows = self.count_rows()
+        if rows < MIN_SNAPSHOT_ROWS:
+            raise ValueError(
+                f"snapshot at {self.db_path} has only {rows} rows; upstream snapshots "
+                "have been wiped by CI incidents before, so a small database is treated "
+                "as broken rather than as real supplier data. Re-download the snapshot."
+            )
+
     def get_part(self, lcsc: str) -> Part | None:
         return self._convert(self._fixture.get_part(lcsc))
 
@@ -113,3 +168,101 @@ class SnapshotPartsProvider:
             if item is not None:
                 converted.append(item)
         return converted
+
+
+def default_cache_dir() -> Path:
+    import os
+
+    env = os.environ.get("PCBAI_CACHE_DIR")
+    if env:
+        return Path(env).expanduser()
+    return Path.home() / ".cache" / "pcbai"
+
+
+def provenance_path(cache_dir: str | Path) -> Path:
+    return Path(cache_dir) / "snapshot-provenance.json"
+
+
+def write_provenance(
+    cache_dir: str | Path, spec: SnapshotSpec, path: Path, sha256: str, row_count: int | None = None
+) -> Path:
+    """Record provenance for a downloaded snapshot next to the cache.
+
+    The record is the integrity evidence for later sessions: source URL, fetch
+    time, and the sha256 of what was actually downloaded. Nothing here invents
+    upstream metadata.
+    """
+    from datetime import datetime, timezone
+
+    record = {
+        "url": spec.url,
+        "filename": spec.filename,
+        "description": spec.description,
+        "path": str(path),
+        "sha256": sha256,
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "row_count": row_count,
+        "note": (
+            "supplier data as captured by the snapshot publisher at snapshot time; "
+            "not live stock or pricing"
+        ),
+    }
+    out = provenance_path(cache_dir)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(record, indent=2, sort_keys=True), encoding="utf-8")
+    return out
+
+
+def read_provenance(cache_dir: str | Path) -> dict | None:
+    path = provenance_path(cache_dir)
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+
+
+def snapshot_age_days(cache_dir: str | Path) -> float | None:
+    """Age of the downloaded snapshot in days, or None when unknown."""
+    from datetime import datetime, timezone
+
+    record = read_provenance(cache_dir)
+    if not record or not record.get("fetched_at"):
+        return None
+    try:
+        fetched = datetime.fromisoformat(str(record["fetched_at"]).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (datetime.now(timezone.utc) - fetched).total_seconds() / 86400.0
+
+
+def update_snapshot(
+    spec: SnapshotSpec,
+    cache_dir: str | Path | None = None,
+    force: bool = False,
+    validate_rows: bool = True,
+) -> dict:
+    """Download or refresh a parts snapshot and record integrity/provenance.
+
+    This is the `pcbai parts update` flow: download into the user cache (never
+    the repo), verify the pinned sha256 when one is configured, record the
+    actual sha256 plus fetch time in the provenance file, and sanity-check row
+    counts so a wiped upstream database is not mistaken for real supplier data.
+    """
+    cache_dir = Path(cache_dir) if cache_dir else default_cache_dir()
+    cache = SnapshotCache(cache_dir)
+    path = cache.get(spec, force=force)
+    digest = SnapshotCache.verify(path, spec.sha256)
+    row_count: int | None = None
+    if validate_rows and path.suffix in {".sqlite", ".db", ".sqlite3"}:
+        provider = SnapshotPartsProvider(path)
+        row_count = provider.count_rows()
+        provider.validate_usable()
+    provenance = write_provenance(cache_dir, spec, path, digest, row_count)
+    return {
+        "path": str(path),
+        "sha256": digest,
+        "row_count": row_count,
+        "provenance": str(provenance),
+    }
