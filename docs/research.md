@@ -71,7 +71,7 @@ Sources:
 - Freerouting, <https://github.com/freerouting/freerouting>, fetched 2026-12-09. License file fetched on the same date: GPL-3.0.
 - tscircuit autorouter, <https://github.com/tscircuit/tscircuit-autorouter>, fetched 2026-12-09. License file fetched on the same date: MIT.
 
-Freerouting is GPL-licensed and must remain an optional external executable, never vendored or imported. The tscircuit autorouter is MIT-licensed TypeScript and can potentially run behind a narrow Node bridge, but integration quality, supported constraints, and KiCad round-trip fidelity remain unproven in PCBai.
+Freerouting is GPL-licensed and remains an optional external executable, never vendored or imported. The tscircuit autorouter is MIT-licensed TypeScript and runs behind PCBai’s narrow Node bridge. On 2026-12-09 both paths were locally exercised: tscircuit routed the ESP32-S3 example, and Freerouting CLI 2.6.0 routed a generated fast-test copy through Specctra DSN/SES with strict KiCad DRC reporting zero errors and zero unconnected items. Router output remains a proposal requiring DRC and human review.
 
 Implication: the router boundary should exchange a simple explicit job/result format and treat routing output as a proposal requiring DRC and human review.
 

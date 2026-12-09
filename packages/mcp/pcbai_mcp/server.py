@@ -929,8 +929,8 @@ def create_server() -> MCPServer:
         """Route or re-route a generated project using its stored spec."""
 
         def run() -> dict[str, Any]:
-            if router != "auto":
-                raise ToolFailure("invalid_arguments", "only the automatic tscircuit router is currently available")
+            if router not in {"auto", "tscircuit", "freerouting"}:
+                raise ToolFailure("invalid_arguments", "router must be auto, tscircuit, or freerouting")
             from pcbai_core.commands.pcb import RouteNetCommand
 
             project = state.require_project()

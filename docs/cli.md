@@ -41,7 +41,7 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai spec validate SPEC.yaml` | Validates the generation spec and returns structured errors. |
 | `pcbai spec expand SPEC.yaml` | Expands blocks into components, nets, and warnings without writing files. |
 | `pcbai generate SPEC.yaml --out DIR [--route]` | Generates a real KiCad project as one undoable command batch. |
-| `pcbai route PATH [--router ROUTER]` | Runs the autorouter bridge on a stored generated spec, writes copper, refills zones, and journals one undoable command. |
+| `pcbai route PATH [--router auto|tscircuit|freerouting]` | Routes a stored generated spec, writes copper, refills zones, and journals one undoable command. `auto` tries tscircuit first, then external Freerouting when installed. |
 | `pcbai pinmap PATH [--mcu-ref REF] [--output-dir DIR]` | Writes `pinmap.json`, `pins.h`, and `BOARD.md`. |
 | `pcbai fab-review PATH --message FILE [--output MD]` | Deterministically parses fab feedback and writes a draft reply. |
 | `pcbai library import-lcsc LCSC [--output-dir DIR]` | Runs external `easyeda2kicad` and journals the imported symbol/footprint/model files as one undoable command. |

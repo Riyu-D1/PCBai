@@ -150,13 +150,13 @@ class RouteNetCommand(BaseCommand):
         return {"pcb_text": project.pcb_path.read_text(encoding="utf-8")}
 
     def apply(self, root: Path) -> None:
-        if self.router != "auto":
-            raise CommandError("only the automatic tscircuit router is currently available")
+        if self.router not in {"auto", "tscircuit", "freerouting"}:
+            raise CommandError("router must be auto, tscircuit, or freerouting")
         if self.inverse is None:
             self.inverse = self.compute_inverse(root)
         from ..gen.pipeline import route_project
 
-        self.result = route_project(root)
+        self.result = route_project(root, router=self.router)
 
     def apply_inverse(self, root: Path) -> None:
         if self.inverse is None or "pcb_text" not in self.inverse:

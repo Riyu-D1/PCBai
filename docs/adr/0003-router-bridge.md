@@ -6,7 +6,7 @@ Date: 2026-12-09
 
 ## Context
 
-Candidate routers have incompatible languages, licenses, maturity, and data models. Freerouting is GPL-licensed and may only be invoked externally. The tscircuit autorouter is MIT-licensed TypeScript but unproven for PCBai's KiCad round-trip needs.
+Candidate routers have incompatible languages, licenses, maturity, and data models. Freerouting is GPL-licensed and may only be invoked externally. The tscircuit autorouter is MIT-licensed TypeScript; its round-trip behavior was unproven when this boundary was chosen.
 
 ## Decision
 

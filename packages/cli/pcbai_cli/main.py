@@ -688,7 +688,7 @@ def generate(spec_file: Path = typer.Argument(...), out: Path = typer.Option(...
 
 @app.command()
 def route(path: Path = PathArg, router: str = typer.Option("auto"), json_output: bool = JsonOpt) -> None:
-    """Run autorouting through the router backend when available."""
+    """Run autorouting; auto tries tscircuit, then optional external Freerouting."""
     def work() -> dict[str, Any]:
         from pcbai_core.commands.pcb import RouteNetCommand
 
@@ -837,6 +837,13 @@ def doctor(json_output: bool = JsonOpt) -> None:
         except Exception as exc:
             checks["kicad_cli"]["message"] = str(exc)
             checks["kicad_ipc"] = detect_ipc_adapter(None)
+        freerouting_path = os.environ.get("PCBAI_FREEROUTING") or shutil.which("freerouting-cli") or shutil.which("freerouting")
+        checks["freerouting"] = {
+            "ok": bool(freerouting_path),
+            "path": freerouting_path,
+            "required": False,
+            "version": executable_version(freerouting_path, ["-h"]) if freerouting_path else None,
+        }
         checks["parts_provider"] = {"ok": True, "provider": None}
         try:
             provider = provider_for(None)

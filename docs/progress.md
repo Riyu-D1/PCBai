@@ -1,10 +1,10 @@
 # PCBai progress
 
-Last updated: 2026-12-09 20:49 UTC
+Last updated: 2026-12-09 20:55 UTC
 
 ## Current status
 
-PCBai is still in early development and is **not** hardware-proven. The monorepo now contains a tested KiCad file/parser layer, design graph, broad invertible command journal, validators, parts providers/fit scoring, fabrication exporters, gate/signoff logic, release/pin-1 artifacts, deterministic fab-review parsing, pinmap export, deterministic project generation, tscircuit autorouting writeback, an undoable external LCSC library importer, a FastAPI local API, a React web app with KiCanvas/3D/order-gate evidence, an official-MCP-SDK stdio server exposing the required tool names, a complete Typer command surface, and six agent-role skills.
+PCBai is still in early development and is **not** hardware-proven. The monorepo now contains a tested KiCad file/parser layer, design graph, broad invertible command journal, validators, parts providers/fit scoring, fabrication exporters, gate/signoff logic, release/pin-1 artifacts, deterministic fab-review parsing, pinmap export, deterministic project generation, tscircuit autorouting writeback plus optional external Freerouting fallback, an undoable external LCSC library importer, a FastAPI local API, a React web app with KiCanvas/3D/order-gate evidence, an official-MCP-SDK stdio server exposing the required tool names, a complete Typer command surface, and six agent-role skills.
 
 The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiCad with zero strict ERC/DRC violations, fitted against the labelled fixture parts database, and produces order artifacts. No board has been ordered, assembled, or powered.
 
@@ -59,9 +59,9 @@ The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiC
 
 ## What passed locally
 
-- `PYTHONPATH=packages/core:packages/api:packages/cli:packages/mcp python3 -m pytest -q` → **331 passed, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 42.17 s.
+- `PYTHONPATH=packages/core:packages/api:packages/cli:packages/mcp python3 -m pytest -q` → **338 passed, 2 warnings** (one FastAPI/opentelemetry deprecation warning chain and one KiCad SWIG deprecation warning) in 76.02 s.
 - `python3 -m ruff check .` → **passed** after the generation-undo test import fix.
-- `python3 -m mypy` → **Success: no issues found in 66 source files**.
+- `python3 -m mypy` → **Success: no issues found in 67 source files**.
 - `cd packages/web && pnpm test` → **14 passed** in 0.859 s.
 - `cd packages/web && pnpm build` → production build **passed**, with only Vite chunk-size warnings.
 - `cd packages/router-bridge && node test/selftest.js` → **selftest passed**; bridge routed 2/2 test nets without degradation.
@@ -90,6 +90,7 @@ Observed results:
 ## Routing/undo evidence
 
 - Real CLI route run on the copied ESP32-S3 project: all nets routed in **185919 solver steps**, **1927** trace segments/vias written, no unrouted nets, zones refilled.
+- Real optional Freerouting CLI 2.6.0 run on a freshly generated unrouted fast-test project: Specctra DSN export/import through external `pcbnew` processes succeeded, **87** trace segments/vias were written, Freerouting reported **0** unrouted items, zones refilled, and strict KiCad DRC exited **0** with zero violations/unconnected/schematic-parity items. With the Node/tscircuit backend unavailable, `generate(..., route=True)` also used the automatic fallback successfully and wrote **74** trace segments/vias on a fresh fast-test project. Freerouting remains optional and is never vendored or imported.
 - One undo of that route restored the exact original PCB bytes/hash in the earlier local verification.
 - `tests/commands/test_command_ops.py::test_generate_project_is_one_undoable_batch` proves a no-route generated project is created and removed as one undoable `generate_project` batch.
 - Real external `easyeda2kicad` import of `C25804` succeeded: symbol `0603WAF1002T5E`, footprint `R0603.kicad_mod`, STEP/WRL models, and an undoable journal entry.

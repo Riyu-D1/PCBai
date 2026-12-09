@@ -15,6 +15,7 @@ from ..kicad.project import project_file_template, project_local_template
 from ..kicad.sexpr import Node, child_value, children, first_child, parse_file, write_file
 from ..models import RouterResult
 from .expand import ExpandedDesign, expand_spec
+from .freerouting import run_freerouting
 from .pcb import Placement as GenPlacement
 from .pcb import PlacementError, apply_traces, auto_board_size, build_pcb, plan_placement
 from .router_bridge import run_router
@@ -55,7 +56,7 @@ def _outline_bbox(pcb: list[Node]) -> tuple[float, float, float, float]:
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def route_project(project_path: str | Path, timeout_s: int = 120) -> dict[str, object]:
+def route_project(project_path: str | Path, timeout_s: int = 120, router: str = "auto") -> dict[str, object]:
     """Route or re-route a generated project using its stored spec.
 
     Existing generated copper is removed before routing. If the router is
@@ -105,21 +106,49 @@ def route_project(project_path: str | Path, timeout_s: int = 120) -> dict[str, o
             side=placement.side,
         )
 
-    outcome = run_router(design, placements, width, height, timeout_s=timeout_s)
-    added = 0
-    if outcome.result.ok and outcome.traces:
-        added = apply_traces(pcb, outcome.traces, outcome.vias)
+    if router not in {"auto", "tscircuit", "freerouting"}:
+        raise ValueError("router must be auto, tscircuit, or freerouting")
+
+    # Write the stripped ratsnest before invoking either backend. Freerouting
+    # needs a real board file; tscircuit still edits the in-memory node below.
     write_file(project.pcb_path, [pcb])
+    result = None
+    added = 0
+    if router in {"auto", "tscircuit"}:
+        outcome = run_router(design, placements, width, height, timeout_s=timeout_s)
+        result = outcome.result
+        if outcome.result.ok and outcome.traces:
+            added = apply_traces(pcb, outcome.traces, outcome.vias)
+            write_file(project.pcb_path, [pcb])
+
+    should_fallback = router == "freerouting" or (router == "auto" and (result is None or not result.ok))
+    if should_fallback:
+        freerouting_result = run_freerouting(project.pcb_path, sorted(design.nets.keys()), timeout_s=timeout_s)
+        if freerouting_result.ok or router == "freerouting" or result is None:
+            result = freerouting_result
+            if freerouting_result.ok:
+                parsed_routed = parse_file(project.pcb_path)
+                added = sum(
+                    1
+                    for node in parsed_routed[0]
+                    if isinstance(node, list) and node and node[0] in {"segment", "via"}
+                )
+        elif result is not None:
+            detail = freerouting_result.message or "freerouting unavailable"
+            result.message = (result.message + "; " if result.message else "") + "freerouting fallback: " + detail
+
+    if result is None:
+        raise ValueError("no router result produced")
     filled, fill_message = refill_zones(project.pcb_path)
-    messages = [outcome.result.message] if outcome.result.message else []
+    messages = [result.message] if result.message else []
     messages.append(fill_message)
-    if outcome.result.ok and outcome.traces:
+    if result.ok and added:
         messages.append(f"router wrote {added} trace segments/vias")
     return {
-        "ok": outcome.result.ok and bool(outcome.traces),
-        "router": outcome.result.router,
-        "routed_nets": outcome.result.routed_nets,
-        "unrouted_nets": outcome.result.unrouted_nets,
+        "ok": result.ok,
+        "router": result.router,
+        "routed_nets": result.routed_nets,
+        "unrouted_nets": result.unrouted_nets,
         "segments_and_vias": added,
         "zones_refilled": filled,
         "messages": messages,
@@ -298,13 +327,34 @@ def generate(
     if route:
         outcome = run_router(design, placements, width, height)
         router = outcome.result
+        if not router.ok:
+            # Freerouting is an optional external fallback. It needs the
+            # unrouted board on disk for Specctra DSN export; if it fails the
+            # same ratsnest remains, exactly as the primary failure requires.
+            write_file(pcb_path, [pcb])
+            fallback = run_freerouting(pcb_path, sorted(design.nets.keys()))
+            if fallback.ok:
+                router = fallback
+                parsed_routed = parse_file(pcb_path)
+                if parsed_routed and isinstance(parsed_routed[0], list):
+                    pcb = parsed_routed[0]
+                added = sum(
+                    1
+                    for node in pcb
+                    if isinstance(node, list) and node and node[0] in {"segment", "via"}
+                )
+                if added:
+                    result.warnings.append(f"freerouting wrote {added} trace segments/vias")
+            else:
+                detail = fallback.message or "freerouting unavailable"
+                router.message = (router.message + "; " if router.message else "") + "freerouting fallback: " + detail
         result.router = router
         result.unrouted_nets = router.unrouted_nets
         if router.message:
             result.warnings.append(router.message)
         # traces are written back only when the router actually produced
         # them; an honest unrouted ratsnest is better than invented copper.
-        if router.ok and outcome.traces:
+        if router.router == "tscircuit" and router.ok and outcome.traces:
             added = apply_traces(pcb, outcome.traces, outcome.vias)
             result.warnings.append(f"router wrote {added} trace segments/vias")
     else:

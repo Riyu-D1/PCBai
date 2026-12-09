@@ -459,7 +459,7 @@ def test_route_net_command_is_registered_and_validates_router(project_dir):
     cls = COMMAND_TYPES["route_net"]
     cmd = cls.from_params({"router": "not-auto"}, None)
     assert cmd.inverse is None
-    with pytest.raises(CommandError, match="automatic tscircuit"):
+    with pytest.raises(CommandError, match="auto, tscircuit, or freerouting"):
         cmd.apply(project_dir)
 
 

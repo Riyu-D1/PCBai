@@ -167,7 +167,7 @@ flowchart TB
 - `packages/core` owns parsing, graph construction, mutation commands, validation adapters, parts-provider interfaces, fabrication file generation, and release gating.
 - `packages/cli`, `packages/mcp`, and `packages/api` are thin adapters over core use cases.
 - `packages/web` is a local UI and never calls live supplier services directly.
-- `packages/router-bridge` isolates Node/TypeScript autorouting dependencies behind JSON input/output.
+- `packages/router-bridge` isolates Node/TypeScript autorouting dependencies behind JSON input/output. Optional GPL-licensed Freerouting is invoked only as an external executable through Specctra DSN/SES files.
 - `blocks` and `rules` are versioned data/code inputs with tests and provenance.
 - `skills` teach host agents how to use the CLI/MCP interfaces; skills do not bypass the core engine.
 

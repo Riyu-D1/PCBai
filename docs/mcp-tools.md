@@ -127,7 +127,7 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `spec_validate` | optional `spec`/`spec_file` | Validates the generation spec and returns `{ok, errors[]}`. |
 | `spec_expand` | optional `spec`/`spec_file` | Dry-run expansion to `{components, nets, power_nets, parts_fit, warnings}`. When the spec or environment configures a parts provider, `parts_fit` contains proposed-only supplier-fit rows; when no provider is available it stays empty with a warning rather than inventing data. |
 | `generate` | optional `spec`/`spec_file`, `out_dir`, `route`, `overwrite` | Generates a real KiCad project as one undoable `generate_project` journal command. |
-| `route_run` | optional `router` | Runs the tscircuit autorouter bridge on a generated project, writes tracks/vias, refills zones, and journals one undoable `route_net` command. |
+| `route_run` | optional `router` (`auto`, `tscircuit`, `freerouting`) | Runs the autorouter on a generated project, writes tracks/vias, refills zones, and journals one undoable `route_net` command. `auto` tries tscircuit first and then external Freerouting when present. |
 | `pinmap_export` | optional `output_dir`, `mcu_ref` | Writes `pinmap.json`, `pins.h`, `BOARD.md`. |
 | `fab_review` | `text` or `path`, optional `output` | Deterministic fab-message findings plus human-review draft. |
 | `library_import_lcsc` | `lcsc`, optional `output_dir`, `overwrite` | Runs external `easyeda2kicad` as a separate executable and journals one undoable `import_lcsc_library` command. |
@@ -400,7 +400,7 @@ Actual `generate` no-route output excerpt for the same spec:
 }
 ```
 
-Actual CLI `route_net` output excerpt on the routed ESP32-S3 example (the MCP tool returns the same command result shape with actor `agent:mcp`):
+Actual CLI `route_net --router auto` output excerpt on the routed ESP32-S3 example (the MCP tool returns the same command result shape with actor `agent:mcp`):
 
 ```json
 {
@@ -410,6 +410,19 @@ Actual CLI `route_net` output excerpt on the routed ESP32-S3 example (the MCP to
   "unrouted_nets": [],
   "zones_refilled": true,
   "messages": ["all nets routed in 185919 solver steps", "copper zones refilled", "router wrote 1927 trace segments/vias"]
+}
+```
+
+Actual CLI `pcbai route PATH --router freerouting --json` output excerpt on a freshly generated unrouted fast-test project (the MCP tool returns the same command result shape with actor `agent:mcp`):
+
+```json
+{
+  "ok": true,
+  "router": "freerouting",
+  "segments_and_vias": 87,
+  "unrouted_nets": [],
+  "zones_refilled": true,
+  "messages": ["Freerouting completed with 0 unrouted items; verify with KiCad DRC", "copper zones refilled", "router wrote 87 trace segments/vias"]
 }
 ```
 
