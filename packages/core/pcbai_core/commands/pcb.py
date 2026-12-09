@@ -73,6 +73,45 @@ def _rotate_pads(fp: list[Node], rotation_delta: float) -> None:
             pad_at.append(text)
 
 
+class RouteNetCommand(BaseCommand):
+    """Autoroute a generated board, with the previous PCB stored as inverse."""
+
+    type = "route_net"
+
+    def __init__(self, router: str = "auto") -> None:
+        super().__init__()
+        self.router = router
+        self.result: dict[str, Any] | None = None
+
+    def params(self) -> dict[str, Any]:
+        return {"router": self.router}
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        project = open_project(root)
+        return {"pcb_text": project.pcb_path.read_text(encoding="utf-8")}
+
+    def apply(self, root: Path) -> None:
+        if self.router != "auto":
+            raise CommandError("only the automatic tscircuit router is currently available")
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        from ..gen.pipeline import route_project
+
+        self.result = route_project(root)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None or "pcb_text" not in self.inverse:
+            raise CommandError("route command has no recorded PCB inverse")
+        project = open_project(root)
+        project.pcb_path.write_text(str(self.inverse["pcb_text"]), encoding="utf-8")
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> RouteNetCommand:
+        cmd = cls(router=str(params.get("router", "auto")))
+        cmd.inverse = inverse
+        return cmd
+
+
 class MoveFootprintCommand(BaseCommand):
     """Move a PCB footprint to a new absolute position/rotation."""
 

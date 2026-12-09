@@ -91,18 +91,22 @@ def test_missing_glb_is_explicit_structured_state(tmp_path: Path, monkeypatch) -
     assert body["error"]["details"]["artifact"] == "board.glb"
 
 
-def test_init_from_spec_stores_yaml_but_reports_generation_not_run(tmp_path: Path, monkeypatch) -> None:
+def test_init_from_spec_generates_real_project(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
+    spec_text = (Path(__file__).parents[2] / "examples" / "fast-test" / "spec.yaml").read_text(encoding="utf-8")
     response = client.post(
         "/projects/init-spec",
-        json={"path": str(tmp_path / "specdemo"), "intent": "test board", "spec": "spec_version: 1\nboard:\n  layers: 2\n"},
+        json={"path": str(tmp_path / "specdemo"), "intent": "test board", "spec": spec_text},
         headers=auth(),
     )
     assert response.status_code == 200, response.text
     data = response.json()["data"]
-    assert data["generation"].startswith("not_run")
+    assert data["generation"]["ok"] is True
+    assert (tmp_path / "specdemo" / "fast-test.kicad_sch").exists()
+    assert (tmp_path / "specdemo" / "fast-test.kicad_pcb").exists()
     saved = yaml.safe_load((tmp_path / "specdemo" / "pcbai.yaml").read_text(encoding="utf-8"))
     assert saved["spec"]["spec_version"] == 1
+    assert saved["intent"] == "test board"
 
     bad = client.post(
         "/projects/init-spec",

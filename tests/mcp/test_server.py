@@ -333,19 +333,19 @@ def test_generation_tools_validate_expand_and_generate_real_project(mcp_project_
     assert generated["data"]["unrouted_nets"]
 
 
-def test_unimplemented_generation_routing_and_library_tools_are_explicit(mcp_project_dir: Path) -> None:
+def test_routing_and_library_tools_report_real_errors(mcp_project_dir: Path) -> None:
     server = create_server()
     open_project(server, mcp_project_dir)
-    for name, args in {
-        "route_run": {},
-        "library_import_lcsc": {"lcsc": "C25804"},
-    }.items():
-        raw = call_result(server, name, args)
-        result = raw.structured_content
-        assert raw.is_error is True
-        assert result["ok"] is False
-        assert result["error"]["code"] == "not_implemented"
-        assert "no result was fabricated" in result["error"]["message"]
+
+    routed = call(server, "route_run")
+    assert routed["ok"] is False
+    assert routed["error"]["code"] == "invalid_state"
+    assert "no stored generation spec" in routed["error"]["message"]
+
+    imported = call(server, "library_import_lcsc", {"lcsc": "not-a-part"})
+    assert imported["ok"] is False
+    assert imported["error"]["code"] == "invalid_state"
+    assert "invalid LCSC part number" in imported["error"]["message"]
 
 
 def test_fab_review_is_deterministic(mcp_project_dir: Path) -> None:

@@ -285,17 +285,34 @@ def create_project_from_spec(payload: dict[str, Any] = Body(...)) -> JSONRespons
             raise ValueError(f"spec is not valid YAML: {exc}") from exc
         if parsed_spec is not None and not isinstance(parsed_spec, dict):
             raise ValueError("spec YAML must be a mapping")
-        p = init_project(path, payload.get("name"), bool(payload.get("overwrite", False)))
+        overwrite = bool(payload.get("overwrite", False))
+        if parsed_spec is not None:
+            from pcbai_core.gen.pipeline import generate
+            from pcbai_core.kicad.project import write_pcbai_yaml
+
+            generated = generate(spec_text, path, overwrite=overwrite)
+            if not generated.ok:
+                raise ValueError("generation failed: " + "; ".join(generated.errors + generated.warnings))
+            p = project(path)
+            data = dict(p.pcbai_yaml)
+            data["intent"] = str(payload.get("intent") or data.get("intent") or "")
+            write_pcbai_yaml(p.path, data)
+            payload_out = project_payload(str(p.path))
+            payload_out["generation"] = {
+                "ok": generated.ok,
+                "warnings": generated.warnings,
+                "unrouted_nets": generated.unrouted_nets,
+                "router": generated.router.model_dump(mode="json") if generated.router else None,
+            }
+            return payload_out
+
+        p = init_project(path, payload.get("name"), overwrite)
         data = dict(p.pcbai_yaml)
         data["spec"] = parsed_spec
-        if spec_text.strip():
-            data["intent"] = str(payload.get("intent") or data.get("intent") or "")
         from pcbai_core.kicad.project import write_pcbai_yaml
 
         write_pcbai_yaml(p.path, data)
-        payload_out = project_payload(str(p.path))
-        payload_out["generation"] = "not_run: deterministic generation backend is not implemented in this checkout"
-        return payload_out
+        return project_payload(str(p.path))
 
     return respond(work)
 

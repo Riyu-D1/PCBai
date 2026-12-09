@@ -585,3 +585,18 @@ def test_generated_project_contains_self_contained_libraries(tmp_path):
     assert '(footprint "pcbai:R_0603_1608Metric"' in pcb_text
     assert '(island_removal_mode 0)' in pcb_text
     assert '(connect_pads yes' in pcb_text
+
+
+def test_generated_example_pinmap_uses_real_mcu_ref_and_pin_names():
+    from pcbai_core.firmware.pinmap import build_pinmap, infer_mcu_ref
+    from pcbai_core.graph.build import build_design_graph
+    from pcbai_core.kicad.project import open_project
+
+    project = open_project(Path("examples/esp32s3-usbc-breakout"))
+    graph = build_design_graph(project)
+    rows = build_pinmap(graph)
+    assert infer_mcu_ref(graph) == "U3"
+    by_net = {row["net"]: row for row in rows}
+    assert by_net["i2c_sda"]["pin"] == "12"
+    assert by_net["i2c_sda"]["pin_name"] == "IO8"
+    assert by_net["mcu_USB_D+"]["pin_name"] == "USB_D+"

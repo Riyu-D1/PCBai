@@ -9,7 +9,38 @@ from pathlib import Path
 from pcbai_core.models import DesignGraph
 
 
-def build_pinmap(graph: DesignGraph, mcu_ref: str = "U1") -> list[dict[str, str]]:
+def infer_mcu_ref(graph: DesignGraph) -> str:
+    """Choose the most likely microcontroller reference for generated pin maps.
+
+    Generated ESP32 designs name the MCU U3 because U1/U2 are already used by
+    support circuitry. Prefer explicit MCU part values; otherwise choose the
+    U-reference with the most connected pins. The result remains only a draft
+    inference and callers can always pass an explicit reference.
+    """
+    mcu_words = ("esp32", "esp8266", "stm32", "rp2040", "rp2350", "nrf52", "atmega", "samd")
+    explicit = [
+        ref
+        for ref, comp in graph.components.items()
+        if ref.upper().startswith("U")
+        and any(word in f"{comp.value} {comp.lib_id}".lower() for word in mcu_words)
+    ]
+    if len(explicit) == 1:
+        return explicit[0]
+    counts: dict[str, int] = {}
+    for net in graph.nets.values():
+        for pin in net.pins:
+            if pin.component_ref.upper().startswith("U"):
+                counts[pin.component_ref] = counts.get(pin.component_ref, 0) + 1
+    if counts:
+        best = max(counts.values())
+        winners = sorted(ref for ref, count in counts.items() if count == best)
+        if len(winners) == 1:
+            return winners[0]
+    return "U1"
+
+
+def build_pinmap(graph: DesignGraph, mcu_ref: str | None = None) -> list[dict[str, str]]:
+    mcu_ref = mcu_ref or infer_mcu_ref(graph)
     rows = []
     for net_name in sorted(graph.nets):
         for pin in sorted(
@@ -79,7 +110,7 @@ def generate_board_md(
 
 
 def write_firmware_docs(
-    graph: DesignGraph, output_dir: str | Path, mcu_ref: str = "U1"
+    graph: DesignGraph, output_dir: str | Path, mcu_ref: str | None = None
 ) -> dict[str, Path]:
     rows = build_pinmap(graph, mcu_ref)
     out = Path(output_dir)

@@ -12,14 +12,15 @@ from pathlib import Path
 import yaml
 
 from ..kicad.project import project_file_template
-from ..kicad.sexpr import child_value, write_file
+from ..kicad.sexpr import Node, child_value, children, first_child, parse_file, write_file
 from ..models import RouterResult
 from .expand import ExpandedDesign, expand_spec
+from .pcb import Placement as GenPlacement
 from .pcb import apply_traces, auto_board_size, build_pcb
 from .router_bridge import run_router
 from .schematic import build_schematic
 from .spec import validate_spec_text
-from .symbols import FOOTPRINT_DIR, SYMBOL_LIB
+from .symbols import FOOTPRINT_DIR, SYMBOL_LIB, load_footprint, rotate_kicad_point
 
 
 @dataclass
@@ -31,6 +32,92 @@ class GenerateResult:
     unrouted_nets: list[str] = field(default_factory=list)
     router: RouterResult | None = None
     files: list[str] = field(default_factory=list)
+
+
+def _outline_bbox(pcb: list[Node]) -> tuple[float, float, float, float]:
+    xs: list[float] = []
+    ys: list[float] = []
+    for node in children(pcb, "gr_rect") + children(pcb, "gr_line"):
+        layer = child_value(node, "layer")
+        if layer != "Edge.Cuts":
+            continue
+        for endpoint_name in ("start", "end"):
+            endpoint = first_child(node, endpoint_name)
+            if endpoint and len(endpoint) >= 3:
+                try:
+                    xs.append(float(str(endpoint[1])))
+                    ys.append(float(str(endpoint[2])))
+                except (TypeError, ValueError):
+                    pass
+    if not xs or not ys:
+        raise ValueError("no rectangular Edge.Cuts outline found; routing existing arbitrary outlines is not supported")
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def route_project(project_path: str | Path, timeout_s: int = 120) -> dict[str, object]:
+    """Route or re-route a generated project using its stored spec.
+
+    Existing generated copper is removed before routing. If the router is
+    unavailable or incomplete, the board is left as an honest ratsnest rather
+    than pretending partial copper is a finished route.
+    """
+    from ..graph.build import build_design_graph
+    from ..kicad.project import open_project
+
+    project = open_project(project_path)
+    spec_data = project.pcbai_yaml.get("spec")
+    if not isinstance(spec_data, dict):
+        raise ValueError("project has no stored generation spec in pcbai.yaml; only generated projects can be rerouted")
+    validated, errors = validate_spec_text(yaml.safe_dump(spec_data, sort_keys=False))
+    if validated is None or errors:
+        raise ValueError("stored generation spec is invalid: " + "; ".join(errors))
+    design = expand_spec(validated)
+
+    parsed = parse_file(project.pcb_path)
+    if len(parsed) != 1 or not isinstance(parsed[0], list):
+        raise ValueError("unexpected PCB file structure")
+    pcb = parsed[0]
+    x0, y0, x1, y1 = _outline_bbox(pcb)
+    width = x1 - x0
+    height = y1 - y0
+    pcb[:] = [node for node in pcb if not (isinstance(node, list) and node and node[0] in {"segment", "via"})]
+
+    graph = build_design_graph(project)
+    comp_by_ref = {comp.ref: comp for comp in design.components}
+    placements: dict[str, GenPlacement] = {}
+    for ref in sorted(comp_by_ref):
+        placement = graph.placements.get(ref)
+        if placement is None:
+            raise ValueError(f"generated component {ref} is missing from the PCB")
+        footprint = load_footprint(comp_by_ref[ref].footprint.split(":")[-1])
+        center_x, center_y = rotate_kicad_point(footprint.center_x, footprint.center_y, placement.rotation_deg)
+        placements[ref] = GenPlacement(
+            ref=ref,
+            x=round(placement.x_mm + center_x - x0, 4),
+            y=round(placement.y_mm + center_y - y0, 4),
+            rotation=placement.rotation_deg,
+            side=placement.side,
+        )
+
+    outcome = run_router(design, placements, width, height, timeout_s=timeout_s)
+    added = 0
+    if outcome.result.ok and outcome.traces:
+        added = apply_traces(pcb, outcome.traces, outcome.vias)
+    write_file(project.pcb_path, [pcb])
+    filled, fill_message = refill_zones(project.pcb_path)
+    messages = [outcome.result.message] if outcome.result.message else []
+    messages.append(fill_message)
+    if outcome.result.ok and outcome.traces:
+        messages.append(f"router wrote {added} trace segments/vias")
+    return {
+        "ok": outcome.result.ok and bool(outcome.traces),
+        "router": outcome.result.router,
+        "routed_nets": outcome.result.routed_nets,
+        "unrouted_nets": outcome.result.unrouted_nets,
+        "segments_and_vias": added,
+        "zones_refilled": filled,
+        "messages": messages,
+    }
 
 
 def refill_zones(pcb_path: Path) -> tuple[bool, str]:

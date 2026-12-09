@@ -13,7 +13,7 @@ from ..kicad.project import (
     schematic_symbols,
     symbol_reference,
 )
-from ..kicad.sexpr import Node, child_value, children, first_child
+from ..kicad.sexpr import Node, child_value, children, first_child, parse_file
 from ..models import Component, DesignGraph, Net, Pin, Placement, Project
 
 
@@ -101,8 +101,30 @@ def pad_position(fp: list[Node], pad: list[Node]) -> tuple[float, float] | None:
     return (round(x, 6), round(y, 6))
 
 
+def schematic_pin_names(sch_path: str | Path) -> dict[tuple[str, str], str]:
+    """Read pin names embedded in a schematic's lib_symbols table."""
+    roots = parse_file(sch_path)
+    root = roots[0] if len(roots) == 1 and isinstance(roots[0], list) else roots
+    libs = first_child(root, "lib_symbols")
+    if libs is None:
+        return {}
+    names: dict[tuple[str, str], str] = {}
+    for symbol in children(libs, "symbol"):
+        if len(symbol) < 2:
+            continue
+        lib_id = str(symbol[1])
+        for unit in children(symbol, "symbol"):
+            for pin in children(unit, "pin"):
+                number_node = first_child(pin, "number")
+                name_node = first_child(pin, "name")
+                if number_node and len(number_node) > 1 and name_node and len(name_node) > 1:
+                    names[(lib_id, str(number_node[1]))] = str(name_node[1])
+    return names
+
+
 def build_design_graph(project: Project) -> DesignGraph:
     graph = DesignGraph(source_files=[str(project.sch_path), str(project.pcb_path)])
+    pin_names = schematic_pin_names(project.sch_path)
 
     for symbol in schematic_symbols(project.sch_path):
         comp = _component_from_symbol(symbol)
@@ -113,7 +135,8 @@ def build_design_graph(project: Project) -> DesignGraph:
         comp = _component_from_footprint(fp)
         if not comp.ref:
             continue
-        graph.components[comp.ref] = merge_component(comp, graph.components.get(comp.ref, Component(ref=comp.ref)))
+        comp = merge_component(comp, graph.components.get(comp.ref, Component(ref=comp.ref)))
+        graph.components[comp.ref] = comp
         x, y, rot = position(fp)
         layer = child_value(fp, "layer", "F.Cu")
         side = "Bottom" if layer.startswith("B.") else "Top"
@@ -132,6 +155,7 @@ def build_design_graph(project: Project) -> DesignGraph:
             pin = Pin(
                 component_ref=comp.ref,
                 number=number,
+                name=pin_names.get((comp.lib_id, number), ""),
                 net=net_name,
                 position_mm=pos,
                 layer=layer,

@@ -898,11 +898,26 @@ def create_server() -> MCPServer:
 
     @server.tool(name="route_run", structured_output=True)
     def route_run(router: str = "auto") -> ToolResponse:
-        """Run board routing when a core router bridge exists."""
-        return not_implemented("route_run")
+        """Route or re-route a generated project using its stored spec."""
+
+        def run() -> dict[str, Any]:
+            if router != "auto":
+                raise ToolFailure("invalid_arguments", "only the automatic tscircuit router is currently available")
+            from pcbai_core.commands.pcb import RouteNetCommand
+
+            project = state.require_project()
+            command = RouteNetCommand(router=router)
+            entry = apply_command(project.path, command, actor="agent:mcp")
+            result = dict(command.result or {})
+            journal_entry = entry.model_dump(mode="json")
+            journal_entry["command"].pop("inverse", None)
+            result["journal_entry"] = journal_entry
+            return result
+
+        return capture(run)
 
     @server.tool(name="pinmap_export", structured_output=True)
-    def pinmap_export(output_dir: str | None = None, mcu_ref: str = "U1") -> ToolResponse:
+    def pinmap_export(output_dir: str | None = None, mcu_ref: str | None = None) -> ToolResponse:
         """Write pinmap.json, pins.h, and BOARD.md derived from the design graph."""
 
         def run() -> dict[str, Any]:
@@ -965,9 +980,25 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="library_import_lcsc", structured_output=True)
-    def library_import_lcsc(lcsc: str, output_dir: str | None = None) -> ToolResponse:
-        """Import an LCSC symbol/footprint when the core library importer exists."""
-        return not_implemented("library_import_lcsc")
+    def library_import_lcsc(lcsc: str, output_dir: str | None = None, overwrite: bool = False) -> ToolResponse:
+        """Import an LCSC symbol/footprint through external easyeda2kicad."""
+
+        def run() -> dict[str, Any]:
+            from pcbai_core.commands.library import ImportLcscLibraryCommand
+
+            project = state.require_project()
+            target_parent = Path(output_dir).expanduser() if output_dir else project.path / "build" / "pcbai" / "library"
+            if not target_parent.is_absolute():
+                target_parent = project.path / target_parent
+            command = ImportLcscLibraryCommand(lcsc, target_parent, overwrite=overwrite)
+            entry = apply_command(project.path, command, actor="agent:mcp")
+            result = dict(command.result or {})
+            journal_entry = entry.model_dump(mode="json")
+            journal_entry["command"].pop("inverse", None)
+            result["journal_entry"] = journal_entry
+            return result
+
+        return capture(run)
 
     @server.tool(name="plan_read", structured_output=True)
     def plan_read() -> ToolResponse:

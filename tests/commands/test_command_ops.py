@@ -24,7 +24,6 @@ from pcbai_core.commands import (
     SetOutlineCommand,
     SetValueCommand,
     SwapPartCommand,
-    UnsupportedCommandError,
     WireCommand,
     apply_command,
     command_from_record,
@@ -451,18 +450,28 @@ def test_undo_command_by_id_and_ordering_guard(project_dir):
 # unsupported types are explicit errors, never fake success
 
 
-def test_route_net_is_structured_unsupported():
+def test_route_net_command_is_registered_and_validates_router(project_dir):
     cls = COMMAND_TYPES["route_net"]
-    with pytest.raises(UnsupportedCommandError) as excinfo:
-        cls.from_params({"net": "GND"}, None)
-    assert "not implemented" in str(excinfo.value)
-    assert excinfo.value.code == "unsupported_command"
+    cmd = cls.from_params({"router": "not-auto"}, None)
+    assert cmd.inverse is None
+    with pytest.raises(CommandError, match="automatic tscircuit"):
+        cmd.apply(project_dir)
 
 
-def test_import_lcsc_library_is_structured_unsupported():
+def test_import_lcsc_library_inverse_restores_previous_files(project_dir, tmp_path):
     cls = COMMAND_TYPES["import_lcsc_library"]
-    with pytest.raises(UnsupportedCommandError):
-        cls.from_params({"lcsc": "C25804"}, None)
+    target = tmp_path / "library" / "C25804"
+    target.mkdir(parents=True)
+    original = target / "existing.kicad_sym"
+    original.write_text("original", encoding="utf-8")
+    cmd = cls.from_params({"lcsc": "C25804", "output_dir": str(tmp_path / "library")}, None)
+    cmd.inverse = cmd.compute_inverse(project_dir)
+    original.write_text("changed", encoding="utf-8")
+    extra = target / "extra.step"
+    extra.write_text("extra", encoding="utf-8")
+    cmd.apply_inverse(project_dir)
+    assert original.read_text(encoding="utf-8") == "original"
+    assert not extra.exists()
 
 
 def test_all_section_84_types_registered():

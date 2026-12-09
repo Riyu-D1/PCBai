@@ -18,7 +18,7 @@ from typing import Any, cast
 
 import typer
 import yaml
-from pcbai_core.commands.journal import JournalError, undo_last
+from pcbai_core.commands.journal import JournalError, apply_command, undo_last
 from pcbai_core.fab.gate import apply_signoff, run_gate
 from pcbai_core.fab.gate import gate_status as core_gate_status
 from pcbai_core.fab.project import export_bom, export_cpl, export_gerbers
@@ -579,7 +579,7 @@ def expand(spec_file: Path = typer.Argument(...), json_output: bool = JsonOpt) -
 
 
 @app.command()
-def generate(spec_file: Path = typer.Argument(...), out: Path = typer.Option(..., "--out"), route: bool = typer.Option(False, "--route"), overwrite: bool = typer.Option(False, "--overwrite"), json_output: bool = JsonOpt) -> None:
+def generate(spec_file: Path = typer.Argument(...), out: Path = typer.Option(..., "--out"), route: bool = typer.Option(True, "--route/--no-route"), overwrite: bool = typer.Option(False, "--overwrite"), json_output: bool = JsonOpt) -> None:
     """Generate a KiCad project deterministically from a valid spec."""
 
     def work() -> dict[str, Any]:
@@ -604,11 +604,22 @@ def generate(spec_file: Path = typer.Argument(...), out: Path = typer.Option(...
 @app.command()
 def route(path: Path = PathArg, router: str = typer.Option("auto"), json_output: bool = JsonOpt) -> None:
     """Run autorouting through the router backend when available."""
-    run_surface(lambda: call_core("route", ["pcbai_core.route.route_board", "pcbai_core.routing.route.route_board"], project_at(path), router), json_output)
+    def work() -> dict[str, Any]:
+        from pcbai_core.commands.pcb import RouteNetCommand
+
+        command = RouteNetCommand(router=router)
+        entry = apply_command(path, command, actor="human:cli")
+        result = dict(command.result or {})
+        journal_entry = entry.model_dump(mode="json")
+        journal_entry["command"].pop("inverse", None)
+        result["journal_entry"] = journal_entry
+        return result
+
+    run_surface(work, json_output)
 
 
 @app.command()
-def pinmap(path: Path = PathArg, mcu_ref: str = typer.Option("U1", "--mcu-ref"), output_dir: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
+def pinmap(path: Path = PathArg, mcu_ref: str | None = typer.Option(None, "--mcu-ref"), output_dir: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
     """Write pinmap.json, pins.h, and BOARD.md from the design graph."""
 
     def work() -> dict[str, Any]:
@@ -634,9 +645,23 @@ def fab_review(path: Path = PathArg, message: Path = typer.Option(..., "--messag
 
 
 @library_app.command(name="import-lcsc")
-def library_import_lcsc(lcsc: str = typer.Argument(...), output_dir: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
-    """Import an LCSC symbol/footprint when the core importer exists."""
-    run_surface(lambda: call_core("library import-lcsc", ["pcbai_core.library.lcsc.import_lcsc", "pcbai_core.gen.library.import_lcsc"], lcsc, output_dir), json_output)
+def library_import_lcsc(lcsc: str = typer.Argument(...), output_dir: Path | None = typer.Option(None), overwrite: bool = typer.Option(False, "--overwrite"), json_output: bool = JsonOpt) -> None:
+    """Import an LCSC symbol/footprint through the external easyeda2kicad executable."""
+
+    def work() -> dict[str, Any]:
+        from pcbai_core.commands.library import ImportLcscLibraryCommand
+
+        root = Path.cwd()
+        target_parent = output_dir or root / "build" / "pcbai" / "library"
+        command = ImportLcscLibraryCommand(lcsc, target_parent, overwrite=overwrite)
+        entry = apply_command(root, command, actor="human:cli")
+        result = dict(command.result or {})
+        journal_entry = entry.model_dump(mode="json")
+        journal_entry["command"].pop("inverse", None)
+        result["journal_entry"] = journal_entry
+        return result
+
+    run_surface(work, json_output)
 
 
 @app.command()
@@ -646,8 +671,7 @@ def undo(path: Path = PathArg, n: int = typer.Argument(1), json_output: bool = J
     def work() -> dict[str, Any]:
         if n < 1:
             raise SurfaceError("invalid_arguments", "n must be at least 1", {"n": n})
-        project = project_at(path)
-        entries = [undo_last(project.path, actor="human:cli") for _ in range(n)]
+        entries = [undo_last(path, actor="human:cli") for _ in range(n)]
         return {"undone": len(entries), "entries": entries}
 
     run_surface(work, json_output)

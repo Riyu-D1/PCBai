@@ -336,6 +336,7 @@ def command_classes() -> dict[str, type[BaseCommand]]:
         SwapPartCommand,
         WireCommand,
     )
+    from .library import ImportLcscLibraryCommand as ImplementedImportLcscLibraryCommand
     from .pcb import (
         AddTrackCommand,
         AddViaCommand,
@@ -345,6 +346,7 @@ def command_classes() -> dict[str, type[BaseCommand]]:
         RotateFootprintCommand,
         SetOutlineCommand,
     )
+    from .pcb import RouteNetCommand as ImplementedRouteNetCommand
 
     classes: list[type[BaseCommand]] = [
         SetSymbolPropertyCommand,
@@ -366,7 +368,9 @@ def command_classes() -> dict[str, type[BaseCommand]]:
         AddTrackCommand,
         AddViaCommand,
         RouteNetCommand,
+        ImplementedRouteNetCommand,
         ImportLcscLibraryCommand,
+        ImplementedImportLcscLibraryCommand,
     ]
     return {cls.type: cls for cls in classes}
 

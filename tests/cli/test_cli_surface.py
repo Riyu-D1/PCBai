@@ -147,13 +147,19 @@ def test_generation_is_real_and_unsupported_algorithms_are_structured(tmp_path: 
     assert (tmp_path / "generated" / "fast-test.kicad_sch").exists()
     assert (tmp_path / "generated" / "fast-test.kicad_pcb").exists()
 
-    for command in [["route", str(project), "--json"], ["library", "import-lcsc", "C25804", "--json"]]:
-        result = runner.invoke(app, command)
-        assert result.exit_code == 1, (command, result.output)
-        body = payload(result)
-        assert body["ok"] is False
-        assert body["error"]["code"] == "not_implemented"
-        assert "no result was fabricated" in body["error"]["message"]
+    route_result = runner.invoke(app, ["route", str(project), "--json"])
+    assert route_result.exit_code == 1, route_result.output
+    route_body = payload(route_result)
+    assert route_body["ok"] is False
+    assert route_body["error"]["code"] != "not_implemented"
+    assert "stored generation spec" in route_body["error"]["message"]
+
+    import_result = runner.invoke(app, ["library", "import-lcsc", "not-a-part", "--json"])
+    assert import_result.exit_code == 1, import_result.output
+    import_body = payload(import_result)
+    assert import_body["ok"] is False
+    assert import_body["error"]["code"] != "not_implemented"
+    assert "invalid LCSC part number" in import_body["error"]["message"]
 
 
 def test_gate_sign_and_release_when_kicad_cli_available(tmp_path: Path) -> None:
