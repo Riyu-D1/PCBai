@@ -46,9 +46,12 @@ export async function login(token: string): Promise<void> {
   window.localStorage.setItem(TOKEN_KEY, token);
 }
 
-export async function hasSession(): Promise<boolean> {
+export async function hasSession(token: string | null = storedToken()): Promise<boolean> {
+  if (!token) return false;
   try {
-    const res = await fetch(`${BASE}/auth/session`);
+    const res = await fetch(`${BASE}/auth/session`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
     return res.ok;
   } catch {
     return false;

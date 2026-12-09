@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "./states";
+import { storedToken } from "../api/client";
 
 // KiCanvas is not published to npm; upstream distributes it as a browser
 // script. For a local-first app we expect a copy at public/kicanvas/kicanvas.js
@@ -37,25 +38,32 @@ export default function KiCanvasEmbed({ kind, src }: Props) {
 
   useEffect(() => {
     let cancelled = false;
+    let objectUrl: string | null = null;
     (async () => {
       try {
         await loadScript(KICANVAS_SCRIPT);
+        if (cancelled || !hostRef.current) return;
+        const token = storedToken();
+        const asset = await fetch(src, {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
+        if (!asset.ok) throw new Error("asset load failed");
+        objectUrl = URL.createObjectURL(await asset.blob());
+        const embed = document.createElement("kicanvas-embed");
+        embed.setAttribute("src", objectUrl);
+        embed.setAttribute("controls", "basic");
+        embed.style.width = "100%";
+        embed.style.height = "100%";
+        hostRef.current.innerHTML = "";
+        hostRef.current.appendChild(embed);
+        if (!cancelled) setStatus("ready");
       } catch {
         if (!cancelled) setStatus("unavailable");
-        return;
       }
-      if (cancelled || !hostRef.current) return;
-      const embed = document.createElement("kicanvas-embed");
-      embed.setAttribute("src", src);
-      embed.setAttribute("controls", "basic");
-      embed.style.width = "100%";
-      embed.style.height = "100%";
-      hostRef.current.innerHTML = "";
-      hostRef.current.appendChild(embed);
-      setStatus("ready");
     })();
     return () => {
       cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [src]);
 

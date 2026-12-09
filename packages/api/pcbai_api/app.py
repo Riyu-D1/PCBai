@@ -200,15 +200,16 @@ async def require_local_token(request: Request, call_next):
         return await call_next(request)
     auth = request.headers.get("authorization", "")
     bearer = auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else None
-    cookie_token = request.cookies.get("pcbai_token")
-    if token_matches(bearer) or token_matches(cookie_token):
+    if token_matches(bearer):
         return await call_next(request)
     return JSONResponse(err("unauthorized", "A valid PCBai API token is required."), status_code=401)
 
 
 @app.get("/auth/session")
 def read_auth_session(request: Request) -> JSONResponse:
-    if not token_matches(request.cookies.get("pcbai_token")):
+    auth = request.headers.get("authorization", "")
+    bearer = auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else None
+    if not token_matches(bearer):
         return JSONResponse(err("unauthorized", "No authenticated PCBai session."), status_code=401)
     return JSONResponse(ok({"authenticated": True}))
 
@@ -221,9 +222,7 @@ async def create_auth_session(request: Request) -> JSONResponse:
         body = {}
     if not token_matches(str(body.get("token", ""))):
         return JSONResponse(err("unauthorized", "Invalid PCBai API token."), status_code=401)
-    response = JSONResponse(ok({"authenticated": True}))
-    response.set_cookie("pcbai_token", api_token(), httponly=True, samesite="strict")
-    return response
+    return JSONResponse(ok({"authenticated": True}))
 
 
 @app.get("/health")
