@@ -52,17 +52,43 @@ def build_route_input(
 ) -> dict[str, object]:
     """Serialize the board into the SimpleRouteJson-ish shape the bridge consumes."""
     pads = []
+    keepouts = []
     comp_by_ref = {c.ref: c for c in design.components}
     for ref, placement in placements.items():
         comp = comp_by_ref[ref]
         fp = load_footprint(comp.footprint.split(":")[-1])
         rot = placement.rotation
+        rcx, rcy = rotate_kicad_point(fp.center_x, fp.center_y, rot)
+        origin_x = placement.x - rcx
+        origin_y = placement.y - rcy
+        for keepout_index, keepout in enumerate(fp.keepouts):
+            corners = [
+                (keepout.min_x, keepout.min_y),
+                (keepout.max_x, keepout.min_y),
+                (keepout.max_x, keepout.max_y),
+                (keepout.min_x, keepout.max_y),
+            ]
+            transformed = []
+            for lx, ly in corners:
+                rx, ry = rotate_kicad_point(lx, ly, rot)
+                if placement.side != "Top":
+                    rx = -rx
+                transformed.append((origin_x + rx, origin_y + ry))
+            min_x = min(x for x, _ in transformed)
+            max_x = max(x for x, _ in transformed)
+            min_y = min(y for _, y in transformed)
+            max_y = max(y for _, y in transformed)
+            keepouts.append({
+                "id": f"{ref}.keepout{keepout_index}",
+                "x": round((min_x + max_x) / 2, 4),
+                "y": round((min_y + max_y) / 2, 4),
+                "width": round(max_x - min_x, 4),
+                "height": round(max_y - min_y, 4),
+                "layers": keepout.layers,
+            })
         for pad_index, pad in enumerate(fp.pads):
             net = design.pin_net.get((ref, pad.number)) if pad.number else ""
             # rotate pad offset around footprint origin
-            rcx, rcy = rotate_kicad_point(fp.center_x, fp.center_y, rot)
-            origin_x = placement.x - rcx
-            origin_y = placement.y - rcy
             pad_x, pad_y = rotate_kicad_point(pad.x, pad.y, rot)
             px = origin_x + pad_x
             py = origin_y + pad_y
@@ -92,6 +118,7 @@ def build_route_input(
     return {
         "board": {"width": width, "height": height},
         "pads": pads,
+        "keepouts": keepouts,
         "nets": sorted(design.nets.keys()),
         # JLCPCB's 1oz two-layer minimum copper clearance is 0.10mm. Ask the
         # grid-based autorouter for 0.12mm so approximation/rounding does not

@@ -20,7 +20,7 @@ from pcbai_core.gen import (
     validate_spec,
     validate_spec_text,
 )
-from pcbai_core.gen.pcb import plan_placement
+from pcbai_core.gen.pcb import Placement, embed_footprint, plan_placement
 from pcbai_core.gen.symbols import load_footprint
 
 KICAD_CLI = shutil.which("kicad-cli")
@@ -255,6 +255,35 @@ class TestPipeline:
         result = generate("spec_version: 99\n", tmp_path / "out")
         assert not result.ok
         assert result.errors
+
+    def test_embedded_footprint_zone_uses_absolute_board_coordinates(self):
+        fp = load_footprint("ESP32-S3-WROOM-1")
+        assert len(fp.keepouts) == 1
+        node = embed_footprint(
+            "U1",
+            "ESP32-S3-WROOM-1",
+            "pcbai:ESP32-S3-WROOM-1",
+            Placement("U1", 50, 40, 0),
+            {},
+            "",
+            "",
+        )
+        zone = next(c for c in node if isinstance(c, list) and c and c[0] == "zone")
+        points = []
+
+        def walk(item):
+            for child in item:
+                if isinstance(child, list):
+                    if child and child[0] == "xy":
+                        points.append((child[1], child[2]))
+                    else:
+                        walk(child)
+
+        walk(zone)
+        # KiCad-written boards store footprint-embedded zones in absolute board
+        # coordinates. The footprint bbox centre is (0, -7.15), so placing the
+        # bbox centre at (50, 40) puts the footprint origin at (50, 47.15).
+        assert points == [("26", "40.4"), ("74", "40.4"), ("74", "19.4"), ("26", "19.4")]
 
     def test_generated_pcb_net_names_in_pads(self, tmp_path):
         from pcbai_core.kicad.sexpr import children, first_child, parse_file
@@ -597,6 +626,24 @@ def test_route_input_models_unconnected_and_rotated_pads_as_obstacles(tmp_path):
     assert any(str(pad["net"]).startswith("__unconnected_") for pad in pads)
     assert route_input["clearance_mm"] == pytest.approx(0.12)
     assert route_input["hole_clearance_mm"] == pytest.approx(0.15)
+
+
+def test_route_input_includes_footprint_keepout_obstacles(tmp_path):
+    from pcbai_core.gen.router_bridge import build_route_input
+
+    spec_data = base_spec()
+    spec_data["blocks"].append({"type": "esp32s3_wroom1", "id": "mcu"})
+    spec, errors = validate_spec(spec_data)
+    assert errors == []
+    assert spec is not None
+    design = expand_spec(spec)
+    placements = plan_placement(design, 90, 70)
+    route_input = build_route_input(design, placements, 90, 70)
+    keepouts = route_input["keepouts"]
+    assert len(keepouts) == 1
+    assert keepouts[0]["width"] == pytest.approx(48.0)
+    assert keepouts[0]["height"] == pytest.approx(21.0)
+    assert keepouts[0]["layers"] == ("F.Cu", "B.Cu")
 
 
 def test_generated_project_contains_self_contained_libraries(tmp_path):

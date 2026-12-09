@@ -132,10 +132,20 @@ class PadInfo:
 
 
 @dataclass(frozen=True)
+class KeepoutInfo:
+    min_x: float
+    min_y: float
+    max_x: float
+    max_y: float
+    layers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class FootprintInfo:
     name: str
     node: list[Node]
     pads: tuple[PadInfo, ...]
+    keepouts: tuple[KeepoutInfo, ...]
     width_mm: float
     height_mm: float
     # Centre of the pad/courtyard bounding box in footprint-local coordinates.
@@ -232,10 +242,36 @@ def load_footprint(name: str) -> FootprintInfo:
     if not pads:
         minx = miny = -2.0
         maxx = maxy = 2.0
+    keepouts: list[KeepoutInfo] = []
+    for zone in children(root, "zone"):
+        keepout = first_child(zone, "keepout")
+        tracks = first_child(keepout, "tracks") if keepout else None
+        vias = first_child(keepout, "vias") if keepout else None
+        disallowed = {str(x[1]) for x in (tracks, vias) if isinstance(x, list) and len(x) > 1}
+        if "not_allowed" not in disallowed:
+            continue
+        zone_points: list[tuple[float, float]] = []
+        for polygon in children(zone, "polygon"):
+            for pts in children(polygon, "pts"):
+                for xy in children(pts, "xy"):
+                    if len(xy) >= 3:
+                        with contextlib.suppress(TypeError, ValueError):
+                            zone_points.append((float(str(xy[1])), float(str(xy[2]))))
+        if not zone_points:
+            continue
+        layers_node = first_child(zone, "layers")
+        keepouts.append(KeepoutInfo(
+            min_x=min(x for x, _ in zone_points),
+            min_y=min(y for _, y in zone_points),
+            max_x=max(x for x, _ in zone_points),
+            max_y=max(y for _, y in zone_points),
+            layers=tuple(str(x) for x in layers_node[1:]) if layers_node else (),
+        ))
     return FootprintInfo(
         name=name,
         node=root,
         pads=tuple(pads),
+        keepouts=tuple(keepouts),
         width_mm=maxx - minx,
         height_mm=maxy - miny,
         center_x=(minx + maxx) / 2,

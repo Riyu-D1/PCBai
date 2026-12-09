@@ -23,6 +23,11 @@ def _uuid() -> str:
     return str(uuidlib.uuid4())
 
 
+def _mm(value: float) -> str:
+    text = f"{value:.4f}".rstrip("0").rstrip(".")
+    return text if text != "-0" else "0"
+
+
 @dataclass
 class Placement:
     ref: str
@@ -295,6 +300,12 @@ def embed_footprint(
     node = deepcopy(fp.node)
     out: list[Node] = ["footprint", Q(footprint_name)]
 
+    # `placement` is the desired centre of the footprint bounding box. KiCad's
+    # `at` is the footprint origin, which is pin 1 for many connectors.
+    rcx, rcy = rotate_kicad_point(fp.center_x, fp.center_y, placement.rotation)
+    origin_x = round(placement.x - rcx, 4)
+    origin_y = round(placement.y - rcy, 4)
+
     for child in node[1:]:
         if not isinstance(child, list):
             continue
@@ -335,17 +346,33 @@ def embed_footprint(
                         at.append(str(total))
             if not any(isinstance(c, list) and node_name(c) == "uuid" for c in child):
                 child.append(["uuid", Q(_uuid())])
+        if name == "zone":
+            # Unlike pads and footprint graphics, zones embedded in footprints
+            # are stored in absolute board coordinates in .kicad_pcb files.
+            # KiCad-written boards confirm this; copying the library-local
+            # polygon unchanged makes the keepout land near the board origin
+            # and also produces lib_footprint_mismatch in DRC.
+            def transform_xy(nodes: list[Node]) -> None:
+                for item in nodes:
+                    if not isinstance(item, list):
+                        continue
+                    if node_name(item) == "xy" and len(item) >= 3:
+                        lx, ly = float(str(item[1])), float(str(item[2]))
+                        rx, ry = rotate_kicad_point(lx, ly, placement.rotation)
+                        if placement.side != "Top":
+                            rx = -rx
+                        item[1] = _mm(origin_x + rx)
+                        item[2] = _mm(origin_y + ry)
+                    else:
+                        transform_xy(item)
+
+            for polygon in children(child, "polygon"):
+                transform_xy(polygon)
         if name in ("fp_line", "fp_rect", "fp_circle", "fp_arc", "fp_poly", "fp_text", "fp_curve") and not any(
             isinstance(c, list) and node_name(c) == "uuid" for c in child
         ):
             child.append(["uuid", Q(_uuid())])
         out.append(child)
-
-    # `placement` is the desired centre of the footprint bounding box. KiCad's
-    # `at` is the footprint origin, which is pin 1 for many connectors.
-    rcx, rcy = rotate_kicad_point(fp.center_x, fp.center_y, placement.rotation)
-    origin_x = round(placement.x - rcx, 4)
-    origin_y = round(placement.y - rcy, 4)
 
     # insert required placement nodes right after the footprint name
     insert_at = 2

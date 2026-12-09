@@ -93,6 +93,19 @@ async function main() {
       });
     }
 
+    for (const keepout of input.keepouts || []) {
+      const layers = (keepout.layers || []).map((layer) => layer === "B.Cu" ? "bottom" : "top");
+      if (!layers.length) continue;
+      srj.obstacles.push({
+        type: "rect",
+        layers,
+        center: { x: keepout.x, y: keepout.y },
+        width: keepout.width || 1,
+        height: keepout.height || 1,
+        connectedTo: [],
+      });
+    }
+
     for (const [net, pads] of byNet.entries()) {
       if (pads.length < 2) continue;
       srj.connections.push({
