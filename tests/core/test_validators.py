@@ -182,3 +182,14 @@ def test_kicad_cli_erc_real(project_dir):
         pytest.skip("kicad-cli not installed")
     findings = run_erc(cli, project_dir / "demo.kicad_sch", project_dir / ".pcbai" / "reports")
     assert isinstance(findings, list)  # real run; contents depend on fixture wiring
+
+
+def test_parity_ignores_schematic_only_symbols() -> None:
+    from pcbai_core.models import Component, DesignGraph
+    from pcbai_core.validators.parity import check_parity
+
+    graph = DesignGraph(
+        project="demo",
+        components={"R1": Component(ref="R1", sch_uuid="sch-only", in_pos=False)},
+    )
+    assert check_parity(graph) == []

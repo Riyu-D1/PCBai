@@ -14,7 +14,7 @@ def check_parity(graph: DesignGraph) -> list[Finding]:
     for ref, comp in sorted(graph.components.items()):
         in_sch = comp.sch_uuid is not None
         in_pcb = comp.pcb_uuid is not None or ref in graph.placements
-        if in_sch and not in_pcb:
+        if in_sch and not in_pcb and comp.in_pos:
             findings.append(
                 Finding(
                     severity=Severity.error,
