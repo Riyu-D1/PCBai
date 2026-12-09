@@ -53,6 +53,27 @@ def base_spec(**overrides):
 # spec validation
 
 
+def test_route_project_rejects_spec_connectivity_mismatch(tmp_path: Path) -> None:
+    from pcbai_core.gen.pipeline import route_project
+
+    source = REPO / "examples" / "fast-test"
+    target = tmp_path / "board"
+    target.mkdir()
+    for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro"):
+        shutil.copyfile(source / f"fast-test.{suffix}", target / f"fast-test.{suffix}")
+    shutil.copyfile(source / "pcbai.yaml", target / "pcbai.yaml")
+    shutil.copyfile(source / "fp-lib-table", target / "fp-lib-table")
+    sch = target / "fast-test.kicad_sch"
+    sch.write_text(sch.read_text(encoding="utf-8").replace("usb_D+", "usb_WRONG"), encoding="utf-8")
+    pcb = target / "fast-test.kicad_pcb"
+    pcb.write_text(pcb.read_text(encoding="utf-8").replace("usb_D+", "usb_WRONG"), encoding="utf-8")
+    pcb_before = pcb.read_bytes()
+
+    with pytest.raises(ValueError, match="does not match the selected board connectivity"):
+        route_project(target, router="freerouting")
+    assert pcb.read_bytes() == pcb_before
+
+
 class TestSpecValidation:
     def test_valid_spec_passes(self):
         spec, errors = validate_spec(base_spec())

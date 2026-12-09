@@ -13,7 +13,7 @@ import yaml
 
 from ..kicad.project import project_file_template, project_local_template
 from ..kicad.sexpr import Node, child_value, children, first_child, parse_file, write_file
-from ..models import RouterResult
+from ..models import DesignGraph, RouterResult
 from .expand import ExpandedDesign, expand_spec
 from .freerouting import run_freerouting
 from .pcb import Placement as GenPlacement
@@ -56,6 +56,42 @@ def _outline_bbox(pcb: list[Node]) -> tuple[float, float, float, float]:
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def require_spec_board_connectivity(design: ExpandedDesign, graph: DesignGraph) -> None:
+    """Refuse rerouting when the stored spec belongs to different wiring.
+
+    ``pcbai.yaml`` is directory-scoped, so sibling boards can otherwise reuse
+    one spec even when their pads are wired differently. Pin numbers and net
+    names are both deterministic in generated projects, making an exact
+    connectivity comparison cheap and decisive.
+    """
+    refs = {component.ref for component in design.components}
+    expected = dict(design.pin_net)
+    actual: dict[tuple[str, str], str] = {}
+    for net in graph.nets.values():
+        for pin in net.pins:
+            if pin.component_ref in refs:
+                actual[(pin.component_ref, pin.number)] = net.name
+
+    mismatches = [
+        (ref, pin, net, actual.get((ref, pin)))
+        for (ref, pin), net in expected.items()
+        if actual.get((ref, pin)) != net
+    ]
+    unexpected = [
+        (ref, pin, net)
+        for (ref, pin), net in actual.items()
+        if (ref, pin) not in expected and not net.startswith("unconnected-")
+    ]
+    if mismatches or unexpected:
+        details = [f"{ref}.{pin}: expected {want}, board has {got}" for ref, pin, want, got in mismatches[:3]]
+        details.extend(f"{ref}.{pin}: unexpected connection to {net}" for ref, pin, net in unexpected[:3])
+        raise ValueError(
+            "stored generation spec does not match the selected board connectivity ("
+            + "; ".join(details)
+            + "); refusing to reroute with the wrong netlist"
+        )
+
+
 def route_project(project_path: str | Path, timeout_s: int = 120, router: str = "auto") -> dict[str, object]:
     """Route or re-route a generated project using its stored spec.
 
@@ -85,6 +121,7 @@ def route_project(project_path: str | Path, timeout_s: int = 120, router: str = 
     pcb[:] = [node for node in pcb if not (isinstance(node, list) and node and node[0] in {"segment", "via"})]
 
     graph = build_design_graph(project)
+    require_spec_board_connectivity(design, graph)
     comp_by_ref = {comp.ref: comp for comp in design.components}
     placements: dict[str, GenPlacement] = {}
     for ref in sorted(comp_by_ref):
