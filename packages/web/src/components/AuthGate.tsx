@@ -1,5 +1,5 @@
 import { FormEvent, ReactNode, useEffect, useState } from "react";
-import { hasSession, login, storedToken } from "../api/client";
+import { hasSession, login } from "../api/client";
 
 export default function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<"checking" | "needed" | "ready">("checking");
@@ -9,9 +9,10 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (storedToken() || (await hasSession())) {
+      if (await hasSession()) {
         if (!cancelled) setState("ready");
       } else if (!cancelled) {
+        window.localStorage.removeItem("pcbai-api-token");
         setState("needed");
       }
     })();

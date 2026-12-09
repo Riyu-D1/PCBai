@@ -68,6 +68,21 @@ describe("api client", () => {
     await expect(api.listProjects()).rejects.toBeInstanceOf(ApiUnavailable);
   });
 
+
+  it("checks sessions with the bearer token", async () => {
+    window.localStorage.setItem("pcbai-api-token", "saved-token");
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true, data: { authenticated: true } }));
+    const { hasSession } = await import("./client");
+    await expect(hasSession()).resolves.toBe(true);
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/auth/session",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer saved-token" },
+      }),
+    );
+    window.localStorage.removeItem("pcbai-api-token");
+  });
+
   it("builds asset urls", () => {
     expect(api.schematicUrl("demo")).toBe("/api/projects/demo/schematic");
     expect(api.boardUrl("demo")).toBe("/api/projects/demo/board");
