@@ -1,0 +1,629 @@
+"""PCB-level commands: placement, outline, zones, tracks, vias."""
+
+from __future__ import annotations
+
+import contextlib
+from pathlib import Path
+from typing import Any
+
+from ..kicad.project import open_project, position
+from ..kicad.sexpr import Node, children, first_child, parse_file, write_file
+from .base import (
+    BaseCommand,
+    CommandError,
+    b,
+    deserialize_node,
+    insert_at,
+    net_number_for,
+    new_uuid,
+    num,
+    q,
+    remove_by_uuid,
+    require_footprint,
+    serialize_node,
+)
+
+EDGE_GRAPHIC_TYPES = {"gr_line", "gr_rect", "gr_poly", "gr_arc", "gr_circle", "gr_curve"}
+
+
+def _load_pcb(root: Path) -> tuple[Any, Any, Any]:
+    project = open_project(root)
+    parsed = parse_file(project.pcb_path)
+    root_node = parsed[0]
+    assert isinstance(root_node, list)
+    return project, parsed, root_node
+
+
+def _set_at(fp: list[Node], x: float, y: float, rotation: float) -> float:
+    """Set the footprint's at node. Returns the rotation delta applied."""
+    _, _, old_rotation = position(fp)
+    rotation_delta = rotation - old_rotation
+    at = first_child(fp, "at")
+    if at is None:
+        fp.append([b("at"), num(x), num(y), num(rotation)])
+    else:
+        while len(at) < 3:
+            at.append(num(0))
+        at[1] = num(x)
+        at[2] = num(y)
+        if len(at) > 3:
+            at[3] = num(rotation)
+        else:
+            at.append(num(rotation))
+    return rotation_delta
+
+
+def _rotate_pads(fp: list[Node], rotation_delta: float) -> None:
+    if not rotation_delta:
+        return
+    for pad in children(fp, "pad"):
+        pad_at = first_child(pad, "at")
+        if pad_at is None or len(pad_at) < 3:
+            continue
+        try:
+            pad_rotation = float(str(pad_at[3])) if len(pad_at) > 3 else 0.0
+        except (TypeError, ValueError):
+            pad_rotation = 0.0
+        adjusted = (pad_rotation + rotation_delta) % 360
+        text = str(int(adjusted)) if adjusted.is_integer() else str(round(adjusted, 6)).rstrip("0").rstrip(".")
+        if len(pad_at) > 3:
+            pad_at[3] = text
+        elif adjusted:
+            pad_at.append(text)
+
+
+class MoveFootprintCommand(BaseCommand):
+    """Move a PCB footprint to a new absolute position/rotation."""
+
+    type = "move_footprint"
+
+    def __init__(self, ref: str, x: float, y: float, rotation: float | None = None) -> None:
+        super().__init__()
+        self.ref = ref
+        self.x = x
+        self.y = y
+        self.rotation = rotation
+
+    def params(self) -> dict[str, Any]:
+        return {"ref": self.ref, "x": self.x, "y": self.y, "rotation": self.rotation}
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        _, _, root_node = _load_pcb(root)
+        fp = require_footprint(root_node, self.ref)
+        x, y, rot = position(fp)
+        return {"ref": self.ref, "x": x, "y": y, "rotation": rot}
+
+    def _move(self, root: Path, x: float, y: float, rotation: float) -> None:
+        project, parsed, root_node = _load_pcb(root)
+        fp = require_footprint(root_node, self.ref)
+        delta = _set_at(fp, x, y, rotation)
+        _rotate_pads(fp, delta)
+        write_file(project.pcb_path, parsed)
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        rot = self.rotation if self.rotation is not None else float(self.inverse["rotation"])
+        self._move(root, self.x, self.y, rot)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("command has no recorded inverse")
+        self._move(root, float(self.inverse["x"]), float(self.inverse["y"]), float(self.inverse["rotation"]))
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> MoveFootprintCommand:
+        cmd = cls(ref=params["ref"], x=float(params["x"]), y=float(params["y"]), rotation=params.get("rotation"))
+        cmd.inverse = inverse
+        return cmd
+
+
+class RotateFootprintCommand(BaseCommand):
+    """Rotate a footprint in place by a relative angle in degrees."""
+
+    type = "rotate_footprint"
+
+    def __init__(self, ref: str, delta: float) -> None:
+        super().__init__()
+        self.ref = ref
+        self.delta = float(delta)
+
+    def params(self) -> dict[str, Any]:
+        return {"ref": self.ref, "delta": self.delta}
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        _, _, root_node = _load_pcb(root)
+        fp = require_footprint(root_node, self.ref)
+        x, y, rot = position(fp)
+        return {"ref": self.ref, "x": x, "y": y, "rotation": rot}
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        _, _, root_node = _load_pcb(root)
+        fp = require_footprint(root_node, self.ref)
+        x, y, rot = position(fp)
+        mover = MoveFootprintCommand(self.ref, x, y, rotation=(rot + self.delta) % 360)
+        mover.apply(root)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("command has no recorded inverse")
+        mover = MoveFootprintCommand(
+            self.ref,
+            float(self.inverse["x"]),
+            float(self.inverse["y"]),
+            rotation=float(self.inverse["rotation"]),
+        )
+        mover.apply(root)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> RotateFootprintCommand:
+        cmd = cls(ref=params["ref"], delta=float(params["delta"]))
+        cmd.inverse = inverse
+        return cmd
+
+
+def _swap_layer_token(token: str) -> str:
+    if token.startswith("F."):
+        return "B." + token[2:]
+    if token.startswith("B."):
+        return "F." + token[2:]
+    return token
+
+
+def _flip_node_in_place(fp: list[Node]) -> None:
+    """Mirror a footprint through its local y-axis and swap F/B layers.
+
+    Mutates the parsed node directly. The inverse of this command is the
+    serialized original node, so exact undo never depends on how faithful the
+    forward transform is for exotic geometry.
+    """
+
+    def walk(node: list[Node], is_root: bool) -> None:
+        for item in node:
+            if not isinstance(item, list):
+                continue
+            head = str(item[0]) if item and isinstance(item[0], str) else ""
+            if head == "layer" and len(item) >= 2 and isinstance(item[1], str):
+                item[1] = q(_swap_layer_token(str(item[1])))
+            elif head == "layers":
+                for i in range(1, len(item)):
+                    if isinstance(item[i], str):
+                        item[i] = q(_swap_layer_token(str(item[i])))
+            elif head == "at" and not is_root and len(item) >= 2:
+                # Mirror x offsets of pads/text/graphics; negate angles.
+                with contextlib.suppress(TypeError, ValueError):
+                    item[1] = num(-float(str(item[1])))
+                if len(item) > 3:
+                    with contextlib.suppress(TypeError, ValueError):
+                        item[3] = num((360 - float(str(item[3]))) % 360)
+            walk(item, False)
+
+    # Negate the footprint rotation as part of the mirror.
+    at = first_child(fp, "at")
+    if at is not None and len(at) > 3:
+        with contextlib.suppress(TypeError, ValueError):
+            at[3] = num((360 - float(str(at[3]))) % 360)
+    walk(fp, True)
+
+
+class FlipFootprintCommand(BaseCommand):
+    """Flip a footprint to the opposite board side."""
+
+    type = "flip_footprint"
+
+    def __init__(self, ref: str) -> None:
+        super().__init__()
+        self.ref = ref
+
+    def params(self) -> dict[str, Any]:
+        return {"ref": self.ref}
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        _, _, root_node = _load_pcb(root)
+        fp = require_footprint(root_node, self.ref)
+        layer_node = first_child(fp, "layer")
+        layer = str(layer_node[1]) if layer_node is not None and len(layer_node) > 1 else ""
+        if layer not in {"F.Cu", "B.Cu"}:
+            raise CommandError(
+                f"flip_footprint only supports footprints on F.Cu/B.Cu; {self.ref} is on {layer!r}"
+            )
+        return {"ref": self.ref, "node": serialize_node(fp), "index": root_node.index(fp)}
+
+    def _replace(self, root: Path, serialized: str, index: int) -> None:
+        project, parsed, root_node = _load_pcb(root)
+        fp = require_footprint(root_node, self.ref)
+        root_node.remove(fp)
+        insert_at(root_node, index, deserialize_node(serialized))
+        write_file(project.pcb_path, parsed)
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        project, parsed, root_node = _load_pcb(root)
+        fp = require_footprint(root_node, self.ref)
+        _flip_node_in_place(fp)
+        write_file(project.pcb_path, parsed)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("command has no recorded inverse")
+        self._replace(root, self.inverse["node"], int(self.inverse["index"]))
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> FlipFootprintCommand:
+        cmd = cls(ref=params["ref"])
+        cmd.inverse = inverse
+        return cmd
+
+
+def _edge_cut_graphics(root_node: list[Node]) -> list[list[Node]]:
+    out = []
+    for node in root_node:
+        if not isinstance(node, list) or not node or not isinstance(node[0], str):
+            continue
+        if str(node[0]) not in EDGE_GRAPHIC_TYPES:
+            continue
+        layer = first_child(node, "layer")
+        if layer is not None and len(layer) > 1 and str(layer[1]) == "Edge.Cuts":
+            out.append(node)
+    return out
+
+
+class SetOutlineCommand(BaseCommand):
+    """Replace the board outline on Edge.Cuts with a rect or polygon.
+
+    Apply removes every existing Edge.Cuts graphic before inserting the new
+    shape, so the inverse does the same in reverse: wipe Edge.Cuts graphics and
+    re-insert the serialized originals at their previous position.
+    """
+
+    type = "set_outline"
+
+    def __init__(
+        self,
+        shape: str,
+        x: float = 0.0,
+        y: float = 0.0,
+        width: float = 0.0,
+        height: float = 0.0,
+        points: list[list[float]] | None = None,
+    ) -> None:
+        super().__init__()
+        if shape not in {"rect", "polygon"}:
+            raise CommandError(f"unsupported outline shape {shape!r} (supported: rect, polygon)")
+        if shape == "rect" and (width <= 0 or height <= 0):
+            raise CommandError("rect outline needs positive width and height")
+        if shape == "polygon" and (not points or len(points) < 3):
+            raise CommandError("polygon outline needs at least three points")
+        self.shape = shape
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.points = [[float(a), float(bb)] for a, bb in (points or [])]
+
+    def params(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"shape": self.shape}
+        if self.shape == "rect":
+            out.update({"x": self.x, "y": self.y, "width": self.width, "height": self.height})
+        else:
+            out["points"] = [list(p) for p in self.points]
+        return out
+
+    def _stroke(self) -> list[Node]:
+        return [b("stroke"), [b("width"), num(0.05)], [b("type"), b("solid")]]
+
+    def _shape_nodes(self, uuids: list[str]) -> list[list[Node]]:
+        if self.shape == "rect":
+            return [
+                [
+                    b("gr_rect"),
+                    [b("start"), num(self.x), num(self.y)],
+                    [b("end"), num(self.x + self.width), num(self.y + self.height)],
+                    self._stroke(),
+                    [b("fill"), b("no")],
+                    [b("layer"), q("Edge.Cuts")],
+                    [b("uuid"), q(uuids[0])],
+                ]
+            ]
+        pts: list[Node] = [b("pts")]
+        for px, py in self.points:
+            pts.append([b("xy"), num(px), num(py)])
+        return [
+            [
+                b("gr_poly"),
+                pts,
+                self._stroke(),
+                [b("fill"), b("no")],
+                [b("layer"), q("Edge.Cuts")],
+                [b("uuid"), q(uuids[0])],
+            ]
+        ]
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        _, _, root_node = _load_pcb(root)
+        existing = _edge_cut_graphics(root_node)
+        index = root_node.index(existing[0]) if existing else len(root_node)
+        return {
+            "nodes": [serialize_node(node) for node in existing],
+            "index": index,
+            "uuids": [],
+        }
+
+    def _wipe_and_insert(self, root: Path, nodes: list[list[Node]], index: int) -> None:
+        project, parsed, root_node = _load_pcb(root)
+        for node in _edge_cut_graphics(root_node):
+            root_node.remove(node)
+        for offset, node in enumerate(nodes):
+            insert_at(root_node, index + offset, node)
+        write_file(project.pcb_path, parsed)
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        if not self.inverse.get("uuids"):
+            self.inverse["uuids"] = [new_uuid()]
+        _, _, root_node = _load_pcb(root)
+        existing = _edge_cut_graphics(root_node)
+        index = root_node.index(existing[0]) if existing else len(root_node)
+        self._wipe_and_insert(root, self._shape_nodes(self.inverse["uuids"]), index)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("command has no recorded inverse")
+        nodes = [deserialize_node(text) for text in self.inverse["nodes"]]
+        self._wipe_and_insert(root, nodes, int(self.inverse["index"]))
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SetOutlineCommand:
+        cmd = cls(
+            shape=params["shape"],
+            x=float(params.get("x", 0.0)),
+            y=float(params.get("y", 0.0)),
+            width=float(params.get("width", 0.0)),
+            height=float(params.get("height", 0.0)),
+            points=params.get("points"),
+        )
+        cmd.inverse = inverse
+        return cmd
+
+
+class AddZoneCommand(BaseCommand):
+    """Add a copper pour zone (polygon outline) on one layer."""
+
+    type = "add_zone"
+
+    def __init__(
+        self,
+        net: str,
+        points: list[list[float]],
+        layer: str = "F.Cu",
+        priority: int = 0,
+    ) -> None:
+        super().__init__()
+        if len(points) < 3:
+            raise CommandError("zone polygon needs at least three points")
+        self.net = net
+        self.points = [[float(a), float(bb)] for a, bb in points]
+        self.layer = layer
+        self.priority = int(priority)
+
+    def params(self) -> dict[str, Any]:
+        return {
+            "net": self.net,
+            "points": [list(p) for p in self.points],
+            "layer": self.layer,
+            "priority": self.priority,
+        }
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        _, _, root_node = _load_pcb(root)
+        # Validate early so a bad net fails before any mutation.
+        net_number_for(root_node, self.net)
+        return {"uuid": None}
+
+    def _zone_node(self, uuid: str, net_number: int) -> list[Node]:
+        pts: list[Node] = [b("pts")]
+        for px, py in self.points:
+            pts.append([b("xy"), num(px), num(py)])
+        return [
+            b("zone"),
+            [b("net"), num(net_number)],
+            [b("net_name"), q(self.net)],
+            [b("layer"), q(self.layer)],
+            [b("uuid"), q(uuid)],
+            [b("hatch"), b("edge"), num(0.5)],
+            [b("priority"), num(self.priority)],
+            [b("connect_pads"), [b("clearance"), num(0.5)]],
+            [b("min_thickness"), num(0.25)],
+            [b("fill"), b("yes"), [b("thermal_gap"), num(0.5)], [b("thermal_bridge_width"), num(0.5)]],
+            [b("polygon"), pts],
+        ]
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        project, parsed, root_node = _load_pcb(root)
+        net_number = net_number_for(root_node, self.net)
+        uuid = self.inverse.get("uuid") or new_uuid()
+        self.inverse["uuid"] = uuid
+        root_node.append(self._zone_node(uuid, net_number))
+        write_file(project.pcb_path, parsed)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None or not self.inverse.get("uuid"):
+            raise CommandError("command has no recorded inverse")
+        project, parsed, root_node = _load_pcb(root)
+        if not remove_by_uuid(root_node, "zone", self.inverse["uuid"]):
+            raise CommandError(f"cannot undo add_zone: zone uuid {self.inverse['uuid']} not found")
+        write_file(project.pcb_path, parsed)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> AddZoneCommand:
+        cmd = cls(
+            net=params["net"],
+            points=params["points"],
+            layer=params.get("layer", "F.Cu"),
+            priority=int(params.get("priority", 0)),
+        )
+        cmd.inverse = inverse
+        return cmd
+
+
+class AddTrackCommand(BaseCommand):
+    """Add a single copper track segment."""
+
+    type = "add_track"
+
+    def __init__(
+        self,
+        net: str,
+        start: list[float],
+        end: list[float],
+        width: float,
+        layer: str = "F.Cu",
+    ) -> None:
+        super().__init__()
+        if width <= 0:
+            raise CommandError("track width must be positive")
+        self.net = net
+        self.start = [float(start[0]), float(start[1])]
+        self.end = [float(end[0]), float(end[1])]
+        self.width = float(width)
+        self.layer = layer
+
+    def params(self) -> dict[str, Any]:
+        return {
+            "net": self.net,
+            "start": list(self.start),
+            "end": list(self.end),
+            "width": self.width,
+            "layer": self.layer,
+        }
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        _, _, root_node = _load_pcb(root)
+        net_number_for(root_node, self.net)
+        return {"uuid": None}
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        project, parsed, root_node = _load_pcb(root)
+        net_number = net_number_for(root_node, self.net)
+        uuid = self.inverse.get("uuid") or new_uuid()
+        self.inverse["uuid"] = uuid
+        segment: list[Node] = [
+            b("segment"),
+            [b("start"), num(self.start[0]), num(self.start[1])],
+            [b("end"), num(self.end[0]), num(self.end[1])],
+            [b("width"), num(self.width)],
+            [b("layer"), q(self.layer)],
+            [b("net"), num(net_number)],
+            [b("uuid"), q(uuid)],
+        ]
+        root_node.append(segment)
+        write_file(project.pcb_path, parsed)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None or not self.inverse.get("uuid"):
+            raise CommandError("command has no recorded inverse")
+        project, parsed, root_node = _load_pcb(root)
+        if not remove_by_uuid(root_node, "segment", self.inverse["uuid"]):
+            raise CommandError(f"cannot undo add_track: segment uuid {self.inverse['uuid']} not found")
+        write_file(project.pcb_path, parsed)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> AddTrackCommand:
+        cmd = cls(
+            net=params["net"],
+            start=params["start"],
+            end=params["end"],
+            width=float(params["width"]),
+            layer=params.get("layer", "F.Cu"),
+        )
+        cmd.inverse = inverse
+        return cmd
+
+
+class AddViaCommand(BaseCommand):
+    """Add a through via."""
+
+    type = "add_via"
+
+    def __init__(
+        self,
+        net: str,
+        x: float,
+        y: float,
+        size: float = 0.8,
+        drill: float = 0.4,
+        layers: list[str] | None = None,
+    ) -> None:
+        super().__init__()
+        if size <= 0 or drill <= 0:
+            raise CommandError("via size and drill must be positive")
+        self.net = net
+        self.x = float(x)
+        self.y = float(y)
+        self.size = float(size)
+        self.drill = float(drill)
+        self.layers = list(layers) if layers else ["F.Cu", "B.Cu"]
+
+    def params(self) -> dict[str, Any]:
+        return {
+            "net": self.net,
+            "x": self.x,
+            "y": self.y,
+            "size": self.size,
+            "drill": self.drill,
+            "layers": list(self.layers),
+        }
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        _, _, root_node = _load_pcb(root)
+        net_number_for(root_node, self.net)
+        return {"uuid": None}
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        project, parsed, root_node = _load_pcb(root)
+        net_number = net_number_for(root_node, self.net)
+        uuid = self.inverse.get("uuid") or new_uuid()
+        self.inverse["uuid"] = uuid
+        layer_list: list[Node] = [b("layers"), *[q(layer) for layer in self.layers]]
+        via: list[Node] = [
+            b("via"),
+            [b("at"), num(self.x), num(self.y)],
+            [b("size"), num(self.size)],
+            [b("drill"), num(self.drill)],
+            layer_list,
+            [b("net"), num(net_number)],
+            [b("uuid"), q(uuid)],
+        ]
+        root_node.append(via)
+        write_file(project.pcb_path, parsed)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None or not self.inverse.get("uuid"):
+            raise CommandError("command has no recorded inverse")
+        project, parsed, root_node = _load_pcb(root)
+        if not remove_by_uuid(root_node, "via", self.inverse["uuid"]):
+            raise CommandError(f"cannot undo add_via: via uuid {self.inverse['uuid']} not found")
+        write_file(project.pcb_path, parsed)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> AddViaCommand:
+        cmd = cls(
+            net=params["net"],
+            x=float(params["x"]),
+            y=float(params["y"]),
+            size=float(params.get("size", 0.8)),
+            drill=float(params.get("drill", 0.4)),
+            layers=params.get("layers"),
+        )
+        cmd.inverse = inverse
+        return cmd

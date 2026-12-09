@@ -183,9 +183,9 @@ def position(node: list[Any]) -> tuple[float, float, float]:
     if not at or len(at) < 3:
         return (0.0, 0.0, 0.0)
     try:
-        x = float(at[1])
-        y = float(at[2])
-        rot = float(at[3]) if len(at) > 3 else 0.0
+        x = float(str(at[1]))
+        y = float(str(at[2]))
+        rot = float(str(at[3])) if len(at) > 3 else 0.0
         return (x, y, rot)
     except (TypeError, ValueError):
         return (0.0, 0.0, 0.0)
