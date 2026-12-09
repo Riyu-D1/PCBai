@@ -266,7 +266,9 @@ def test_legacy_route_file_hint_selects_nondefault_project(tmp_path: Path, monke
     target.mkdir()
     for stem in ("alpha", "zeta"):
         for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro", "kicad_prl"):
-            shutil.copyfile(source / f"fast-test.{suffix}", target / f"{stem}.{suffix}")
+            src_file = source / f"fast-test.{suffix}"
+            if src_file.exists():
+                shutil.copyfile(src_file, target / f"{stem}.{suffix}")
     shutil.copyfile(source / "pcbai.yaml", target / "pcbai.yaml")
     shutil.copyfile(source / "fp-lib-table", target / "fp-lib-table")
     alpha_before = (target / "alpha.kicad_pcb").read_bytes()
