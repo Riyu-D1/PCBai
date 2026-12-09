@@ -34,14 +34,85 @@ def _snapshot_bytes(snapshot: str) -> tuple[str, bytes]:
     return "zip", base64.b64decode(snapshot)
 
 
+def _archive_relative_name(name: str) -> str | None:
+    normalized = name.replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    if normalized in {"", "."}:
+        return None
+    parts = normalized.split("/")
+    if normalized.startswith("/") or any(part in {"", ".", ".."} for part in parts):
+        raise CommandError(f"unsafe path in project snapshot: {name}")
+    return normalized
+
+
+def _validated_tar_entries(tf: tarfile.TarFile) -> list[tuple[tarfile.TarInfo, str]]:
+    entries: list[tuple[tarfile.TarInfo, str]] = []
+    symlink_paths: set[str] = set()
+    for member in tf.getmembers():
+        relative = _archive_relative_name(member.name)
+        if relative is None:
+            continue
+        if not (member.isfile() or member.isdir() or member.issym() or member.islnk()):
+            raise CommandError(f"unsupported file type in project snapshot: {member.name}")
+        parts = relative.split("/")
+        if any("/".join(parts[:end]) in symlink_paths for end in range(1, len(parts))):
+            raise CommandError(f"snapshot path traverses a symlink: {member.name}")
+        if member.issym():
+            symlink_paths.add(relative)
+        if member.islnk():
+            link_relative = _archive_relative_name(member.linkname)
+            if link_relative is None:
+                raise CommandError(f"unsafe hard-link target in project snapshot: {member.linkname}")
+        entries.append((member, relative))
+    return entries
+
+
 def _restore_tree(path: Path, snapshot: str) -> None:
     path.mkdir(parents=True, exist_ok=True)
     kind, data = _snapshot_bytes(snapshot)
     if kind == "tar":
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
-            tf.extractall(path)
+            entries = _validated_tar_entries(tf)
+            # Validate the complete archive before deleting the project tree.
+            # Extraction is intentionally manual: Python 3.14's data filter
+            # rejects legitimate project symlinks that point outside the tree.
+            shutil.rmtree(path)
+            path.mkdir(parents=True, exist_ok=True)
+            hardlinks: list[tuple[tarfile.TarInfo, str]] = []
+            for member, relative in entries:
+                target = path / relative
+                if member.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    target.chmod(member.mode & 0o777)
+                elif member.isfile():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    file_stream = tf.extractfile(member)
+                    if file_stream is None:
+                        raise CommandError(f"unreadable file in project snapshot: {member.name}")
+                    target.write_bytes(file_stream.read())
+                    target.chmod(member.mode & 0o777)
+                elif member.issym():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.symlink_to(member.linkname)
+                elif member.islnk():
+                    hardlinks.append((member, relative))
+            for member, relative in hardlinks:
+                source_relative = _archive_relative_name(member.linkname)
+                if source_relative is None:
+                    raise CommandError(f"unsafe hard-link target in project snapshot: {member.linkname}")
+                link_source = path / source_relative
+                target = path / relative
+                if not link_source.exists():
+                    raise CommandError(f"missing hard-link target in project snapshot: {member.linkname}")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.hardlink_to(link_source)
         return
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        for name in zf.namelist():
+            _archive_relative_name(name)
+        shutil.rmtree(path)
+        path.mkdir(parents=True, exist_ok=True)
         zf.extractall(path)
 
 
@@ -104,7 +175,6 @@ def _rollback_failed_apply(root: Path, inverse: dict[str, Any]) -> None:
     if inverse.get("existed"):
         snapshot = inverse.get("snapshot")
         if snapshot:
-            shutil.rmtree(root, ignore_errors=True)
             _restore_tree(root, str(snapshot))
     else:
         shutil.rmtree(root, ignore_errors=True)

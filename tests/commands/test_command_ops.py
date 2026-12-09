@@ -1,8 +1,11 @@
 """Positive and negative undo tests for every section-8.4 command type."""
 
+import base64
+import io
 import json
 import re
 import shutil
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -487,6 +490,30 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, mo
     assert empty_dir.is_dir()
     assert script.stat().st_mode & 0o111
     assert link.is_symlink() and link.readlink() == empty_dir
+
+
+def test_generation_snapshot_rejects_symlink_traversal_before_delete(tmp_path):
+    from pcbai_core.commands.generation import _restore_tree
+
+    root = tmp_path / "project"
+    root.mkdir()
+    sentinel = root / "sentinel.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as tf:
+        link = tarfile.TarInfo("./link")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "/outside"
+        tf.addfile(link)
+        payload = b"evil"
+        evil = tarfile.TarInfo("./link/evil.txt")
+        evil.size = len(payload)
+        tf.addfile(evil, io.BytesIO(payload))
+    snapshot = "tar.gz:" + base64.b64encode(archive.getvalue()).decode("ascii")
+
+    with pytest.raises(CommandError, match="traverses a symlink"):
+        _restore_tree(root, snapshot)
+    assert sentinel.read_text(encoding="utf-8") == "keep"
 
 
 def test_route_net_cancellation_restores_original_copper(project_dir, monkeypatch):
