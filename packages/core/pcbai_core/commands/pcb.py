@@ -154,7 +154,11 @@ class RouteNetCommand(BaseCommand):
         if not self.target_path:
             return root
         target = Path(self.target_path)
-        return target if target.is_absolute() else root / target
+        candidate = target if target.is_absolute() else root / target
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(root.resolve()):
+            raise CommandError("route target must stay inside the project directory")
+        return resolved
 
     def _project(self, root: Path) -> Any:
         return open_project(self._target(root))

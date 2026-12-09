@@ -742,6 +742,12 @@ def test_refused_generation_does_not_rewrite_existing_project(tmp_path):
     assert linked.is_symlink()
 
 
+def test_route_target_cannot_escape_project(project_dir) -> None:
+    cmd = RouteNetCommand(target_path="../outside.kicad_pcb")
+    with pytest.raises(CommandError, match="inside the project"):
+        cmd.compute_inverse(project_dir)
+
+
 
 # ---------------------------------------------------------------------------
 # KiCad smoke tests: files re-serialized by commands must still load
