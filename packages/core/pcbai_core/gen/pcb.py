@@ -16,7 +16,7 @@ from typing import cast
 from ..kicad.sexpr import Node, children, first_child, node_name
 from .expand import ExpandedDesign
 from .schematic import B, Q
-from .symbols import load_footprint, rotate_kicad_point
+from .symbols import load_footprint, load_library, rotate_kicad_point
 
 
 def _uuid() -> str:
@@ -291,9 +291,9 @@ def embed_footprint(
     sheetfile: str,
     fields: dict[str, str] | None = None,
 ) -> list[Node]:
-    fp = load_footprint(footprint_name)
+    fp = load_footprint(footprint_name.split(":")[-1])
     node = deepcopy(fp.node)
-    out: list[Node] = ["footprint", Q(fp.name)]
+    out: list[Node] = ["footprint", Q(footprint_name)]
 
     for child in node[1:]:
         if not isinstance(child, list):
@@ -430,25 +430,36 @@ def build_pcb(
     ]
 
     # net declarations: 0 is always the empty net
-    net_names = sorted(design.nets.keys())
-    net_nodes: list[Node] = [["net", "0", Q("")]]
-    for i, name in enumerate(net_names, start=1):
-        net_nodes.append(["net", str(i), Q(name)])
-
     sheet_path = "/" + sheet_uuid if sheet_uuid else "/"
-    footprints: list[Node] = []
+    footprints: list[list[Node]] = []
     comp_by_ref = {c.ref: c for c in design.components}
     for ref, placement in sorted(placements.items()):
         comp = comp_by_ref[ref]
         pad_nets: dict[str, str] = {}
         fp = load_footprint(comp.footprint.split(":")[-1])
+        lib_info = load_library().get(comp.lib_id)
+        pin_names = {p.number: p.name for p in lib_info.pins} if lib_info else {}
         for pad in fp.pads:
             net = design.pin_net.get((ref, pad.number))
             if net:
                 pad_nets[pad.number] = net
+            elif pad.number and pad.pad_type != "np_thru_hole":
+                pin_name = pin_names.get(pad.number, f"Pad{pad.number}").replace(" ", "_")
+                pad_nets[pad.number] = f"unconnected-({ref}-{pin_name}-Pad{pad.number})"
         footprints.append(
-            embed_footprint(ref, comp.value, fp.name, placement, pad_nets, sheet_path, sheetfile, comp.fields)
+            embed_footprint(ref, comp.value, f"pcbai:{fp.name}", placement, pad_nets, sheet_path, sheetfile, comp.fields)
         )
+
+    assigned_nets: set[str] = set()
+    for fp_node in footprints:
+        for pad_node in children(fp_node, "pad"):
+            for net_node in children(pad_node, "net"):
+                if isinstance(net_node, list) and len(net_node) > 1:
+                    assigned_nets.add(str(net_node[1]))
+    net_names = sorted({*design.nets.keys(), *assigned_nets})
+    net_nodes: list[Node] = [["net", "0", Q("")]]
+    for i, name in enumerate(net_names, start=1):
+        net_nodes.append(["net", str(i), Q(name)])
 
     # board outline
     x0, y0, x1, y1 = 0.0, 0.0, round(width, 3), round(height, 3)
@@ -469,9 +480,9 @@ def build_pcb(
                 ["uuid", Q(_uuid())],
                 ["name", Q(f"GND.{layer}.1")],
                 ["hatch", B("none"), "0.508"],
-                ["connect_pads", ["clearance", "0.2"]],
+                ["connect_pads", B("yes"), ["clearance", "0.15"]],
                 ["min_thickness", "0.15"],
-                ["fill", B("yes"), ["thermal_gap", "0.2"], ["thermal_bridge_width", "0.25"], ["island_removal_mode", "1"]],
+                ["fill", B("yes"), ["thermal_gap", "0.15"], ["thermal_bridge_width", "0.25"], ["island_removal_mode", "0"]],
                 ["polygon", ["pts",
                              ["xy", str(x0), str(y0)], ["xy", str(x1), str(y0)],
                              ["xy", str(x1), str(y1)], ["xy", str(x0), str(y1)]]],
@@ -488,8 +499,8 @@ def apply_traces(pcb: list[Node], traces: list[dict[str, object]], vias_data: li
     response can never corrupt the board file.
     """
     added = 0
-    segments: list[Node] = []
-    vias: list[Node] = []
+    segments: list[list[Node]] = []
+    vias: list[list[Node]] = []
     for via in vias_data or []:
         net = str(via.get("net", ""))
         if not net:
@@ -511,6 +522,22 @@ def apply_traces(pcb: list[Node], traces: list[dict[str, object]], vias_data: li
             ["uuid", Q(_uuid())],
         ])
         added += 1
+    unique_vias: list[list[Node]] = []
+    seen_vias: set[tuple[object, ...]] = set()
+    duplicate_count = 0
+    for via_node in vias:
+        at = first_child(via_node, "at")
+        net_node = first_child(via_node, "net")
+        if at is None:
+            continue
+        key = tuple(at[1:3]) + ((net_node[1] if net_node and len(net_node) > 1 else ""),)
+        if key in seen_vias:
+            duplicate_count += 1
+            continue
+        seen_vias.add(key)
+        unique_vias.append(via_node)
+    vias = unique_vias
+    added -= duplicate_count
     for trace in traces:
         net = str(trace.get("net", ""))
         width = trace.get("width_mm", 0.25)

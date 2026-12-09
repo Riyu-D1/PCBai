@@ -436,6 +436,16 @@ def test_bottom_edge_group_centres_when_it_exactly_fits_a_small_board():
         assert placement.x + width / 2 <= 30
 
 
+def test_rotated_pads_use_rotated_bbox_dimensions():
+    fp = load_footprint("ESP32-S3-WROOM-1")
+    pad16 = next(p for p in fp.pads if p.number == "16")
+    assert pad16.rotation == pytest.approx(270.0)
+    # The local pad is 1.5 × 0.9 mm; rotated 270 degrees it is 0.9 mm wide
+    # horizontally and 1.5 mm tall. This matters for autorouter obstacles.
+    assert pad16.width == pytest.approx(1.5)
+    assert pad16.height == pytest.approx(0.9)
+
+
 def test_mounting_hole_courtyard_is_centered_on_the_drill():
     fp = load_footprint("MountingHole_3.2mm_M3")
     assert fp.center_x == pytest.approx(0.0)
@@ -545,3 +555,33 @@ class TestTraceWriteback:
         board = pcbnew.LoadBoard(str(pcb_path))
         segs = [t for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"]
         assert len(segs) >= 2
+
+
+def test_route_input_models_unconnected_and_rotated_pads_as_obstacles(tmp_path):
+    from pcbai_core.gen.pcb import plan_placement
+    from pcbai_core.gen.router_bridge import build_route_input
+
+    spec, errors = validate_spec(base_spec())
+    assert errors == []
+    assert spec is not None
+    design = expand_spec(spec)
+    placements = plan_placement(design, 40, 30)
+    route_input = build_route_input(design, placements, 40, 30)
+    pads = route_input["pads"]
+    assert any(str(pad["net"]).startswith("__unconnected_") for pad in pads)
+    assert route_input["clearance_mm"] == pytest.approx(0.1)
+    assert route_input["hole_clearance_mm"] == pytest.approx(0.15)
+
+
+def test_generated_project_contains_self_contained_libraries(tmp_path):
+    result = generate(yaml.safe_dump(base_spec()), tmp_path / "out", route=False)
+    assert result.ok
+    out = Path(result.project_dir)
+    assert (out / "pcbai.kicad_sym").exists()
+    assert (out / "sym-lib-table").exists()
+    assert (out / "fp-lib-table").exists()
+    assert (out / "pcbai.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+    pcb_text = next(out.glob("*.kicad_pcb")).read_text(encoding="utf-8")
+    assert '(footprint "pcbai:R_0603_1608Metric"' in pcb_text
+    assert '(island_removal_mode 0)' in pcb_text
+    assert '(connect_pads yes' in pcb_text

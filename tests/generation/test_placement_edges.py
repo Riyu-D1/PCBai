@@ -4,8 +4,7 @@ import pytest
 from pcbai_core.gen import expand_spec, validate_spec
 from pcbai_core.gen.pcb import plan_placement
 from pcbai_core.gen.symbols import load_footprint
-
-from tests.generation.test_generation import base_spec
+from test_generation import base_spec
 
 
 def test_deferred_long_header_keeps_horizontal_rotation_inside_board():

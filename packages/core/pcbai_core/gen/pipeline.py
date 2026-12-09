@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -11,11 +14,12 @@ import yaml
 from ..kicad.project import project_file_template
 from ..kicad.sexpr import child_value, write_file
 from ..models import RouterResult
-from .expand import expand_spec
+from .expand import ExpandedDesign, expand_spec
 from .pcb import apply_traces, auto_board_size, build_pcb
 from .router_bridge import run_router
 from .schematic import build_schematic
 from .spec import validate_spec_text
+from .symbols import FOOTPRINT_DIR, SYMBOL_LIB
 
 
 @dataclass
@@ -27,6 +31,65 @@ class GenerateResult:
     unrouted_nets: list[str] = field(default_factory=list)
     router: RouterResult | None = None
     files: list[str] = field(default_factory=list)
+
+
+def refill_zones(pcb_path: Path) -> tuple[bool, str]:
+    """Refill copper zones through KiCad in a separate process.
+
+    pcbnew is GPL-licensed KiCad code, so PCBai invokes it as an external
+    process rather than importing it into the Python package.
+    """
+    script = (
+        "import sys, pcbnew; "
+        "p=sys.argv[1]; b=pcbnew.LoadBoard(p); "
+        "pcbnew.ZONE_FILLER(b).Fill(b.Zones()); "
+        "pcbnew.SaveBoard(p, b)"
+    )
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", script, str(pcb_path)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"zone refill failed: {exc}"
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip().splitlines()
+        return False, "zone refill failed: " + (detail[-1] if detail else f"exit {proc.returncode}")
+    return True, "copper zones refilled"
+
+
+def write_project_libraries(out: Path, design: ExpandedDesign) -> list[Path]:
+    """Copy the vendored symbol/footprint libraries into a generated project.
+
+    KiCad ERC checks library configuration even when symbol definitions are
+    embedded in the schematic. Project-local libraries keep the generated
+    project self-contained and make the footprint links resolvable.
+    """
+    components = design.components
+    sym_out = out / "pcbai.kicad_sym"
+    shutil.copyfile(SYMBOL_LIB, sym_out)
+    fp_dir = out / "pcbai.pretty"
+    fp_dir.mkdir(exist_ok=True)
+    for name in sorted({str(comp.footprint).split(":")[-1] for comp in components}):
+        src = FOOTPRINT_DIR / f"{name}.kicad_mod"
+        if src.exists():
+            shutil.copyfile(src, fp_dir / src.name)
+    sym_table = out / "sym-lib-table"
+    fp_table = out / "fp-lib-table"
+    sym_table.write_text(
+        '(sym_lib_table\n  (version 7)\n'
+        '  (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/pcbai.kicad_sym") (options "") (descr "PCBai vendored symbols"))\n)\n',
+        encoding="utf-8",
+    )
+    fp_table.write_text(
+        '(fp_lib_table\n  (version 7)\n'
+        '  (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/pcbai.pretty") (options "") (descr "PCBai vendored footprints"))\n)\n',
+        encoding="utf-8",
+    )
+    return [sym_out, fp_dir, sym_table, fp_table]
 
 
 def generate(
@@ -90,12 +153,13 @@ def generate(
         "generator": "pcbai_core.gen",
     }
     (out / "pcbai.yaml").write_text(yaml.safe_dump(pcbai_yaml, sort_keys=False), encoding="utf-8")
+    library_files = write_project_libraries(out, design)
 
     result = GenerateResult(
         ok=True,
         project_dir=str(out),
         warnings=list(design.warnings),
-        files=[str(sch_path), str(pcb_path), str(pro_path)],
+        files=[str(sch_path), str(pcb_path), str(pro_path), *(str(path) for path in library_files)],
     )
 
     if route:
@@ -114,5 +178,10 @@ def generate(
         result.unrouted_nets = sorted(design.nets.keys())
 
     write_file(pcb_path, [pcb])
+    filled, fill_message = refill_zones(pcb_path)
+    result.warnings.append(fill_message)
+    if not filled:
+        result.ok = False
+        result.errors.append(fill_message)
     pro_path.write_text(json.dumps(project_file_template(board_name), indent=2) + "\n", encoding="utf-8")
     return result

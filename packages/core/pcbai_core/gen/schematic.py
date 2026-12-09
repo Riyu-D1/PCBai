@@ -110,7 +110,8 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
 
         props.append(prop("Reference", comp.ref, -2.54))
         props.append(prop("Value", comp.value, 2.54))
-        props.append(prop("Footprint", comp.footprint, 5.08, hide=True))
+        footprint_ref = comp.footprint if ":" in comp.footprint else f"pcbai:{comp.footprint}"
+        props.append(prop("Footprint", footprint_ref, 5.08, hide=True))
         for fname, fval in sorted(comp.fields.items()):
             props.append(prop(fname, fval, 7.62, hide=True))
 

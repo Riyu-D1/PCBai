@@ -57,10 +57,8 @@ def build_route_input(
         comp = comp_by_ref[ref]
         fp = load_footprint(comp.footprint.split(":")[-1])
         rot = placement.rotation
-        for pad in fp.pads:
-            if not pad.number:
-                continue
-            net = design.pin_net.get((ref, pad.number))
+        for pad_index, pad in enumerate(fp.pads):
+            net = design.pin_net.get((ref, pad.number)) if pad.number else ""
             # rotate pad offset around footprint origin
             rcx, rcy = rotate_kicad_point(fp.center_x, fp.center_y, rot)
             origin_x = placement.x - rcx
@@ -68,15 +66,23 @@ def build_route_input(
             pad_x, pad_y = rotate_kicad_point(pad.x, pad.y, rot)
             px = origin_x + pad_x
             py = origin_y + pad_y
+            obstacle_w = pad.height if int(round(rot + pad.rotation)) % 180 else pad.width
+            obstacle_h = pad.width if int(round(rot + pad.rotation)) % 180 else pad.height
+            if pad.pad_type == "np_thru_hole":
+                # The autorouter's hole-edge distance calculation is approximate
+                # for rectangular obstacles. Model non-plated holes as a slightly
+                # larger keepout so KiCad's stricter drilled-hole clearance is met.
+                obstacle_w += 0.3
+                obstacle_h += 0.3
             pads.append(
                 {
-                    "id": f"{ref}.{pad.number}",
-                    "net": net or "",
+                    "id": f"{ref}.{pad.number or 'mechanical' + str(pad_index)}",
+                    "net": net or f"__unconnected_{ref}_{pad_index}",
                     "x": round(px, 4),
                     "py_placeholder": None,
                     "y": round(py, 4),
-                    "width": pad.width,
-                    "height": pad.height,
+                    "width": obstacle_w,
+                    "height": obstacle_h,
                     "type": "smd" if pad.pad_type == "smd" else "th",
                     "layer": "top" if placement.side == "Top" else "bottom",
                 }
@@ -87,8 +93,9 @@ def build_route_input(
         "board": {"width": width, "height": height},
         "pads": pads,
         "nets": sorted(design.nets.keys()),
-        "clearance_mm": 0.2,
-        "track_width_mm": 0.25,
+        "clearance_mm": 0.1,
+        "track_width_mm": 0.15,
+        "hole_clearance_mm": 0.15,
         "via_hole_diameter": 0.3,
         "via_pad_diameter": 0.6,
     }

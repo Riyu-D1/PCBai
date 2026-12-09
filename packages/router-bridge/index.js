@@ -53,6 +53,7 @@ async function main() {
 
   try {
     const clearance = input.clearance_mm || 0.15;
+    const holeClearance = input.hole_clearance_mm || clearance;
     const trackWidth = input.track_width_mm || 0.25;
     const srj = {
       layerCount: 2,
@@ -62,7 +63,7 @@ async function main() {
       minViaPadDiameter: 0.6,
       defaultObstacleMargin: clearance,
       minTraceToPadEdgeClearance: clearance,
-      minTraceToHoleEdgeClearance: clearance,
+      minTraceToHoleEdgeClearance: holeClearance,
       minBoardEdgeClearance: clearance,
       minViaEdgeToPadEdgeClearance: clearance,
       minViaHoleEdgeToViaHoleEdgeClearance: clearance,

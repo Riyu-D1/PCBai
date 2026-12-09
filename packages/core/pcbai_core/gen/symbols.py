@@ -126,6 +126,7 @@ class PadInfo:
     height: float
     shape: str
     pad_type: str
+    rotation: float
     layers: tuple[str, ...]
     drill: float | None
 
@@ -161,6 +162,7 @@ def load_footprint(name: str) -> FootprintInfo:
         drill_node = first_child(pad, "drill")
         x = float(str(at[1])) if at and len(at) > 2 else 0.0
         y = float(str(at[2])) if at and len(at) > 2 else 0.0
+        rotation = float(str(at[3])) if at and len(at) > 3 else 0.0
         w = float(str(size[1])) if size and len(size) > 2 else 1.0
         h = float(str(size[2])) if size and len(size) > 2 else 1.0
         drill = None
@@ -179,14 +181,16 @@ def load_footprint(name: str) -> FootprintInfo:
                 height=h,
                 shape=str(pad[3]) if len(pad) > 3 else "rect",
                 pad_type=str(pad[2]) if len(pad) > 2 else "smd",
+                rotation=rotation,
                 layers=layers,
                 drill=drill,
             )
         )
-        minx = min(minx, x - w / 2)
-        maxx = max(maxx, x + w / 2)
-        miny = min(miny, y - h / 2)
-        maxy = max(maxy, y + h / 2)
+        bbox_w, bbox_h = (h, w) if int(rotation) % 180 else (w, h)
+        minx = min(minx, x - bbox_w / 2)
+        maxx = max(maxx, x + bbox_w / 2)
+        miny = min(miny, y - bbox_h / 2)
+        maxy = max(maxy, y + bbox_h / 2)
     # include courtyard geometry for size if present. KiCad footprints use
     # fp_line rectangles as often as fp_rect, and fp_poly stores xy points one
     # level below `pts`; missing either shape under-sizes connectors and the
