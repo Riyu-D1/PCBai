@@ -131,6 +131,27 @@ def copy_fast_test_project(source: Path, target: Path, stem: str) -> None:
         shutil.copyfile(source / f"fast-test.{suffix}", target / f"{stem}.{suffix}")
 
 
+def test_mcp_batches_keep_directory_commands_on_project_root(mcp_project_dir: Path, monkeypatch) -> None:
+    import pcbai_mcp.server as server_module
+
+    roots: list[Path] = []
+
+    def fake_apply(root: Path, command: Any, actor: str = "agent:test", git_commit: bool = False) -> dict[str, str]:
+        roots.append(Path(root))
+        return {"type": command.type}
+
+    monkeypatch.setattr(server_module, "apply_command", fake_apply)
+    server = create_server()
+    open_project(server, mcp_project_dir)
+    result = call(server, "commands_apply", {"commands": [
+        {"type": "set_value", "params": {"ref": "R1", "value": "4.7k"}},
+        {"type": "generate_project", "params": {"spec_text": "spec_version: 1", "route": False}},
+        {"type": "import_lcsc_library", "params": {"lcsc": "C25804", "output_dir": "library"}},
+    ]})
+    assert result["ok"] is True, result
+    assert roots == [mcp_project_dir / "demo.kicad_sch", mcp_project_dir, mcp_project_dir]
+
+
 def test_mcp_commands_use_open_project_file_hint_and_undo_rejects_shared_directory(tmp_path: Path) -> None:
     source = Path(__file__).parents[2] / "examples" / "fast-test"
     target = tmp_path / "shared"

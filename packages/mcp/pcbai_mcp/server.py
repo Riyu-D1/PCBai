@@ -341,6 +341,8 @@ def assembly_placements(graph: DesignGraph) -> list[Placement]:
         result.append(placement)
     return result
 
+DIRECTORY_COMMAND_TYPES = {"generate_project", "import_lcsc_library"}
+
 
 def create_server() -> MCPServer:
     server = MCPServer(name=SERVER_NAME, version=SERVER_VERSION)
@@ -570,7 +572,8 @@ def create_server() -> MCPServer:
                             {"supported": sorted(COMMAND_TYPES)},
                         )
                     command = cls.from_params(params, None)  # type: ignore[attr-defined]
-                    entries.append(apply_command(project.sch_path, command, actor=actor, git_commit=git_commit))
+                    execution_target = project.path if command.type in DIRECTORY_COMMAND_TYPES else project.sch_path
+                    entries.append(apply_command(execution_target, command, actor=actor, git_commit=git_commit))
                 except Exception as exc:
                     errors.append(
                         {
