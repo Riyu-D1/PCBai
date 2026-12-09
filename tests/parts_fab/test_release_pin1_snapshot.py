@@ -24,6 +24,8 @@ from pcbai_core.models import (
     FitStatus,
     GateReport,
     GateStatus,
+    Part,
+    PartSource,
     Placement,
 )
 from pcbai_core.parts import update_snapshot
@@ -226,7 +228,7 @@ def test_generate_pin1_skips_components_without_pads(tmp_path):
 
 
 def test_build_order_release_layout_and_manifest(tmp_path):
-    report = evaluate_gate(GateReport(project=str(tmp_path)))
+    report = evaluate_gate(GateReport(project=str(tmp_path), stock_ok=True))
     assert report.status == GateStatus.ready_for_signoff
     gerbers = tmp_path / "in" / "gerbers.zip"
     gerbers.parent.mkdir()
@@ -273,9 +275,19 @@ def test_render_gate_report_md_contains_fit_table():
                     footprint="0603",
                     lcsc="C25804",
                     qty=1,
+                    part=Part(
+                        lcsc="C25804",
+                        stock=100,
+                        source=PartSource(
+                            provider="fixture-test",
+                            fetched_at=datetime.now(timezone.utc),
+                            fixture=True,
+                        ),
+                    ),
                     fit=FitResult(status=FitStatus.fitted),
                 )
             ],
+            stock_ok=True,
         )
     )
     md = render_gate_report_md(report)
@@ -298,7 +310,7 @@ def test_signoff_invalidated_when_source_file_changes(tmp_path):
     pcb = project / "proj.kicad_pcb"
     pcb.write_text("(kicad_pcb (version 1))", encoding="utf-8")
 
-    report = evaluate_gate(GateReport(project=str(project)))
+    report = evaluate_gate(GateReport(project=str(project), stock_ok=True))
     report_path = write_gate_report(report, tmp_path / "gate.json")
     apply_signoff(report_path, "human:test")
     assert validate_signoff(report_path)
@@ -312,7 +324,7 @@ def test_signoff_valid_when_sources_unchanged(tmp_path):
     project = tmp_path / "proj"
     project.mkdir()
     (project / "proj.kicad_sch").write_text("(kicad_sch (version 1))", encoding="utf-8")
-    report = evaluate_gate(GateReport(project=str(project)))
+    report = evaluate_gate(GateReport(project=str(project), stock_ok=True))
     report_path = write_gate_report(report, tmp_path / "gate.json")
     apply_signoff(report_path, "human:test")
     assert validate_signoff(report_path)
