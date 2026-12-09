@@ -387,8 +387,19 @@ def download_bouni_snapshot(
     key = hashlib.sha256(f"{base_url}:{variant}".encode()).hexdigest()[:16]
     work = cache_root / key
     output = work / filename
+    row_count: int | None = None
+
+    def validate_database(path: Path) -> int | None:
+        if not validate_rows:
+            return None
+        provider = SnapshotPartsProvider(path)
+        rows = provider.count_rows()
+        provider.validate_usable(BOUNI_VARIANT_MIN_ROWS[variant])
+        return rows
+
     if output.exists() and not force:
         digest = SnapshotCache.verify(output, sha256)
+        row_count = validate_database(output)
     else:
         sentinel_url = f"{base_url.rstrip('/')}/{sentinel_name}"
         with urllib.request.urlopen(sentinel_url, timeout=30) as response:
@@ -404,15 +415,17 @@ def download_bouni_snapshot(
             _download_to_file(f"{base_url.rstrip('/')}/{archive_name}.{index:03d}", chunk)
             chunks.append(chunk)
         combined = combine_split_zip_chunks(chunks, work / archive_name)
-        extract_single_file_zip(combined, output)
-        digest = SnapshotCache.verify(output, sha256)
+        candidate = work / f"{filename}.candidate"
+        try:
+            extract_single_file_zip(combined, candidate)
+            digest = SnapshotCache.verify(candidate, sha256)
+            row_count = validate_database(candidate)
+            candidate.replace(output)
+        except Exception:
+            candidate.unlink(missing_ok=True)
+            raise
         for path in [*chunks, combined]:
             path.unlink(missing_ok=True)
-    row_count: int | None = None
-    if validate_rows:
-        provider = SnapshotPartsProvider(output)
-        row_count = provider.count_rows()
-        provider.validate_usable(BOUNI_VARIANT_MIN_ROWS[variant])
     provenance = write_provenance(
         cache_root,
         SnapshotSpec(url=f"{base_url} ({variant})", sha256=sha256, filename=filename),

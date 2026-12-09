@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,8 +32,11 @@ from pcbai_core.models import (
 )
 from pcbai_core.parts import update_snapshot
 from pcbai_core.parts.snapshot import (
+    BOUNI_SNAPSHOT_VARIANTS,
+    BOUNI_VARIANT_MIN_ROWS,
     MIN_SNAPSHOT_ROWS,
     SnapshotSpec,
+    download_bouni_snapshot,
     read_provenance,
     snapshot_age_days,
     write_provenance,
@@ -160,6 +164,53 @@ def test_update_snapshot_checksum_mismatch_rejected(tmp_path):
             cache_dir=tmp_path / "cache",
             validate_rows=True,
         )
+
+
+def test_failed_forced_bouni_refresh_preserves_existing_snapshot(tmp_path, monkeypatch):
+    import io
+    import zipfile
+
+    cache = tmp_path / "cache"
+    base_url = "https://snapshot.invalid/base"
+    variant = "basic-preferred"
+    sentinel, archive_name, filename = BOUNI_SNAPSHOT_VARIANTS[variant]
+    key = hashlib.sha256(f"{base_url}:{variant}".encode()).hexdigest()[:16]
+    work = cache / key
+    work.mkdir(parents=True)
+    output = work / filename
+    original = tmp_path / "original.sqlite"
+    make_snapshot_db(original, BOUNI_VARIANT_MIN_ROWS[variant])
+    output.write_bytes(original.read_bytes())
+    original_digest = hashlib.sha256(output.read_bytes()).hexdigest()
+
+    replacement = tmp_path / "replacement.sqlite"
+    make_snapshot_db(replacement, BOUNI_VARIANT_MIN_ROWS[variant])
+    replacement.write_text("not the same bytes", encoding="utf-8")
+    blob = io.BytesIO()
+    with zipfile.ZipFile(blob, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.write(replacement, arcname=filename)
+    payload = blob.getvalue()
+
+    class Sentinel:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b"1"
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: Sentinel())
+
+    def fake_download(url, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(payload)
+
+    monkeypatch.setattr("pcbai_core.parts.snapshot._download_to_file", fake_download)
+    with pytest.raises(ValueError, match="checksum"):
+        download_bouni_snapshot(cache, force=True, sha256=original_digest, base_url=base_url, variant=variant)
+    assert output.read_bytes() == original.read_bytes()
 
 
 def test_bouni_snapshot_reassembles_split_zip_and_validates(tmp_path):
