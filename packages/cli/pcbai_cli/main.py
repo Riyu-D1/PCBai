@@ -33,7 +33,7 @@ from pcbai_core.parts.fixture import FixturePartsProvider
 from pcbai_core.parts.jlc_api import JlcOpenApiClient
 from pcbai_core.parts.provider import PartsProvider
 from pcbai_core.parts.select import PartsProviderError, provider_from_environment
-from pcbai_core.parts.snapshot import SnapshotCache, SnapshotPartsProvider, SnapshotSpec
+from pcbai_core.parts.snapshot import SnapshotPartsProvider, download_bouni_snapshot
 from pcbai_core.review.fab_review import parse_fab_review_file, write_draft_reply
 from pcbai_core.validators import check_dfm, check_parity, check_review, run_drc, run_erc
 from pydantic import BaseModel
@@ -382,15 +382,12 @@ def parts_legacy(path: Path = typer.Argument(...), json_output: bool = JsonOpt) 
 
 
 @parts_app.command()
-def update(url: str = typer.Option(..., "--url", help="Snapshot URL to download."), sha256: str | None = typer.Option(None), cache_dir: Path = typer.Option(Path("~/.cache/pcbai"), "--cache-dir"), filename: str = typer.Option("parts_snapshot.sqlite"), force: bool = typer.Option(False), json_output: bool = JsonOpt) -> None:
-    """Download and verify a parts-provider snapshot."""
+def update(url: str = typer.Option("https://z2amiller.github.io/kicad-jlcpcb-tools", "--url", help="Published snapshot base URL."), variant: str = typer.Option("current-parts", "--variant", help="current-parts, all-parts, basic-preferred, or empty."), sha256: str | None = typer.Option(None), cache_dir: Path = typer.Option(Path("~/.cache/pcbai"), "--cache-dir"), force: bool = typer.Option(False), json_output: bool = JsonOpt) -> None:
+    """Download, reassemble, and verify a parts-provider snapshot."""
 
     def work() -> dict[str, Any]:
-        cache = SnapshotCache(cache_dir.expanduser())
-        spec = SnapshotSpec(url=url, sha256=sha256, filename=filename)
-        path = cache.get(spec, force=force)
-        digest = cache.verify(path, sha256)
-        return {"snapshot": path, "sha256": digest, "url": url, "cache_dir": cache.cache_dir}
+        result = download_bouni_snapshot(cache_dir.expanduser(), force=force, sha256=sha256, base_url=url, variant=variant)
+        return {"snapshot": result["path"], "sha256": result["sha256"], "row_count": result["row_count"], "variant": result["variant"], "url": result["url"], "provenance": result["provenance"], "cache_dir": cache_dir.expanduser()}
 
     run_surface(work, json_output)
 

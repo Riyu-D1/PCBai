@@ -6,6 +6,7 @@ import hashlib
 import json
 import shutil
 import urllib.request
+import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -150,11 +151,11 @@ class SnapshotPartsProvider:
         finally:
             conn.close()
 
-    def validate_usable(self) -> None:
+    def validate_usable(self, min_rows: int = MIN_SNAPSHOT_ROWS) -> None:
         rows = self.count_rows()
-        if rows < MIN_SNAPSHOT_ROWS:
+        if rows < min_rows:
             raise ValueError(
-                f"snapshot at {self.db_path} has only {rows} rows; upstream snapshots "
+                f"snapshot at {self.db_path} has only {rows} rows (minimum {min_rows}); upstream snapshots "
                 "have been wiped by CI incidents before, so a small database is treated "
                 "as broken rather than as real supplier data. Re-download the snapshot."
             )
@@ -309,6 +310,118 @@ class SnapshotPartsProvider:
         return converted
 
 
+BOUNI_SNAPSHOT_BASE_URL = "https://z2amiller.github.io/kicad-jlcpcb-tools"
+BOUNI_SNAPSHOT_VARIANTS = {
+    "current-parts": ("chunk_num_current_parts_fts5.txt", "current-parts-fts5.db.zip", "current-parts-fts5.db"),
+    "all-parts": ("chunk_num_fts5.txt", "parts-fts5.db.zip", "parts-fts5.db"),
+    "basic-preferred": ("chunk_num_basic_parts_fts5.txt", "basic-parts-fts5.db.zip", "basic-parts-fts5.db"),
+    "empty": ("chunk_num_empty_parts_fts5.txt", "empty-parts-fts5.db.zip", "empty-parts-fts5.db"),
+}
+BOUNI_VARIANT_MIN_ROWS = {"current-parts": MIN_SNAPSHOT_ROWS, "all-parts": MIN_SNAPSHOT_ROWS, "basic-preferred": 1_000, "empty": 0}
+DEFAULT_BOUNI_VARIANT = "current-parts"
+
+
+def _download_to_file(url: str, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    with urllib.request.urlopen(url, timeout=120) as response, tmp.open("wb") as out:
+        shutil.copyfileobj(response, out)
+    tmp.replace(dest)
+
+
+def combine_split_zip_chunks(chunk_paths: list[Path], output_zip: Path) -> Path:
+    """Concatenate byte-split zip chunks into one seekable archive."""
+    if not chunk_paths:
+        raise ValueError("no split archive chunks were provided")
+    output_zip.parent.mkdir(parents=True, exist_ok=True)
+    tmp = output_zip.with_suffix(output_zip.suffix + ".tmp")
+    with tmp.open("wb") as out:
+        for path in chunk_paths:
+            with path.open("rb") as chunk:
+                shutil.copyfileobj(chunk, out)
+    tmp.replace(output_zip)
+    return output_zip
+
+
+def extract_single_file_zip(zip_path: Path, output: Path) -> Path:
+    """Extract the single database member from a snapshot zip atomically."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    tmp = output.with_suffix(output.suffix + ".tmp")
+    with zipfile.ZipFile(zip_path) as archive:
+        names = [name for name in archive.namelist() if not name.endswith("/")]
+        if len(names) != 1:
+            raise ValueError(f"snapshot archive {zip_path} contains {len(names)} files, expected exactly one")
+        with archive.open(names[0]) as source, tmp.open("wb") as dest:
+            shutil.copyfileobj(source, dest)
+    tmp.replace(output)
+    return output
+
+
+def download_bouni_snapshot(
+    cache_dir: str | Path | None = None,
+    force: bool = False,
+    sha256: str | None = None,
+    validate_rows: bool = True,
+    base_url: str = BOUNI_SNAPSHOT_BASE_URL,
+    variant: str = DEFAULT_BOUNI_VARIANT,
+) -> dict:
+    """Download and reassemble the published Bouni kicad-jlcpcb-tools snapshot.
+
+    This fetches published static file artifacts, never supplier HTML. The
+    upstream project does not publish a stable checksum for its moving daily
+    snapshot, so PCBai records the hash of the exact bytes it downloaded and
+    verifies a caller-supplied hash when one is pinned.
+    """
+    if variant not in BOUNI_SNAPSHOT_VARIANTS:
+        raise ValueError(f"unknown Bouni snapshot variant {variant!r}", {"supported": sorted(BOUNI_SNAPSHOT_VARIANTS)})
+    sentinel_name, archive_name, filename = BOUNI_SNAPSHOT_VARIANTS[variant]
+    cache_root = Path(cache_dir) if cache_dir else default_cache_dir()
+    key = hashlib.sha256(f"{base_url}:{variant}".encode()).hexdigest()[:16]
+    work = cache_root / key
+    output = work / filename
+    if output.exists() and not force:
+        digest = SnapshotCache.verify(output, sha256)
+    else:
+        sentinel_url = f"{base_url.rstrip('/')}/{sentinel_name}"
+        with urllib.request.urlopen(sentinel_url, timeout=30) as response:
+            try:
+                chunk_count = int(response.read().decode("ascii").strip())
+            except ValueError as exc:
+                raise ValueError(f"invalid snapshot chunk count from {sentinel_url}") from exc
+        if chunk_count < 1 or chunk_count > 100:
+            raise ValueError(f"implausible snapshot chunk count {chunk_count} from {sentinel_url}")
+        chunks = []
+        for index in range(1, chunk_count + 1):
+            chunk = work / f"{archive_name}.{index:03d}"
+            _download_to_file(f"{base_url.rstrip('/')}/{archive_name}.{index:03d}", chunk)
+            chunks.append(chunk)
+        combined = combine_split_zip_chunks(chunks, work / archive_name)
+        extract_single_file_zip(combined, output)
+        digest = SnapshotCache.verify(output, sha256)
+        for path in [*chunks, combined]:
+            path.unlink(missing_ok=True)
+    row_count: int | None = None
+    if validate_rows:
+        provider = SnapshotPartsProvider(output)
+        row_count = provider.count_rows()
+        provider.validate_usable(BOUNI_VARIANT_MIN_ROWS[variant])
+    provenance = write_provenance(
+        cache_root,
+        SnapshotSpec(url=f"{base_url} ({variant})", sha256=sha256, filename=filename),
+        output,
+        digest,
+        row_count,
+    )
+    return {
+        "path": str(output),
+        "sha256": digest,
+        "row_count": row_count,
+        "provenance": str(provenance),
+        "url": base_url,
+        "variant": variant,
+    }
+
+
 def default_cache_dir() -> Path:
     import os
 
@@ -397,7 +510,7 @@ def update_snapshot(
     if validate_rows and path.suffix in {".sqlite", ".db", ".sqlite3"}:
         provider = SnapshotPartsProvider(path)
         row_count = provider.count_rows()
-        provider.validate_usable()
+        provider.validate_usable(BOUNI_VARIANT_MIN_ROWS[variant])
     provenance = write_provenance(cache_dir, spec, path, digest, row_count)
     return {
         "path": str(path),

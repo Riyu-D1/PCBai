@@ -153,6 +153,31 @@ def test_update_snapshot_checksum_mismatch_rejected(tmp_path):
         )
 
 
+def test_bouni_snapshot_reassembles_split_zip_and_validates(tmp_path):
+    import io
+    import zipfile
+
+    from pcbai_core.parts.snapshot import combine_split_zip_chunks, extract_single_file_zip
+
+    db = tmp_path / "input.sqlite"
+    make_snapshot_db(db, MIN_SNAPSHOT_ROWS)
+    blob = io.BytesIO()
+    with zipfile.ZipFile(blob, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.write(db, arcname="parts-fts5.db")
+    data = blob.getvalue()
+    midpoint = len(data) // 2
+    first = tmp_path / "parts-fts5.db.zip.001"
+    second = tmp_path / "parts-fts5.db.zip.002"
+    first.write_bytes(data[:midpoint])
+    second.write_bytes(data[midpoint:])
+    combined = combine_split_zip_chunks([first, second], tmp_path / "combined.zip")
+    out = extract_single_file_zip(combined, tmp_path / "out" / "parts-fts5.db")
+    from pcbai_core.parts.snapshot import SnapshotPartsProvider
+
+    provider = SnapshotPartsProvider(out)
+    assert provider.count_rows() == MIN_SNAPSHOT_ROWS
+
+
 def test_write_provenance_roundtrip(tmp_path):
     target = tmp_path / "cache" / "x" / "parts.sqlite"
     target.parent.mkdir(parents=True)
