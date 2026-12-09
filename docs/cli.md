@@ -37,6 +37,7 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai gate run PATH [--boards N] [--margin X]` | Runs validators/BOM fit and writes `build/pcbai/gate/gate-report.json`. |
 | `pcbai gate status PATH` | Reads gate state and invalidates stale signoff. |
 | `pcbai gate sign PATH --name NAME` | Applies explicit human signoff only when the gate is ready. |
+| `pcbai spec from-text "INTENT"` | Prints the deterministic host-agent prompt template and schema; no LLM is called. |
 | `pcbai spec validate SPEC.yaml` | Validates the generation spec and returns structured errors. |
 | `pcbai spec expand SPEC.yaml` | Expands blocks into components, nets, and warnings without writing files. |
 | `pcbai generate SPEC.yaml --out DIR [--route]` | Generates a real KiCad project as one undoable command batch. |
@@ -51,6 +52,29 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai doctor` | Reports Python, KiCad, git, node, provider environment, and versions. |
 | `pcbai mcp serve` | Starts the MCP stdio server; with `--json`, prints launch metadata without blocking. |
 | `pcbai serve [--host H] [--port P]` | Starts the local FastAPI server; with `--json`, prints launch metadata without blocking. |
+
+
+## Spec prompt template
+
+Actual command:
+
+```bash
+pcbai spec from-text "ESP32-S3 USB-C breakout with two headers" --json
+```
+
+Actual output excerpt:
+
+```json
+{
+  "data": {
+    "note": "PCBai does not call an LLM; paste the host agent's YAML into spec validate or the web project form.",
+    "prompt": "You are filling a PCBai generation spec. Return only YAML, with no Markdown fence and no explanation. ..."
+  },
+  "ok": true
+}
+```
+
+The prompt contains the current `spec_version`, valid block types, power inputs, rail sources, and connection shape. PCBai only validates/expands the YAML after the host agent supplies it.
 
 ## KiCad 10 design variants in BOMs
 

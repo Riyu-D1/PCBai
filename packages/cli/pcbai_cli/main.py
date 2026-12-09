@@ -582,6 +582,24 @@ def sign(path: Path = PathArg, name: str = typer.Option(..., "--name"), report: 
     run_surface(work, json_output)
 
 
+
+
+@spec_app.command(name="from-text")
+def spec_from_text(intent: str = typer.Argument(...), json_output: bool = JsonOpt) -> None:
+    """Print the deterministic prompt template for a host agent to draft Spec YAML."""
+
+    def work() -> dict[str, Any]:
+        from pcbai_core.gen.spec import agent_spec_prompt
+
+        return {
+            "intent": intent,
+            "prompt": agent_spec_prompt(intent),
+            "note": "PCBai does not call an LLM; paste the host agent's YAML into spec validate or the web project form.",
+        }
+
+    run_surface(work, json_output)
+
+
 @spec_app.command()
 def validate(spec_file: Path = typer.Argument(...), json_output: bool = JsonOpt) -> None:
     """Validate a versioned design specification."""

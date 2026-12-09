@@ -266,3 +266,13 @@ def test_backend_not_implemented_exception_maps_to_structured_code() -> None:
     assert body["ok"] is False
     assert body["error"]["code"] == "not_implemented"
     assert "provider search" in body["error"]["message"]
+
+
+def test_spec_from_text_returns_prompt_without_calling_llm() -> None:
+    runner = CliRunner()
+    result = runner.invoke(app, ["spec", "from-text", "ESP32-S3 USB-C breakout", "--json"])
+    assert result.exit_code == 0, result.output
+    data = payload(result)["data"]
+    assert "spec_version: 1" in data["prompt"]
+    assert "esp32s3_wroom1" in data["prompt"]
+    assert "does not call an LLM" in data["note"]

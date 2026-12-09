@@ -57,6 +57,7 @@ def test_surface_docs_cover_complete_cli_shape_and_honest_gaps() -> None:
         "pcbai gate run",
         "pcbai gate status",
         "pcbai gate sign",
+        "pcbai spec from-text",
         "pcbai spec validate",
         "pcbai spec expand",
         "pcbai generate",

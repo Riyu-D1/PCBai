@@ -260,3 +260,27 @@ def validate_spec_text(text: str) -> tuple[ValidatedSpec | None, list[str]]:
 def load_spec(path: str) -> tuple[ValidatedSpec | None, list[str]]:
     with open(path, encoding="utf-8") as fh:
         return validate_spec_text(fh.read())
+
+
+def agent_spec_prompt(intent: str) -> str:
+    """Return the copyable prompt a host agent uses to draft Spec YAML.
+
+    PCBai intentionally does not call an LLM. The host agent owns the language
+    reasoning; this string is only a deterministic prompt template plus the
+    machine-readable shape that `validate_spec` accepts.
+    """
+    return f"""You are filling a PCBai generation spec. Return only YAML, with no Markdown fence and no explanation.
+
+Required top-level keys:
+- spec_version: {SPEC_VERSION}
+- board: {{name, size_mm: [width_mm, height_mm] | auto, layers: 2 | 4, shape: rect | rounded, mounting_holes: {{count, diameter_mm}}}}
+- power: {{input: one of {", ".join(POWER_INPUTS)}, rails: [{{name, v, i_max_a, source: one of {", ".join(RAIL_SOURCES)}}}]}}
+- blocks: non-empty list of {{type, id, params?}}
+- connections: list of {{from: "block.PORT", to: "block.PORT"}}
+
+Available block types: {", ".join(BLOCK_TYPES)}
+Use lowercase alphanumeric/underscore block ids. Reference only ports exposed by those blocks. Do not invent supplier data, part numbers, or hardware-proven claims.
+
+Design intent:
+{intent.strip()}
+"""
