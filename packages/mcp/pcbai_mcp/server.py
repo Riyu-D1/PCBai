@@ -786,20 +786,104 @@ def create_server() -> MCPServer:
             return failure("invalid_state", str(exc), {"type": exc.__class__.__name__})
         return success({"report": report, "report_file": path, "signer": name.strip()})
 
+    def read_spec_input(spec: dict[str, Any] | None, spec_file: str | None) -> tuple[dict[str, Any], str]:
+        if spec is not None:
+            import yaml
+
+            return spec, yaml.safe_dump(spec, sort_keys=False)
+        if spec_file:
+            path = Path(spec_file).expanduser()
+            if not path.exists():
+                raise ToolFailure("not_found", f"spec file does not exist: {path}")
+            import yaml
+
+            text = path.read_text(encoding="utf-8")
+            data = yaml.safe_load(text)
+            if not isinstance(data, dict):
+                raise ToolFailure("invalid_arguments", "spec YAML must contain a mapping")
+            return data, text
+        raise ToolFailure("invalid_arguments", "provide either spec or spec_file")
+
     @server.tool(name="spec_validate", structured_output=True)
     def spec_validate(spec: dict[str, Any] | None = None, spec_file: str | None = None) -> ToolResult:
-        """Validate a generation spec when core spec support exists."""
-        return not_implemented("spec_validate")
+        """Validate a versioned generation spec."""
+
+        def run() -> dict[str, Any]:
+            from pcbai_core.gen.spec import validate_spec
+
+            data, _ = read_spec_input(spec, spec_file)
+            validated, errors = validate_spec(data)
+            return {
+                "ok": validated is not None and not errors,
+                "errors": errors,
+                "spec_version": validated.raw.get("spec_version") if validated else None,
+                "blocks": len(validated.blocks) if validated else 0,
+            }
+
+        return capture(run)
 
     @server.tool(name="spec_expand", structured_output=True)
     def spec_expand(spec: dict[str, Any] | None = None, spec_file: str | None = None) -> ToolResult:
-        """Expand a generation spec when core spec support exists."""
-        return not_implemented("spec_expand")
+        """Expand a valid generation spec into components and nets without writing files."""
+
+        def run() -> dict[str, Any]:
+            from pcbai_core.gen.expand import expand_spec
+            from pcbai_core.gen.spec import validate_spec
+
+            data, _ = read_spec_input(spec, spec_file)
+            validated, errors = validate_spec(data)
+            if validated is None or errors:
+                raise ToolFailure("invalid_spec", "spec validation failed; expansion was not run", {"errors": errors})
+            design = expand_spec(validated)
+            return {
+                "components": [
+                    {
+                        "ref": component.ref,
+                        "value": component.value,
+                        "footprint": component.footprint,
+                        "lcsc": component.fields.get("LCSC"),
+                        "block": component.block_id,
+                    }
+                    for component in design.components
+                ],
+                "nets": {name: [list(pin) for pin in pins] for name, pins in sorted(design.nets.items())},
+                "power_nets": sorted(design.power_nets),
+                "parts_fit": [],
+                "warnings": design.warnings,
+            }
+
+        return capture(run)
 
     @server.tool(name="generate", structured_output=True)
-    def generate(spec: dict[str, Any] | None = None, spec_file: str | None = None) -> ToolResult:
-        """Generate a design when the deterministic core generator exists."""
-        return not_implemented("generate")
+    def generate(
+        spec: dict[str, Any] | None = None,
+        spec_file: str | None = None,
+        out_dir: str | None = None,
+        route: bool = False,
+    ) -> ToolResult:
+        """Generate a KiCad project deterministically from a valid spec."""
+
+        def run() -> dict[str, Any]:
+            from pcbai_core.gen.pipeline import generate as generate_project
+
+            _, text = read_spec_input(spec, spec_file)
+            if out_dir:
+                output = Path(out_dir).expanduser()
+            else:
+                output = state.require_project().path / "build" / "pcbai" / "generated"
+            result = generate_project(text, output, route=route)
+            if not result.ok:
+                raise ToolFailure("invalid_spec", "generation did not run because the spec is invalid", {"errors": result.errors})
+            return {
+                "project": result.project_dir,
+                "files": result.files,
+                "warnings": result.warnings,
+                "findings": [],
+                "unrouted_nets": result.unrouted_nets,
+                "router": result.router,
+            }
+
+        return capture(run)
 
     @server.tool(name="route_run", structured_output=True)
     def route_run(router: str = "auto") -> ToolResult:

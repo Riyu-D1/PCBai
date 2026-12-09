@@ -308,13 +308,35 @@ def test_fab_review_filter_matches_secondary_references(mcp_project_dir: Path) -
     assert result["data"]["findings"][0]["refs"] == ["U1", "R2"]
 
 
+def test_generation_tools_validate_expand_and_generate_real_project(mcp_project_dir: Path, tmp_path: Path) -> None:
+    import yaml
+
+    server = create_server()
+    open_project(server, mcp_project_dir)
+    spec_text = (Path(__file__).parents[2] / "examples" / "fast-test" / "spec.yaml").read_text(encoding="utf-8")
+    spec = yaml.safe_load(spec_text)
+
+    validated = call(server, "spec_validate", {"spec": spec})
+    assert validated["ok"] is True
+    assert validated["data"]["ok"] is True
+
+    expanded = call(server, "spec_expand", {"spec": spec})
+    assert expanded["ok"] is True
+    assert expanded["data"]["components"]
+    assert expanded["data"]["nets"]
+
+    out = tmp_path / "generated"
+    generated = call(server, "generate", {"spec": spec, "out_dir": str(out), "route": False})
+    assert generated["ok"] is True, generated
+    assert (out / "fast-test.kicad_sch").exists()
+    assert (out / "fast-test.kicad_pcb").exists()
+    assert generated["data"]["unrouted_nets"]
+
+
 def test_unimplemented_generation_routing_and_library_tools_are_explicit(mcp_project_dir: Path) -> None:
     server = create_server()
     open_project(server, mcp_project_dir)
     for name, args in {
-        "spec_validate": {"spec": {}},
-        "spec_expand": {"spec": {}},
-        "generate": {"spec": {}},
         "route_run": {},
         "library_import_lcsc": {"lcsc": "C25804"},
     }.items():
