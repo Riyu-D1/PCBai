@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-from ..kicad.project import project_file_template
+from ..kicad.project import project_file_template, project_local_template
 from ..kicad.sexpr import Node, child_value, children, first_child, parse_file, write_file
 from ..models import RouterResult
 from .expand import ExpandedDesign, expand_spec
@@ -289,4 +289,6 @@ def generate(
         result.ok = False
         result.errors.append(fill_message)
     pro_path.write_text(json.dumps(project_file_template(board_name), indent=2) + "\n", encoding="utf-8")
+    if not prl_path.exists():
+        prl_path.write_text(json.dumps(project_local_template(board_name), indent=2) + "\n", encoding="utf-8")
     return result

@@ -87,6 +87,10 @@ def project_file_template(name: str) -> dict[str, Any]:
     }
 
 
+def project_local_template(name: str) -> dict[str, Any]:
+    return {"meta": {"filename": f"{name}.kicad_prl", "version": 5}, "project": {"files": []}}
+
+
 def default_pcbai_yaml(name: str) -> dict[str, Any]:
     return {
         "version": 1,
@@ -120,6 +124,9 @@ def init_project(path: str | Path, name: str | None = None, overwrite: bool = Fa
     shutil.copyfile(TEMPLATE_DIR / "blank.kicad_sch", sch)
     shutil.copyfile(TEMPLATE_DIR / "blank.kicad_pcb", pcb)
     pro.write_text(json.dumps(project_file_template(board_name), indent=2) + "\n", encoding="utf-8")
+    (root / f"{board_name}.kicad_prl").write_text(
+        json.dumps(project_local_template(board_name), indent=2) + "\n", encoding="utf-8"
+    )
     (root / "pcbai.yaml").write_text(
         yaml.safe_dump(default_pcbai_yaml(board_name), sort_keys=False), encoding="utf-8"
     )
