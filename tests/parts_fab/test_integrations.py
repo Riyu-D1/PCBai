@@ -33,7 +33,9 @@ def ibom_stub(tmp_path: Path) -> Path:
         "from pathlib import Path\n"
         "out = Path(sys.argv[sys.argv.index('--dest-dir') + 1])\n"
         "out.mkdir(parents=True, exist_ok=True)\n"
-        "(out / (Path(sys.argv[1]).stem + '.html')).write_text('<html></html>')\n",
+        "import re\n"
+        "name = re.sub(r'[?%*:|\"<>]', '_', Path(sys.argv[1]).stem)\n"
+        "(out / (name + '.html')).write_text('<html></html>')\n",
         encoding="utf-8",
     )
     script.chmod(0o755)
@@ -55,3 +57,12 @@ def test_interactive_bom_returns_requested_board_when_other_html_exists(tmp_path
     (output_dir / "aaa.html").write_text("<html>other board</html>", encoding="utf-8")
     result = export_interactive_bom(project(tmp_path), output_dir, executable=ibom_stub(tmp_path))
     assert result["html"] == output_dir / "demo.html"
+
+
+def test_interactive_bom_matches_tools_sanitized_filename(tmp_path):
+    board_project = project(tmp_path).model_copy(
+        update={"pcb_path": tmp_path / "Sensor 100%.kicad_pcb"}
+    )
+    output_dir = tmp_path / "percent-ibom"
+    result = export_interactive_bom(board_project, output_dir, executable=ibom_stub(tmp_path))
+    assert result["html"] == output_dir / "Sensor 100_.html"

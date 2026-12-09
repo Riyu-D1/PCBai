@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -92,7 +93,8 @@ def export_interactive_bom(
             "%f",
         ]
     )
-    expected = target_dir / f"{project.pcb_path.stem}.html"
+    sanitized_stem = re.sub(r'[?%*:|"<>]', "_", project.pcb_path.stem)
+    expected = target_dir / f"{sanitized_stem}.html"
     if not expected.exists():
         raise IntegrationError(f"InteractiveHtmlBom exited successfully but did not write {expected.name}")
     html_files = sorted(set(target_dir.glob("*.html")) - before)
