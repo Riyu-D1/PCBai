@@ -414,7 +414,7 @@ returned one error finding for `R1` with rule evidence `annular-ring` and wrote 
 
 ## Error shape
 
-Generation, routing, spec expansion, and LCSC library import are implemented. Missing inputs or unavailable external tools still return the structured error envelope rather than partial success. For example, an unroutable or otherwise failed route returns `ok: false` and leaves the board unchanged or reports unrouted nets according to the command result.
+Generation, routing, spec expansion, and LCSC library import are implemented. Missing inputs or unavailable external tools still return the structured error envelope rather than partial success. In the tested cases of routing a project without its stored generation spec and importing the invalid LCSC identifier `not-a-part`, the CLI exited nonzero and no result was fabricated.
 
 ## Server commands
 
