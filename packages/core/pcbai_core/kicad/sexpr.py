@@ -13,7 +13,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Iterator, TypeAlias
 
-Atom: TypeAlias = str
+class Atom(str):
+    """String atom with its source quoting style preserved."""
+
+    def __new__(cls, value: str, quoted: bool = False) -> "Atom":
+        obj = str.__new__(cls, value)
+        obj.quoted = quoted
+        return obj
+
+
 Node: TypeAlias = Atom | list["Node"]
 
 
@@ -104,7 +112,7 @@ def parse(text: str) -> list[Node]:
                 raise SexprError(f"unmatched ')' at {token.line}:{token.column}")
             stack.pop()
         else:
-            stack[-1].append(token.value)
+            stack[-1].append(Atom(token.value, token.quoted))
     if len(stack) != 1:
         raise SexprError("unclosed '(' at end of file")
     return root
@@ -125,9 +133,7 @@ def quote(atom: str) -> str:
 def atom_text(atom: str) -> str:
     if not atom:
         return '""'
-    # KiCad quotes many strings but leaves symbols/numbers bare. Quoting more
-    # than necessary is valid S-expression, but this heuristic keeps diffs small.
-    if needs_quote(atom):
+    if getattr(atom, "quoted", False) or needs_quote(atom):
         return quote(atom)
     return atom
 
