@@ -1,0 +1,396 @@
+from __future__ import annotations
+
+import csv
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from pcbai_core.fab import (
+    apply_signoff,
+    evaluate_gate,
+    invalidate_signoff,
+    parse_kicad_pos_csv,
+    sha256_file,
+    signoff_gate,
+    validate_signoff,
+    write_gate_report,
+    write_jlc_bom,
+    write_jlc_cpl,
+    write_manifest,
+)
+from pcbai_core.firmware import build_pinmap, generate_board_md, generate_pins_h
+from pcbai_core.models import (
+    BomLine,
+    Component,
+    FitResult,
+    FitStatus,
+    GateReport,
+    GateStatus,
+    Net,
+    Pin,
+    Placement,
+)
+from pcbai_core.parts import (
+    FixturePartsProvider,
+    JlcOpenApiClient,
+    initialize_fixture_db,
+    normalize_package,
+    packages_match,
+    score_fit,
+    sign_request,
+)
+from pcbai_core.review import generate_draft_reply, parse_fab_review
+
+
+def fixture_row(lcsc="C1", package="0603", stock=10, pin_count=None):
+    return {
+        "lcsc": lcsc,
+        "mpn": "TESTMPN",
+        "manufacturer": "FixtureCo",
+        "description": "fixture test resistor",
+        "package": package,
+        "category": "Resistors",
+        "library_type": "Basic",
+        "stock": stock,
+        "price_tiers_json": json.dumps([{"qty": 1, "usd": 0.01}]),
+        "datasheet_url": "https://example.invalid/datasheet.pdf",
+        "pin_count": pin_count,
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "source_url": "https://example.invalid/provenance",
+    }
+
+
+def make_db(tmp_path):
+    db = tmp_path / "parts.sqlite"
+    initialize_fixture_db(db, [fixture_row()])
+    return db
+
+
+def test_fixture_provider_has_provenance_and_no_fabricated_live_status(tmp_path):
+    part = FixturePartsProvider(make_db(tmp_path)).get_part("c1")
+    assert part is not None
+    assert part.lcsc == "C1"
+    assert part.stock == 10
+    assert part.source.fixture is True
+    assert part.source.url == "https://example.invalid/provenance"
+
+
+def test_canonical_seed_sql_builds_fixture_database(tmp_path):
+    import sqlite3
+
+    seed = Path(__file__).parents[1] / "fixtures/parts/seed.sql"
+    db = tmp_path / "seed.sqlite"
+    conn = sqlite3.connect(db)
+    try:
+        conn.executescript(seed.read_text(encoding="utf-8"))
+        conn.commit()
+    finally:
+        conn.close()
+    part = FixturePartsProvider(db).get_part("C25804")
+    assert part is not None
+    assert part.source.fixture is True
+    assert part.source.url == "https://example.invalid/provenance"
+
+
+def test_snapshot_checksum_rejects_mismatch(tmp_path):
+    from pcbai_core.parts.snapshot import SnapshotCache
+
+    path = tmp_path / "snapshot.bin"
+    path.write_bytes(b"fixture bytes")
+    assert SnapshotCache.verify(
+        path, "06ef5892a96037b4eaac8d9b3dd5ee8765933a1f199b36cea53d2a163e091ae0"
+    )
+    with pytest.raises(ValueError):
+        SnapshotCache.verify(path, "0" * 64)
+
+
+def test_hmac_signing_matches_documented_recorded_fixture():
+    body = '{"goodsId":100,"quantity":52,"createdTime":"2024-03-21 10:03:20"}'
+    signature = sign_request(
+        "POST",
+        "/order/v1/createOrder",
+        "z0BWlikshimuyiwBsH1i2qwnzMb3j3kA",
+        1625208260,
+        "IZHEJYNIHYZIE8S0LLC0VWTPJVRRTO50",
+        body,
+    )
+    assert signature == "sygwKhKBkLwHVv0c7D+a/A7JTEJjGH/kLugFKh16918="
+    assert sign_request("GET", "/x?a=1", "secret", 1, "n", b"") != sign_request(
+        "GET", "/x?a=2", "secret", 1, "n", b""
+    )
+
+
+def test_normalizes_kicad_and_supplier_packages():
+    assert normalize_package("Resistor_SMD:R_0603_1608Metric") == "0603"
+    assert packages_match("R_0603_1608Metric", "0603")
+
+
+def test_package_aliases_yaml_list_shape(tmp_path):
+    from pcbai_core.parts import load_aliases
+
+    path = tmp_path / "aliases.yaml"
+    path.write_text("aliases:\n  SOT-23:\n    - SOT23\n    - SOT-23-3\n", encoding="utf-8")
+    aliases = load_aliases(path)
+    assert normalize_package("sot23", aliases) == "SOT-23"
+    assert normalize_package("SOT-23-3", aliases) == "SOT-23"
+
+
+def test_score_fit_flags_stock_and_package():
+    comp = Component(ref="R1", footprint="Resistor_SMD:R_0603_1608Metric", fields={"LCSC": "C1"})
+    provider_part = (
+        FixturePartsProvider  # keep type usage local; direct row conversion covered elsewhere
+    )
+    assert provider_part
+    # Package mismatch uses the model directly without depending on live data.
+    from pcbai_core.models import LibraryType, Part, PartSource
+
+    part = Part(
+        lcsc="C1",
+        package="0805",
+        stock=0,
+        library_type=LibraryType.basic,
+        source=PartSource(provider="fixture", fetched_at=datetime.now(timezone.utc), fixture=True),
+    )
+    fit = score_fit(comp, part)
+    assert fit.status == FitStatus.out_of_stock
+    assert fit.package_match is False
+
+
+def test_bom_headers_and_200_ref_split(tmp_path):
+    refs = [f"R{i}" for i in range(1, 202)]
+    fit = FitResult(status=FitStatus.fitted)
+    out = tmp_path / "bom.csv"
+    write_jlc_bom(
+        [BomLine(designators=refs, value="10k", footprint="0603", lcsc="C1", qty=201, fit=fit)], out
+    )
+    rows = list(csv.reader(out.open()))
+    assert rows[0] == ["Comment", "Designator", "Footprint", "LCSC Part #"]
+    assert len(rows) == 3
+    assert len(rows[1][1].split(",")) == 200
+    assert len(rows[2][1].split(",")) == 1
+
+
+def test_cpl_centroid_and_rotation_correction(tmp_path):
+    out = tmp_path / "cpl.csv"
+    write_jlc_cpl(
+        [
+            Placement(
+                ref="U1",
+                x_mm=10,
+                y_mm=11,
+                rotation_deg=350,
+                side="Top",
+                pads_centroid=(10.5, 11.25),
+            )
+        ],
+        out,
+        {"U1": 20},
+    )
+    rows = list(csv.reader(out.open()))
+    assert rows[0] == ["Designator", "Mid X", "Mid Y", "Layer", "Rotation"]
+    assert rows[1] == ["U1", "10.500", "11.250", "Top", "10"]
+
+
+def test_parse_pos_csv_accepts_kicad_headers(tmp_path):
+    path = tmp_path / "pos.csv"
+    path.write_text("Ref,PosX,PosY,Rot,Side\nU1,1.5,2.5,90,top\n", encoding="utf-8")
+    rows = parse_kicad_pos_csv(path)
+    assert rows[0].ref == "U1"
+    assert rows[0].side == "Top"
+
+
+def test_gate_signoff_requires_ready_state_and_invalidation(tmp_path):
+    report = evaluate_gate(GateReport(project="x"))
+    assert report.status == GateStatus.ready_for_signoff
+    path = write_gate_report(report, tmp_path / "gate.json")
+    signed = signoff_gate(path, "human:test")
+    assert signed.exists()
+
+    applied = apply_signoff(path, "human:test")
+    assert applied.status == GateStatus.signed_off
+    assert validate_signoff(path)
+
+    # Mutating the canonical report invalidates the human signoff.
+    data = json.loads(path.read_text())
+    data["project"] = "changed"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert not validate_signoff(path)
+    invalidated = invalidate_signoff(path)
+    assert invalidated.status in {GateStatus.ready_for_signoff, GateStatus.blocked}
+
+    bad = evaluate_gate(
+        GateReport(
+            project="x",
+            bom=[
+                BomLine(
+                    designators=["R1"],
+                    value="x",
+                    footprint="0603",
+                    qty=1,
+                    fit=FitResult(status=FitStatus.unfitted),
+                )
+            ],
+        )
+    )
+    assert bad.status == GateStatus.blocked
+
+
+def test_jlc_client_recorded_fixture_transport_only():
+    calls = []
+
+    def transport(url, method, params, headers, body):
+        calls.append((url, method, params, headers, body))
+        return {
+            "data": [
+                {
+                    "componentCode": "C25804",
+                    "componentModel": "RC0603FR-0710KL",
+                    "brandName": "YAGEO",
+                    "description": "10k resistor fixture",
+                    "componentSpecification": "0603",
+                    "libraryType": "Basic",
+                    "stockCount": 123,
+                    "priceRanges": [{"startQuantity": 1, "price": 0.001}],
+                }
+            ]
+        }
+
+    client = JlcOpenApiClient(
+        "app", "key", "secret", base_url="https://example.invalid", transport=transport
+    )
+    part = client.get_part("C25804")
+    assert part is not None
+    assert part.lcsc == "C25804"
+    assert part.stock == 123
+    assert part.price_tiers[0].usd == 0.001
+    assert calls[0][1] == "POST"
+    assert json.loads(calls[0][4].decode()) == {"componentCodes": ["C25804"]}
+    assert calls[0][3]["Authorization"].startswith('JOP appid="app",accesskey="key"')
+    assert "signature=" in calls[0][3]["Authorization"]
+
+
+def test_snapshot_download_cache_file_url(tmp_path):
+    from pcbai_core.parts.snapshot import SnapshotCache, SnapshotSpec
+
+    source = tmp_path / "source.sqlite"
+    source.write_bytes(b"fixture bytes")
+    digest = "06ef5892a96037b4eaac8d9b3dd5ee8765933a1f199b36cea53d2a163e091ae0"
+    cache = SnapshotCache(tmp_path / "cache")
+    spec = SnapshotSpec(url=source.as_uri(), sha256=digest, filename="parts.sqlite")
+    first = cache.get(spec)
+    assert first.read_bytes() == b"fixture bytes"
+    source.write_bytes(b"changed")
+    assert cache.get(spec).read_bytes() == b"fixture bytes"
+
+
+def test_manifest_sha256(tmp_path):
+    f = tmp_path / "a.txt"
+    f.write_text("abc", encoding="utf-8")
+    assert sha256_file(f) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    manifest = write_manifest([f], tmp_path / "manifest.json")
+    assert json.loads(manifest.read_text())["files"][0]["sha256"] == sha256_file(f)
+
+
+def test_snapshot_provider_marks_snapshot_not_live_or_fixture(tmp_path):
+    from pcbai_core.parts.snapshot import SnapshotPartsProvider
+
+    db = make_db(tmp_path)
+    part = SnapshotPartsProvider(db, snapshot_date="2026-01-01").get_part("C1")
+    assert part is not None
+    assert part.source.provider == "snapshot-sqlite"
+    assert part.source.fixture is False
+    assert part.source.snapshot_date == "2026-01-01"
+
+
+def test_find_alternatives_uses_fixture_search(tmp_path):
+    from pcbai_core.parts import find_alternatives
+
+    provider = FixturePartsProvider(make_db(tmp_path))
+    component = Component(ref="R1", value="test resistor", footprint="R_0603_1608Metric")
+    alternatives = find_alternatives(component, provider)
+    assert alternatives
+    assert alternatives[0][0].lcsc == "C1"
+    assert alternatives[0][1].status == FitStatus.fitted
+
+
+def test_export_orchestration_with_fake_external_cli(tmp_path):
+    from pcbai_core.fab.export import export_fabrication_files
+
+    class FakeCli:
+        def export_gerbers(self, pcb, output_dir):
+            output_dir.mkdir(parents=True, exist_ok=True)
+            (output_dir / "board.gtl").write_text("gerber fixture", encoding="utf-8")
+
+        def export_drill(self, pcb, output_dir):
+            output_dir.mkdir(parents=True, exist_ok=True)
+            (output_dir / "board.drl").write_text("drill fixture", encoding="utf-8")
+
+    result = export_fabrication_files(tmp_path / "board.kicad_pcb", tmp_path / "fab", cli=FakeCli())
+    import zipfile
+
+    with zipfile.ZipFile(result["zip"]) as zf:
+        names = set(zf.namelist())
+    assert "gerbers/board.gtl" in names
+    assert "drill/board.drl" in names
+
+
+def test_release_package_zip_and_manifest(tmp_path):
+    from pcbai_core.fab.release import build_release_package
+
+    artifact = tmp_path / "bom.csv"
+    artifact.write_text("x", encoding="utf-8")
+    result = build_release_package([artifact], tmp_path / "out")
+    assert result["zip"].exists()
+    assert result["manifest"].exists()
+    import zipfile
+
+    with zipfile.ZipFile(result["zip"]) as zf:
+        assert "bom.csv" in zf.namelist()
+        assert "release-manifest.json" in zf.namelist()
+
+
+def test_firmware_generation():
+    from pcbai_core.models import DesignGraph
+
+    net = Net(name="I2C_SDA", pins=[Pin(component_ref="U1", number="12", name="PA10")])
+    graph = DesignGraph(nets={"I2C_SDA": net})
+    rows = build_pinmap(graph)
+    assert rows == [{"net": "I2C_SDA", "mcu_ref": "U1", "pin": "12", "pin_name": "PA10"}]
+
+
+def test_pins_h_and_board_md(tmp_path):
+    rows = [{"net": "I2C SDA", "mcu_ref": "U1", "pin": "12", "pin_name": "PA10"}]
+    pins = generate_pins_h(rows, tmp_path / "pins.h")
+    board = generate_board_md(rows, tmp_path / "BOARD.md")
+    assert "#define PIN_I2C_SDA 12" in pins.read_text()
+    assert "| I2C SDA | 12 | PA10 |" in board.read_text()
+
+
+def test_fab_review_parser_and_reply_are_deterministic():
+    text = "The annular ring at U1 is too small. Please check solder mask dam."
+    findings = parse_fab_review(text)
+    assert findings[0].ref == "U1"
+    assert findings[0].severity.value == "error"
+    reply = generate_draft_reply(findings)
+    assert "annular ring" in reply
+    assert "reviewed by a human" in reply
+
+
+@pytest.mark.integration
+def test_export_orchestration_real_kicad_cli_blank_pcb(tmp_path):
+    import shutil
+
+    if not shutil.which("kicad-cli"):
+        pytest.skip("kicad-cli not installed")
+    from pcbai_core.fab.export import export_fabrication_files
+
+    template = (
+        Path(__file__).parents[2] / "packages/core/pcbai_core/kicad/templates/blank.kicad_pcb"
+    )
+    pcb = tmp_path / "blank.kicad_pcb"
+    pcb.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+    result = export_fabrication_files(pcb, tmp_path / "fab")
+    assert result["zip"].exists()
+    assert any(path.suffix == ".gtl" for path in result["gerber_dir"].iterdir())
+    assert any(path.suffix == ".drl" for path in result["drill_dir"].iterdir())
