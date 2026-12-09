@@ -333,6 +333,17 @@ def bom_lines_for_project(project: Project) -> tuple[list[BomLine], str | None]:
     return lines, provider_error
 
 
+def assembly_placements(graph: Any) -> list[Any]:
+    """Placements the assembler is meant to populate."""
+    result = []
+    for placement in graph.placements.values():
+        component = graph.components.get(placement.ref)
+        if component is not None and (component.dnp or not component.in_pos):
+            continue
+        result.append(placement)
+    return result
+
+
 def create_server() -> MCPServer:
     server = MCPServer(name=SERVER_NAME, version=SERVER_VERSION)
     state = PCBaiState()
@@ -618,10 +629,10 @@ def create_server() -> MCPServer:
         def run() -> dict[str, Any]:
             project = state.require_project()
             target = state.output_path(output, project.path / "build" / "pcbai" / "cpl.csv")
-            path = write_jlc_cpl(
-                list(state.graph().placements.values()), target, rotation_corrections
-            )
-            return {"file": path, "placements": len(state.graph().placements)}
+            graph = state.graph()
+            placements = assembly_placements(graph)
+            path = write_jlc_cpl(placements, target, rotation_corrections)
+            return {"file": path, "placements": len(placements)}
 
         return capture(run)
 

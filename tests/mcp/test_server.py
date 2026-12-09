@@ -259,3 +259,20 @@ def test_bom_groups_do_not_mix_dnp_and_fitted(monkeypatch, mcp_project_dir: Path
     lines, _ = server_module.bom_lines_for_project(server_module.open_project(mcp_project_dir))
     assert sorted(line.fit.status.value for line in lines) == ["dnp", "unfitted"]
     assert sorted(len(line.designators) for line in lines) == [1, 1]
+
+
+def test_cpl_export_excludes_dnp_and_not_in_position_parts(mcp_project_dir: Path, tmp_path: Path) -> None:
+    server = create_server()
+    open_project(server, mcp_project_dir)
+    import pcbai_mcp.server as server_module
+    from pcbai_core.models import Placement
+
+    graph = server_module.build_design_graph(server_module.open_project(mcp_project_dir))
+    graph.placements["R1"] = Placement(ref="R1", x_mm=1, y_mm=2, rotation_deg=0, side="Top")
+    graph.components["R1"] = graph.components["R1"].model_copy(update={"dnp": True})
+    assert [p.ref for p in server_module.assembly_placements(graph)] == ["C1"]
+    output = tmp_path / "cpl.csv"
+    server_module.write_jlc_cpl(server_module.assembly_placements(graph), output)
+    text = output.read_text(encoding="utf-8")
+    assert "R1" not in text
+    assert "C1" in text
