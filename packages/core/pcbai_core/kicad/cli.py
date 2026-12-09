@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -13,6 +14,15 @@ from typing import Any, cast
 
 class KiCadError(RuntimeError):
     pass
+
+
+def standard_kicad_cli_candidates(system: str) -> list[str]:
+    """Return platform-native kicad-cli locations without probing the filesystem."""
+    if system == "darwin":
+        return ["/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"]
+    if system.startswith("win"):
+        return [r"C:\Program Files\KiCad\10.0\bin\kicad-cli.exe"]
+    return ["/usr/bin/kicad-cli"]
 
 
 @dataclass(frozen=True)
@@ -28,13 +38,7 @@ class KiCadCli:
         found = shutil.which("kicad-cli")
         if found:
             candidates.append(Path(found))
-        candidates.extend(
-            [
-                Path("/usr/bin/kicad-cli"),
-                Path("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"),
-                Path(r"C:\Program Files\KiCad\10.0\bin\kicad-cli.exe"),
-            ]
-        )
+        candidates.extend(Path(path) for path in standard_kicad_cli_candidates(sys.platform))
         for candidate in candidates:
             if candidate.exists() and os.access(candidate, os.X_OK):
                 return cls(candidate)

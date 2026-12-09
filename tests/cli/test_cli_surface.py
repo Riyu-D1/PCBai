@@ -141,7 +141,9 @@ def test_generation_is_real_and_unsupported_algorithms_are_structured(tmp_path: 
     project = make_project(tmp_path)
     source_spec = Path(__file__).parents[2] / "examples" / "fast-test" / "spec.yaml"
     spec = tmp_path / "spec.yaml"
-    spec.write_text(source_spec.read_text(encoding="utf-8"), encoding="utf-8")
+    spec_data = yaml.safe_load(source_spec.read_text(encoding="utf-8"))
+    spec_data["parts"]["database"] = str(make_fixture_db(tmp_path))
+    spec.write_text(yaml.safe_dump(spec_data, sort_keys=False), encoding="utf-8")
     implemented = [
         ["spec", "validate", str(spec), "--json"],
         ["spec", "expand", str(spec), "--json"],
@@ -151,6 +153,13 @@ def test_generation_is_real_and_unsupported_algorithms_are_structured(tmp_path: 
         result = runner.invoke(app, command)
         assert result.exit_code == 0, (command, result.output)
         assert payload(result)["ok"] is True
+    expand_result = runner.invoke(app, ["spec", "expand", str(spec), "--json"])
+    assert expand_result.exit_code == 0, expand_result.output
+    expand_data = payload(expand_result)["data"]
+    assert expand_data["parts_fit"]
+    assert expand_data["parts_fit"][0]["fit"]["status"] in {"fitted", "mismatch", "out_of_stock", "unfitted"}
+    assert expand_data["parts_fit"][0]["proposed_only"] is True
+
     assert (tmp_path / "generated" / "fast-test.kicad_sch").exists()
     assert (tmp_path / "generated" / "fast-test.kicad_pcb").exists()
 

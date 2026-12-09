@@ -845,6 +845,27 @@ def create_server() -> MCPServer:
             if validated is None or errors:
                 raise ToolFailure("invalid_spec", "spec validation failed; expansion was not run", {"errors": errors})
             design = expand_spec(validated)
+            warnings = list(design.warnings)
+            parts_fit: list[dict[str, Any]] = []
+            try:
+                from pcbai_core.gen.parts_fit import parts_fit_for_expanded_design
+                from pcbai_core.parts.select import provider_from_environment, provider_from_project
+
+                if validated.raw.get("parts") and spec_file:
+                    dummy = Project(
+                        path=Path(spec_file).expanduser().resolve().parent,
+                        name=Path(spec_file).stem,
+                        sch_path=Path(spec_file),
+                        pcb_path=Path(spec_file),
+                        pro_path=Path(spec_file),
+                        pcbai_yaml={"parts": validated.raw.get("parts")},
+                    )
+                    provider = provider_from_project(dummy)
+                else:
+                    provider = provider_from_environment()
+                parts_fit = parts_fit_for_expanded_design(design, provider)
+            except Exception as exc:
+                warnings.append(f"parts fit unavailable: {exc}")
             return {
                 "components": [
                     {
@@ -858,8 +879,8 @@ def create_server() -> MCPServer:
                 ],
                 "nets": {name: [list(pin) for pin in pins] for name, pins in sorted(design.nets.items())},
                 "power_nets": sorted(design.power_nets),
-                "parts_fit": [],
-                "warnings": design.warnings,
+                "parts_fit": parts_fit,
+                "warnings": warnings,
             }
 
         return capture(run)

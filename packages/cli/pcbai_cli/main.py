@@ -615,11 +615,34 @@ def expand(spec_file: Path = typer.Argument(...), json_output: bool = JsonOpt) -
         if errors or spec is None:
             raise SurfaceError("invalid_spec", "spec validation failed; expansion was not run", {"errors": errors})
         design = expand_spec(spec)
+        warnings = list(design.warnings)
+        parts_fit: list[dict[str, Any]] = []
+        try:
+            from pcbai_core.gen.parts_fit import parts_fit_for_expanded_design
+            from pcbai_core.models import Project
+            from pcbai_core.parts.select import provider_from_environment, provider_from_project
+
+            if spec.raw.get("parts"):
+                dummy = Project(
+                    path=spec_file.parent.resolve(),
+                    name=spec_file.stem,
+                    sch_path=spec_file,
+                    pcb_path=spec_file,
+                    pro_path=spec_file,
+                    pcbai_yaml={"parts": spec.raw.get("parts")},
+                )
+                provider = provider_from_project(dummy)
+            else:
+                provider = provider_from_environment()
+            parts_fit = parts_fit_for_expanded_design(design, provider)
+        except Exception as exc:
+            warnings.append(f"parts fit unavailable: {exc}")
         return {
             "components": [{"ref": c.ref, "value": c.value, "footprint": c.footprint, "lcsc": c.fields.get("LCSC")} for c in design.components],
             "nets": {name: [list(pin) for pin in pins] for name, pins in sorted(design.nets.items())},
             "power_nets": sorted(design.power_nets),
-            "warnings": design.warnings,
+            "parts_fit": parts_fit,
+            "warnings": warnings,
         }
 
     run_surface(work, json_output)
