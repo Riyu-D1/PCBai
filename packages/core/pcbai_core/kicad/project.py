@@ -1,0 +1,186 @@
+"""KiCad project discovery, creation, and lightweight file access."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from ..models import Project
+from .sexpr import child_value, children, first_child, parse_file
+
+TEMPLATE_DIR = Path(__file__).parent / "templates"
+
+
+class ProjectError(RuntimeError):
+    pass
+
+
+def project_file_template(name: str) -> dict[str, Any]:
+    return {
+        "board": {
+            "design_settings": {
+                "defaults": {},
+                "diff_pair_dimensions": [],
+                "drc_exclusions": [],
+                "rules": {},
+                "track_widths": [],
+                "via_dimensions": [],
+            }
+        },
+        "boards": [],
+        "libraries": {"pinned_footprint_libs": [], "pinned_symbol_libs": []},
+        "meta": {"filename": f"{name}.kicad_pro", "version": 1},
+        "net_settings": {"classes": [], "meta": {"version": 0}},
+        "pcbnew": {"page_layout_descr_file": ""},
+        "sheets": [],
+        "text_variables": {},
+    }
+
+
+def default_pcbai_yaml(name: str) -> dict[str, Any]:
+    return {
+        "version": 1,
+        "name": name,
+        "intent": "",
+        "spec": None,
+        "fab": {
+            "vendor": "jlcpcb",
+            "layers": 2,
+            "thickness": 1.6,
+            "surface_finish": "HASL",
+            "assembly_sides": "top",
+        },
+        "parts": {"provider": "fixture", "snapshot_date": None},
+        "gate": {"signed_off_by": None, "at": None, "artifact_sha256": None},
+        "blocks": [],
+    }
+
+
+def init_project(path: str | Path, name: str | None = None, overwrite: bool = False) -> Project:
+    root = Path(path).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    board_name = name or root.name
+    sch = root / f"{board_name}.kicad_sch"
+    pcb = root / f"{board_name}.kicad_pcb"
+    pro = root / f"{board_name}.kicad_pro"
+    for target in (sch, pcb, pro):
+        if target.exists() and not overwrite:
+            raise ProjectError(f"refusing to overwrite existing file: {target}")
+    shutil.copyfile(TEMPLATE_DIR / "blank.kicad_sch", sch)
+    shutil.copyfile(TEMPLATE_DIR / "blank.kicad_pcb", pcb)
+    pro.write_text(json.dumps(project_file_template(board_name), indent=2) + "\n", encoding="utf-8")
+    (root / "pcbai.yaml").write_text(
+        yaml.safe_dump(default_pcbai_yaml(board_name), sort_keys=False), encoding="utf-8"
+    )
+    (root / ".pcbai").mkdir(exist_ok=True)
+    return open_project(root)
+
+
+def find_project_files(root: Path) -> tuple[Path, Path, Path]:
+    pros = sorted(root.glob("*.kicad_pro"))
+    if pros:
+        pro = pros[0]
+        stem = pro.name[: -len(".kicad_pro")]
+        return root / f"{stem}.kicad_sch", root / f"{stem}.kicad_pcb", pro
+    schs = sorted(root.glob("*.kicad_sch"))
+    pcbs = sorted(root.glob("*.kicad_pcb"))
+    if not schs or not pcbs:
+        raise ProjectError(f"no KiCad project found in {root}")
+    stem = schs[0].name[: -len(".kicad_sch")]
+    return schs[0], pcbs[0], root / f"{stem}.kicad_pro"
+
+
+def read_pcbai_yaml(root: Path) -> dict[str, Any]:
+    path = root / "pcbai.yaml"
+    if not path.exists():
+        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+def write_pcbai_yaml(root: Path, data: dict[str, Any]) -> None:
+    (root / "pcbai.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+def open_project(path: str | Path) -> Project:
+    root = Path(path).expanduser().resolve()
+    if root.is_file():
+        root = root.parent
+    sch, pcb, pro = find_project_files(root)
+    if not sch.exists() or not pcb.exists():
+        raise ProjectError(f"incomplete KiCad project in {root}: expected {sch.name} and {pcb.name}")
+    version = None
+    try:
+        root_node = parse_file(sch)[0]
+        if isinstance(root_node, list):
+            raw = child_value(root_node, "version")
+            version = int(raw) if raw.isdigit() else None
+    except Exception:
+        version = None
+    return Project(
+        path=root,
+        name=sch.name[: -len(".kicad_sch")],
+        kicad_version=version,
+        sch_path=sch,
+        pcb_path=pcb,
+        pro_path=pro,
+        pcbai_yaml=read_pcbai_yaml(root),
+    )
+
+
+def root_node(path: Path) -> list[Any]:
+    parsed = parse_file(path)
+    if not parsed or not isinstance(parsed[0], list):
+        raise ProjectError(f"{path} does not contain a root S-expression node")
+    return parsed[0]
+
+
+def schematic_symbols(sch_path: Path) -> list[list[Any]]:
+    return children(root_node(sch_path), "symbol")
+
+
+def pcb_footprints(pcb_path: Path) -> list[list[Any]]:
+    return children(root_node(pcb_path), "footprint")
+
+
+def property_value(node: list[Any], key: str, default: str = "") -> str:
+    for prop in children(node, "property"):
+        if len(prop) >= 3 and prop[1] == key and isinstance(prop[2], str):
+            return prop[2]
+    return default
+
+
+def symbol_reference(symbol: list[Any]) -> str:
+    return property_value(symbol, "Reference")
+
+
+def footprint_reference(footprint: list[Any]) -> str:
+    value = property_value(footprint, "Reference")
+    if value:
+        return value
+    # Older/newer files can use fp_text rather than property.
+    for text in children(footprint, "fp_text"):
+        if len(text) >= 3 and text[1] == "reference" and isinstance(text[2], str):
+            return text[2]
+    return ""
+
+
+def footprint_name(footprint: list[Any]) -> str:
+    return str(footprint[1]) if len(footprint) > 1 and isinstance(footprint[1], str) else ""
+
+
+def position(node: list[Any]) -> tuple[float, float, float]:
+    at = first_child(node, "at")
+    if not at or len(at) < 3:
+        return (0.0, 0.0, 0.0)
+    try:
+        x = float(at[1])
+        y = float(at[2])
+        rot = float(at[3]) if len(at) > 3 else 0.0
+        return (x, y, rot)
+    except (TypeError, ValueError):
+        return (0.0, 0.0, 0.0)
