@@ -22,6 +22,7 @@ from pcbai_core.commands.journal import JournalError, apply_command, undo_last
 from pcbai_core.diff import DiffError, diff_project
 from pcbai_core.fab.gate import apply_signoff, run_gate
 from pcbai_core.fab.gate import gate_status as core_gate_status
+from pcbai_core.fab.integrations import export_interactive_bom, export_kikit_panel
 from pcbai_core.fab.project import export_bom, export_cpl, export_gerbers
 from pcbai_core.fab.release import build_release_package
 from pcbai_core.firmware.pinmap import build_pinmap, write_firmware_docs
@@ -510,6 +511,36 @@ def gerbers_export(path: Path = PathArg, output_dir: Path | None = typer.Option(
         target = output_dir or artifact_dir(path, "order")
         result = export_gerbers(project, target)
         return {**result, "files": sorted(str(p) for p in target.rglob("*") if p.is_file())}
+
+    run_surface(work, json_output)
+
+
+@app.command()
+def panelize(
+    path: Path = PathArg,
+    output: Path | None = typer.Option(None),
+    rows: int = typer.Option(2, min=1),
+    cols: int = typer.Option(2, min=1),
+    json_output: bool = JsonOpt,
+) -> None:
+    """Create a 2-up (or custom grid) V-cut panel using external KiKit."""
+
+    def work() -> dict[str, Any]:
+        project = project_at(path)
+        target = output or artifact_dir(path, "order") / f"{project.path.name}-panel.kicad_pcb"
+        return {**export_kikit_panel(project, target, rows=rows, cols=cols)}
+
+    run_surface(work, json_output)
+
+
+@app.command(name="ibom")
+def interactive_bom(path: Path = PathArg, output_dir: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
+    """Generate a self-contained InteractiveHtmlBom page using its external CLI."""
+
+    def work() -> dict[str, Any]:
+        project = project_at(path)
+        target = output_dir or artifact_dir(path, "order") / "ibom"
+        return {**export_interactive_bom(project, target)}
 
     run_surface(work, json_output)
 

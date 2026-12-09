@@ -19,6 +19,8 @@ PCBai is original MIT-licensed code. This file tracks external projects whose be
 - KiCad — GPL-3.0 — `kicad-cli` is invoked as an external executable.
 - Freerouting — GPL-3.0 — optional external executable.
 - easyeda2kicad — MIT — optional external executable used only through its CLI.
+- KiKit — MIT — optional external panelization executable.
+- InteractiveHtmlBom — MIT — optional external executable used only through its CLI.
 
 ## Referenced open-source rule/format sources
 

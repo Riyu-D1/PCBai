@@ -19,6 +19,8 @@ The same process-isolation pattern is acceptable for optional conversion tools e
 | freerouting/freerouting | Optional external autorouter executable | GPL-3.0 (`master/LICENSE`) | <https://github.com/freerouting/freerouting> |
 | tscircuit/tscircuit-autorouter | Optional autorouting implementation behind bridge | MIT (`main/LICENSE`) | <https://github.com/tscircuit/tscircuit-autorouter> |
 | wokwi/easyeda2kicad | Optional external conversion executable | MIT (`master/LICENSE`) | <https://github.com/wokwi/easyeda2kicad> |
+| yaqwsx/KiKit | Optional external panelization executable | MIT (PyPI classifier, checked 2026-12-09) | <https://github.com/yaqwsx/KiKit> |
+| openscopeproject/InteractiveHtmlBom | Optional external interactive-BOM executable | MIT (`master/LICENSE` and PyPI metadata, checked 2026-12-09) | <https://github.com/openscopeproject/InteractiveHtmlBom> |
 | theacodes/kicanvas | Bundled browser viewer build at upstream commit `b031159eb74aaa7eef2b026fd85d35bc05ff2095` | MIT (`LICENSE.md`) | <https://github.com/theacodes/kicanvas> |
 | aklofas/kicad-happy | Agent-workflow/reference ideas only | MIT (`main/LICENSE`) | <https://github.com/aklofas/kicad-happy> |
 | John-owo/pcb-agent-workflow | Workflow/reference ideas only | MIT (`main/LICENSE`) | <https://github.com/John-owo/pcb-agent-workflow> |

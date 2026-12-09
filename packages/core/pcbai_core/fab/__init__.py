@@ -9,6 +9,7 @@ from .gate import (
     validate_signoff,
     write_gate_report,
 )
+from .integrations import IntegrationError, export_interactive_bom, export_kikit_panel
 from .jlc import BOM_HEADER, CPL_HEADER, parse_kicad_pos_csv, write_jlc_bom, write_jlc_cpl
 from .pin1 import generate_pin1_artifacts, render_pin1_svg
 from .project import (
@@ -43,6 +44,9 @@ __all__ = [
     "export_bom_unfitted",
     "export_cpl",
     "export_fabrication_files",
+    "export_interactive_bom",
+    "export_kikit_panel",
+    "IntegrationError",
     "export_gerbers",
     "gate_status",
     "invalidate_signoff",

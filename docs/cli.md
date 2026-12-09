@@ -32,6 +32,8 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai bom export PATH [--output CSV] [--variant NAME]` | Writes the JLCPCB BOM CSV, applying component-level KiCad 10 variant overrides when selected. |
 | `pcbai cpl export PATH [--output CSV]` | Writes the JLCPCB CPL CSV. |
 | `pcbai gerbers export PATH [--output-dir DIR]` | Exports Gerber/drill files and zips them through `kicad-cli`. |
+| `pcbai panelize PATH [--rows N] [--cols N] [--output PCB]` | Creates a grid/V-cut panel through external KiKit when installed. |
+| `pcbai ibom PATH [--output-dir DIR]` | Creates a self-contained interactive HTML BOM through external InteractiveHtmlBom when installed. |
 | `pcbai gate run PATH [--boards N] [--margin X]` | Runs validators/BOM fit and writes `build/pcbai/gate/gate-report.json`. |
 | `pcbai gate status PATH` | Reads gate state and invalidates stale signoff. |
 | `pcbai gate sign PATH --name NAME` | Applies explicit human signoff only when the gate is ready. |
@@ -410,57 +412,9 @@ pcbai fab-review /tmp/pcbai-evidence/demo --message /tmp/pcbai-evidence/demo/fab
 
 returned one error finding for `R1` with rule evidence `annular-ring` and wrote `build/pcbai/fab-review/draft-reply.md`. The reply text explicitly says a human must review it before sending.
 
-## Commands with missing core algorithms
+## Error shape
 
-These outputs are the intended behavior, not bugs in the CLI:
-
-```bash
-pcbai spec validate /tmp/pcbai-evidence/demo/spec.yaml --json
-```
-
-```json
-{
-  "error": {
-    "code": "not_implemented",
-    "details": {
-      "command": "spec validate",
-      "looked_for": [
-        "pcbai_core.gen.spec.validate_spec",
-        "pcbai_core.gen.validate_spec"
-      ]
-    },
-    "message": "The core implementation for 'spec validate' is not present in this checkout; no result was fabricated."
-  },
-  "ok": false
-}
-```
-
-```bash
-pcbai route /tmp/pcbai-evidence/demo --json
-```
-
-```json
-{
-  "error": {
-    "code": "not_implemented",
-    "message": "The core implementation for 'route' is not present in this checkout; no result was fabricated."
-  },
-  "ok": false
-}
-```
-
-`spec expand`, `generate`, and `library import-lcsc` return the same structured `not_implemented` shape in this checkout. `undo` is implemented, but on the documentation project there were no journal entries, so the actual result was:
-
-```json
-{
-  "error": {
-    "code": "JournalError",
-    "details": {},
-    "message": "nothing to undo"
-  },
-  "ok": false
-}
-```
+Generation, routing, spec expansion, and LCSC library import are implemented. Missing inputs or unavailable external tools still return the structured error envelope rather than partial success. For example, an unroutable or otherwise failed route returns `ok: false` and leaves the board unchanged or reports unrouted nets according to the command result.
 
 ## Server commands
 
