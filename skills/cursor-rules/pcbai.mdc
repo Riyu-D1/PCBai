@@ -1,0 +1,7 @@
+---
+description: PCBai KiCad/JLCPCB project rules
+globs: **/*.kicad_sch,**/*.kicad_pcb,**/pcbai.yaml,packages/**
+alwaysApply: true
+---
+
+Use PCBai CLI/MCP surfaces for project operations. Do not fabricate stock, price, capability, validation, or hardware evidence. Do not sign off fabrication output for a human. GPL/AGPL tools may only be invoked externally. Prefer deterministic, auditable edits and report unavailable core backends as not implemented.

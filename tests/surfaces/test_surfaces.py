@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from pcbai_cli.main import app
+from pcbai_mcp.server import handle
+
+
+def test_cli_init_open_status_check_json(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = tmp_path / "board"
+    result = runner.invoke(app, ["init", str(project), "--name", "board", "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["ok"] is True
+
+    for command in (["open", str(project), "--json"], ["status", str(project), "--json"], ["check", str(project), "--json"]):
+        result = runner.invoke(app, command)
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert payload["ok"] is True
+
+
+def test_cli_missing_backend_is_structured(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = tmp_path / "board"
+    assert runner.invoke(app, ["init", str(project), "--name", "board"]).exit_code == 0
+    result = runner.invoke(app, ["parts", str(project), "--json"])
+    assert result.exit_code == 1
+    payload = json.loads(result.output)
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "not_implemented"
+
+
+def test_release_requires_signoff(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = tmp_path / "board"
+    assert runner.invoke(app, ["init", str(project), "--name", "board"]).exit_code == 0
+    result = runner.invoke(app, ["release", str(project), "--json"])
+    assert result.exit_code == 1
+    assert json.loads(result.output)["error"]["code"] == "signoff_required"
+
+
+def test_mcp_initialize_and_tools_list() -> None:
+    init = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert init is not None
+    assert init["result"]["serverInfo"]["name"] == "pcbai"
+    listing = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+    assert listing is not None
+    names = {tool["name"] for tool in listing["result"]["tools"]}
+    assert "pcbai_open_project" in names
+    assert "pcbai_create_release" in names
+    assert "pcbai_doctor" in names
+
+
+def test_mcp_unknown_tool_structured() -> None:
+    result = handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "missing", "arguments": {}}})
+    assert result is not None
+    assert result["result"]["isError"] is True
+    assert result["result"]["structuredContent"]["error"]["code"] == "unknown_tool"
+
+
+def test_fastapi_health_importable() -> None:
+    from fastapi.testclient import TestClient
+
+    from pcbai_api.app import app as api_app
+
+    response = TestClient(api_app).get("/health")
+    assert response.status_code == 200
+    assert response.json()["ok"] is True

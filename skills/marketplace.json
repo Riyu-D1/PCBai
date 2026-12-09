@@ -1,0 +1,31 @@
+{
+  "name": "pcbai-agent-skills",
+  "version": "0.1.0",
+  "description": "PCBai role skills for manager, hardware, coder, cost, firmware, and reviewer agents",
+  "skills": [
+    {
+      "name": "pcbai-manager",
+      "path": "manager/SKILL.md"
+    },
+    {
+      "name": "pcbai-hardware",
+      "path": "hardware/SKILL.md"
+    },
+    {
+      "name": "pcbai-coder",
+      "path": "coder/SKILL.md"
+    },
+    {
+      "name": "pcbai-cost",
+      "path": "cost/SKILL.md"
+    },
+    {
+      "name": "pcbai-firmware",
+      "path": "firmware/SKILL.md"
+    },
+    {
+      "name": "pcbai-reviewer",
+      "path": "reviewer/SKILL.md"
+    }
+  ]
+}
