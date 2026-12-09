@@ -242,3 +242,20 @@ def test_fab_review_is_deterministic(mcp_project_dir: Path) -> None:
     assert result["data"]["findings"][0]["ref"] == "R1"
     assert "human" in result["data"]["draft_reply"]
     assert call(server, "fab_review")["error"]["code"] == "invalid_arguments"
+
+
+def test_bom_groups_do_not_mix_dnp_and_fitted(monkeypatch, mcp_project_dir: Path) -> None:
+    import pcbai_mcp.server as server_module
+    from pcbai_core.models import Component, DesignGraph
+
+    graph = DesignGraph(
+        project="demo",
+        components={
+            "R1": Component(ref="R1", value="10k", footprint="0603", lcsc="C25804", sch_uuid="a"),
+            "R2": Component(ref="R2", value="10k", footprint="0603", lcsc="C25804", sch_uuid="b", dnp=True),
+        },
+    )
+    monkeypatch.setattr(server_module, "build_design_graph", lambda project: graph)
+    lines, _ = server_module.bom_lines_for_project(server_module.open_project(mcp_project_dir))
+    assert sorted(line.fit.status.value for line in lines) == ["dnp", "unfitted"]
+    assert sorted(len(line.designators) for line in lines) == [1, 1]

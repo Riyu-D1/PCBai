@@ -298,13 +298,13 @@ def bom_lines_for_project(project: Project) -> tuple[list[BomLine], str | None]:
     for component in graph.components.values():
         if not component.in_bom:
             continue
-        key = (component.value, component.footprint, component.lcsc)
+        key = (component.value, component.footprint, component.lcsc, component.dnp)
         groups.setdefault(key, []).append(component)
 
     provider: PartsProvider | None = None
     provider_error: str | None = None
     lines: list[BomLine] = []
-    for (value, footprint, lcsc), components in sorted(
+    for (value, footprint, lcsc, _dnp), components in sorted(
         groups.items(), key=lambda item: ref_key(item[1][0].ref)
     ):
         part = None
