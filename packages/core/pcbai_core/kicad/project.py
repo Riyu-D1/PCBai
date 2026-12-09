@@ -9,7 +9,7 @@ from typing import Any
 
 import yaml
 
-from ..models import Project
+from ..models import Project as Project
 from .sexpr import child_value, children, first_child, parse_file
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"

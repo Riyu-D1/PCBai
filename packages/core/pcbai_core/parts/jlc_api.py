@@ -140,7 +140,14 @@ class JlcOpenApiClient:
             row = None
         return part_from_api(row, lcsc) if isinstance(row, dict) and row else None
 
-    def search(self, query: str, limit: int = 10) -> list[Part]:
+    def search(
+        self,
+        query: str,
+        limit: int = 10,
+        package: str | None = None,
+        part_class: str | None = None,
+        in_stock: bool | None = None,
+    ) -> list[Part]:
         raise NotImplementedError(
             "JLC Open Platform component lookup is detail-by-code; keyword search must use a snapshot or fixture provider"
         )

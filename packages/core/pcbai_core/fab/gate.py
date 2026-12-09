@@ -8,7 +8,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from pcbai_core.models import ArtifactSet, FitStatus, GateReport, GateStatus, Severity
+from pcbai_core.models import (
+    ArtifactSet,
+    FitStatus,
+    GateReport,
+    GateStatus,
+    Part,
+    Project,
+    Severity,
+)
+from pcbai_core.parts.provider import PartsProvider
 
 
 def evaluate_gate(report: GateReport) -> GateReport:
@@ -59,7 +68,7 @@ def _artifact_hashes(report: dict[str, Any], report_path: Path) -> dict[str, str
 
 
 
-def _source_file_hashes(report: dict) -> dict[str, str]:
+def _source_file_hashes(report: dict[str, Any]) -> dict[str, str]:
     """sha256 of the project's KiCad source files (schematic + pcb).
 
     A signoff is only meaningful for the exact source files it reviewed; any
@@ -78,12 +87,12 @@ def _source_file_hashes(report: dict) -> dict[str, str]:
     return hashes
 
 
-def _source_files_match_report(report: dict) -> bool:
+def _source_files_match_report(report: dict[str, Any]) -> bool:
     expected = report.get("source_file_sha256") or {}
     return not expected or expected == _source_file_hashes(report)
 
 
-def _require_source_files_current(report: dict) -> None:
+def _require_source_files_current(report: dict[str, Any]) -> None:
     if not _source_files_match_report(report):
         raise ValueError(
             "source KiCad files changed after the gate report and fabrication artifacts were generated; rerun the gate before signing"
@@ -169,7 +178,7 @@ def artifact_set_from_paths(**kwargs: str | None) -> ArtifactSet:
     return ArtifactSet(**kwargs)
 
 
-def _price_for_qty(part: Any, qty: int) -> float | None:
+def _price_for_qty(part: Part, qty: int) -> float | None:
     if not part.price_tiers:
         return None
     tiers = sorted(part.price_tiers, key=lambda tier: tier.qty)
@@ -185,10 +194,10 @@ def _price_for_qty(part: Any, qty: int) -> float | None:
 
 
 def run_gate(
-    project: Any,
+    project: Project,
     boards: int = 5,
     margin: float = 0.2,
-    provider: Any | None = None,
+    provider: PartsProvider | None = None,
     write_artifacts: bool = True,
     version: str | None = None,
 ) -> GateReport:

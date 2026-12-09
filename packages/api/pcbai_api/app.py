@@ -14,10 +14,10 @@ import importlib
 import json
 import os
 import secrets
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 from fastapi import Body, FastAPI, Query, Request
@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
 from pcbai_core.kicad.project import init_project, open_project
+from pcbai_core.models import Project
 from pydantic import BaseModel
 
 app = FastAPI(title="PCBai local API", version="0.1.0")
@@ -79,7 +80,7 @@ def core_function(candidates: list[str]) -> Callable[..., Any] | None:
         except (ImportError, AttributeError):
             continue
         if callable(value):
-            return value
+            return cast(Callable[..., Any], value)
     return None
 
 
@@ -97,7 +98,7 @@ def call_core(command: str, candidates: list[str], *args: Any) -> JSONResponse:
     return respond(lambda: fn(*args))
 
 
-def project(path: str):
+def project(path: str | Path) -> Project:
     return open_project(Path(path).expanduser())
 
 
@@ -141,7 +142,7 @@ def write_registry(entries: list[dict[str, Any]]) -> None:
     path.write_text(json.dumps(entries, indent=2), encoding="utf-8")
 
 
-def register_project(p: Any) -> None:
+def register_project(p: Project) -> None:
     project_id = project_id_for(p.sch_path)
     entries = [entry for entry in load_registry() if entry.get("id") != project_id]
     entries.append(
@@ -170,7 +171,7 @@ def list_registered_projects() -> list[dict[str, Any]]:
     return payloads
 
 
-def project_from_key(key: str):
+def project_from_key(key: str) -> Project:
     for entry in load_registry():
         if key in {entry.get("id"), entry.get("name"), entry.get("path")}:
             return project(str(entry.get("open_path") or entry["path"]))
@@ -201,7 +202,7 @@ def api_token() -> str:
 
 
 def token_matches(candidate: str | None) -> bool:
-    return bool(candidate) and secrets.compare_digest(candidate, api_token())
+    return candidate is not None and bool(candidate) and secrets.compare_digest(candidate, api_token())
 
 
 class BearerTokenMiddleware:
@@ -317,7 +318,7 @@ def run_registered_drc(key: str) -> JSONResponse:
 @app.get("/projects/{key}/validation")
 def get_registered_validation(key: str) -> JSONResponse:
     def work() -> dict[str, Any]:
-        from pcbai_core.models import Finding, Location, Severity
+        from pcbai_core.models import Finding, FindingSource, Location, Severity
 
         p = project_from_key(key)
         graph = build_design_graph(p)
@@ -331,7 +332,7 @@ def get_registered_validation(key: str) -> JSONResponse:
                         rule="missing-footprint",
                         message=f"{ref} has no footprint",
                         location=Location(ref=ref),
-                        source="pcbai",
+                        source=FindingSource.pcbai,
                     )
                 )
             if ref not in graph.placements and comp.in_pos and not comp.dnp:
@@ -342,7 +343,7 @@ def get_registered_validation(key: str) -> JSONResponse:
                         rule="missing-placement",
                         message=f"{ref} is absent from the PCB",
                         location=Location(ref=ref),
-                        source="pcbai",
+                        source=FindingSource.pcbai,
                     )
                 )
         return {"project": str(p.path), "generated_at": datetime.now(timezone.utc), "findings": findings}
@@ -467,7 +468,8 @@ def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
     from pcbai_core.commands import MoveFootprintCommand, SetSymbolPropertyCommand
 
     command_type = str(item.get("type", ""))
-    params = item.get("params") if isinstance(item.get("params"), dict) else {}
+    raw_params = item.get("params")
+    params = raw_params if isinstance(raw_params, dict) else {}
     ref = str(params.get("ref", ""))
     if not ref:
         raise ValueError(f"{command_type or 'command'} requires params.ref")
@@ -559,11 +561,11 @@ def undo_registered_project(key: str, payload: dict[str, Any] = Body(default={})
     return respond(work)
 
 
-def _gate_report_path(p: Any) -> Path:
+def _gate_report_path(p: Project) -> Path:
     return p.path / "build" / "pcbai" / "gate" / "gate-report.json"
 
 
-def _source_file_hashes(p: Any) -> dict[str, str]:
+def _source_file_hashes(p: Project) -> dict[str, str]:
     hashes: dict[str, str] = {}
     for path in (p.sch_path, p.pcb_path, p.pro_path):
         if path.exists():
@@ -638,7 +640,7 @@ def sign_registered_gate(key: str, payload: dict[str, Any] = Body(...)) -> JSONR
     return respond(work)
 
 
-def _artifact_path_for(p: Any, kind: str) -> Path:
+def _artifact_path_for(p: Project, kind: str) -> Path:
     report_path = _gate_report_path(p)
     if not report_path.exists():
         raise FileNotFoundError("no gate report exists; artifacts have not been generated")
@@ -696,7 +698,7 @@ def get_registered_artifact(key: str, kind: str) -> Any:
         return JSONResponse(err("backend_error", str(exc)), status_code=500)
 
 
-def _board_glb_path(p: Any) -> Path:
+def _board_glb_path(p: Project) -> Path:
     candidates = [
         p.path / "build" / "pcbai" / "order" / "board.glb",
         p.path / "build" / "pcbai" / "board.glb",
@@ -750,7 +752,7 @@ def get_bom_alternatives(key: str, line_index: int) -> JSONResponse:
     return respond(work)
 
 
-def _watch_signature(p: Any) -> str:
+def _watch_signature(p: Project) -> str:
     paths = [p.sch_path, p.pcb_path, p.path / "pcbai.yaml", p.path / ".pcbai" / "journal.jsonl"]
     chunks = []
     for path in paths:
@@ -766,7 +768,7 @@ def _watch_signature(p: Any) -> str:
 async def registered_project_events(key: str) -> StreamingResponse:
     p = project_from_key(key)
 
-    async def stream():
+    async def stream() -> AsyncIterator[str]:
         last = _watch_signature(p)
         yield "event: connected\ndata: {}\n\n"
         while True:

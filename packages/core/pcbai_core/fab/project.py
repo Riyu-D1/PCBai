@@ -5,16 +5,28 @@ from __future__ import annotations
 import csv
 import re
 from pathlib import Path
+from typing import TypedDict
 
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
-from pcbai_core.kicad.project import Project
-from pcbai_core.models import Placement
+from pcbai_core.models import BomLine, Placement, Project
 from pcbai_core.parts import bom_lines_from_graph, fit_bom, provider_from_environment
 from pcbai_core.parts.provider import PartsProvider
 
 from .export import export_fabrication_files
 from .jlc import write_jlc_bom, write_jlc_cpl
+
+
+class BomExportResult(TypedDict):
+    bom_csv: Path
+    lines: list[BomLine]
+    provider: str | None
+
+
+class CplExportResult(TypedDict):
+    cpl_csv: Path
+    placements: int
+    rotation_corrections: dict[str, float]
 
 
 def rotation_corrections(rules_path: str | Path | None = None) -> list[tuple[re.Pattern[str], float]]:
@@ -57,7 +69,7 @@ def export_bom(
     provider: PartsProvider | None = None,
     boards: int = 1,
     margin: float = 0.2,
-) -> dict[str, object]:
+) -> BomExportResult:
     graph = build_design_graph(project)
     if provider is None:
         provider = provider_from_environment()
@@ -68,7 +80,7 @@ def export_bom(
 
 def export_bom_unfitted(
     project: Project, output: str | Path
-) -> dict[str, object]:
+) -> BomExportResult:
     """Export grouped BOM lines without supplier fitting.
 
     This is useful for format inspection, but the output lines remain explicitly
@@ -83,7 +95,7 @@ def export_cpl(
     project: Project,
     output: str | Path,
     rules_path: str | Path | None = None,
-) -> dict[str, object]:
+) -> CplExportResult:
     graph = build_design_graph(project)
     placements = []
     footprints = {}

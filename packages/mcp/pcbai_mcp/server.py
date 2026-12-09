@@ -12,7 +12,7 @@ import os
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
@@ -32,9 +32,11 @@ from pcbai_core.kicad.project import (
 from pcbai_core.models import (
     BomLine,
     Component,
+    DesignGraph,
     Finding,
     FindingSource,
     GateReport,
+    Placement,
     Project,
     Severity,
     Summary,
@@ -70,6 +72,15 @@ class ToolResult(BaseModel):
     error: ErrorBody | None = None
 
 
+if TYPE_CHECKING:
+    # Error paths return CallToolResult so the SDK preserves is_error; the MCP
+    # runtime rejects that accurate union in tool signatures, so runtime type
+    # resolution intentionally sees only the structured success model.
+    ToolResponse = ToolResult | CallToolResult
+else:
+    ToolResponse = ToolResult
+
+
 class ToolFailure(RuntimeError):
     def __init__(self, code: str, message: str, details: dict[str, Any] | None = None):
         super().__init__(message)
@@ -100,12 +111,12 @@ def failure(code: str, message: str, details: dict[str, Any] | None = None) -> C
     }
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(payload, indent=2, sort_keys=True))],
-        structuredContent=payload,
-        isError=True,
+        structured_content=payload,
+        is_error=True,
     )
 
 
-def capture(callback: Callable[[], Any]) -> ToolResult:
+def capture(callback: Callable[[], Any]) -> ToolResponse:
     try:
         return success(callback())
     except ToolFailure as exc:
@@ -120,7 +131,7 @@ def capture(callback: Callable[[], Any]) -> ToolResult:
         return failure("backend_error", str(exc), {"type": exc.__class__.__name__})
 
 
-def not_implemented(feature: str) -> ToolResult:
+def not_implemented(feature: str) -> ToolResponse:
     return failure(
         "not_implemented",
         f"{feature} is not implemented in pcbai-core yet; no result was fabricated.",
@@ -197,7 +208,7 @@ class PCBaiState:
         self.project = open_project(self.project.path)
         return self.project
 
-    def graph(self):
+    def graph(self) -> DesignGraph:
         return build_design_graph(self.require_project())
 
     def output_path(self, output: str | None, default: Path) -> Path:
@@ -320,7 +331,7 @@ def bom_lines_for_project(project: Project) -> tuple[list[BomLine], str | None]:
     return lines, provider_error
 
 
-def assembly_placements(graph: Any) -> list[Any]:
+def assembly_placements(graph: DesignGraph) -> list[Placement]:
     """Placements the assembler is meant to populate."""
     result = []
     for placement in graph.placements.values():
@@ -336,28 +347,26 @@ def create_server() -> MCPServer:
     state = PCBaiState()
 
     @server.tool(name="project_open", structured_output=True)
-    def project_open(path: str) -> ToolResult:
+    def project_open(path: str) -> ToolResponse:
         """Open a KiCad/PCBai project and make it this process's current project."""
         return capture(lambda: project_payload(state.open(path)))
 
     @server.tool(name="project_status", structured_output=True)
-    def project_status() -> ToolResult:
+    def project_status() -> ToolResponse:
         """Return current project, graph counts, plan, and gate-file status."""
 
         def run() -> dict[str, Any]:
             project = state.require_project()
             graph = state.graph()
             gate_path = project.path / GATE_REPORT_RELATIVE
-            gate_status = None
+            gate_status: str | None = None
             if gate_path.exists():
                 try:
                     gate_status = GateReport.model_validate_json(
                         gate_path.read_text(encoding="utf-8")
-                    ).status
+                    ).status.value
                 except Exception:
                     gate_status = "unparseable"
-                else:
-                    gate_status = getattr(gate_status, "value", gate_status)
             return {
                 **project_payload(project),
                 "components": len(graph.components),
@@ -373,7 +382,7 @@ def create_server() -> MCPServer:
     @server.tool(name="design_graph", structured_output=True)
     def design_graph(
         include: list[str] | None = None, offset: int = 0, limit: int | None = None
-    ) -> ToolResult:
+    ) -> ToolResponse:
         """Return the derived design graph, optionally limited to selected collections."""
 
         def run() -> dict[str, Any]:
@@ -397,7 +406,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="component_get", structured_output=True)
-    def component_get(ref: str) -> ToolResult:
+    def component_get(ref: str) -> ToolResponse:
         """Return one component by reference designator."""
 
         def run() -> Any:
@@ -409,7 +418,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="net_get", structured_output=True)
-    def net_get(name: str) -> ToolResult:
+    def net_get(name: str) -> ToolResponse:
         """Return one net by exact net name."""
 
         def run() -> Any:
@@ -426,7 +435,7 @@ def create_server() -> MCPServer:
         crop: dict[str, Any] | None = None,
         width: int = 1600,
         output: str | None = None,
-    ) -> ToolResult:
+    ) -> ToolResponse:
         """Render schematic or PCB views through kicad-cli."""
 
         def run() -> dict[str, Any]:
@@ -446,6 +455,7 @@ def create_server() -> MCPServer:
                 out_dir.mkdir(parents=True, exist_ok=True)
                 proc = cli.run(["sch", "export", "svg", "--output", str(out_dir), str(project.sch_path)], check=True)
                 expected = out_dir / f"{project.sch_path.stem}.svg"
+                svg_path: Path | None
                 if expected.exists():
                     svg_path = expected
                 else:
@@ -473,7 +483,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="check_run", structured_output=True)
-    def check_run() -> ToolResult:
+    def check_run() -> ToolResponse:
         """Run deterministic local parity and design-review checks."""
 
         def run() -> dict[str, Any]:
@@ -494,7 +504,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="erc_run", structured_output=True)
-    def erc_run() -> ToolResult:
+    def erc_run() -> ToolResponse:
         """Run kicad-cli ERC and return adapted structured findings."""
 
         def run() -> dict[str, Any]:
@@ -514,7 +524,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="drc_run", structured_output=True)
-    def drc_run(schematic_parity: bool = True) -> ToolResult:
+    def drc_run(schematic_parity: bool = True) -> ToolResponse:
         """Run kicad-cli DRC and return adapted structured findings."""
 
         def run() -> dict[str, Any]:
@@ -539,7 +549,7 @@ def create_server() -> MCPServer:
     @server.tool(name="commands_apply", structured_output=True)
     def commands_apply(
         commands: list[dict[str, Any]], actor: str = "agent:mcp", git_commit: bool = False
-    ) -> ToolResult:
+    ) -> ToolResponse:
         """Apply invertible core command objects and append them to the project journal."""
 
         def run() -> dict[str, Any]:
@@ -581,7 +591,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="undo", structured_output=True)
-    def undo(n: int = 1, actor: str = "agent:mcp") -> ToolResult:
+    def undo(n: int = 1, actor: str = "agent:mcp") -> ToolResponse:
         """Undo up to n recent successful invertible commands."""
 
         def run() -> dict[str, Any]:
@@ -606,7 +616,7 @@ def create_server() -> MCPServer:
         part_class: str | None = None,
         in_stock: bool | None = None,
         limit: int = 10,
-    ) -> ToolResult:
+    ) -> ToolResponse:
         """Search the configured deterministic parts provider with explicit filters."""
 
         def run() -> dict[str, Any]:
@@ -623,7 +633,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="parts_get", structured_output=True)
-    def parts_get(lcsc: str, live: bool = False) -> ToolResult:
+    def parts_get(lcsc: str, live: bool = False) -> ToolResponse:
         """Get one supplier part by exact LCSC code; live=true requires configured JLC credentials."""
 
         def run() -> Any:
@@ -644,7 +654,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="parts_alternatives", structured_output=True)
-    def parts_alternatives(ref: str, limit: int = 5) -> ToolResult:
+    def parts_alternatives(ref: str, limit: int = 5) -> ToolResponse:
         """Return fitted supplier alternatives for a schematic component."""
 
         def run() -> dict[str, Any]:
@@ -664,7 +674,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="bom_fit", structured_output=True)
-    def bom_fit() -> ToolResult:
+    def bom_fit() -> ToolResponse:
         """Fit the design BOM against configured supplier part data."""
 
         def run() -> dict[str, Any]:
@@ -686,7 +696,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="bom_export", structured_output=True)
-    def bom_export(output: str | None = None, max_refs_per_row: int = 200) -> ToolResult:
+    def bom_export(output: str | None = None, max_refs_per_row: int = 200) -> ToolResponse:
         """Write a JLCPCB BOM CSV from the current fitted BOM."""
 
         def run() -> dict[str, Any]:
@@ -701,7 +711,7 @@ def create_server() -> MCPServer:
     @server.tool(name="cpl_export", structured_output=True)
     def cpl_export(
         output: str | None = None, rotation_corrections: dict[str, float] | None = None
-    ) -> ToolResult:
+    ) -> ToolResponse:
         """Write a JLCPCB CPL/position CSV from extracted PCB placements."""
 
         def run() -> dict[str, Any]:
@@ -715,7 +725,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="gerbers_export", structured_output=True)
-    def gerbers_export(output_dir: str | None = None) -> ToolResult:
+    def gerbers_export(output_dir: str | None = None) -> ToolResponse:
         """Export Gerber and drill files through kicad-cli and zip them."""
 
         def run() -> dict[str, Any]:
@@ -731,7 +741,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="gate_run", structured_output=True)
-    def gate_run(boards: int = 5, margin: float = 0.2) -> ToolResult:
+    def gate_run(boards: int = 5, margin: float = 0.2) -> ToolResponse:
         """Run the full pre-order gate and write its canonical report."""
 
         def run() -> dict[str, Any]:
@@ -752,7 +762,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="gate_status", structured_output=True)
-    def gate_status(report_path: str | None = None) -> ToolResult:
+    def gate_status(report_path: str | None = None) -> ToolResponse:
         """Read the current gate report and signoff validity."""
 
         def run() -> dict[str, Any]:
@@ -769,7 +779,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="gate_sign", structured_output=True)
-    def gate_sign(actor: str, name: str, report_path: str | None = None) -> ToolResult:
+    def gate_sign(actor: str, name: str, report_path: str | None = None) -> ToolResponse:
         """Apply fabrication signoff only for an exact human actor with a non-empty name."""
         if actor != "human":
             return failure(
@@ -805,7 +815,7 @@ def create_server() -> MCPServer:
         raise ToolFailure("invalid_arguments", "provide either spec or spec_file")
 
     @server.tool(name="spec_validate", structured_output=True)
-    def spec_validate(spec: dict[str, Any] | None = None, spec_file: str | None = None) -> ToolResult:
+    def spec_validate(spec: dict[str, Any] | None = None, spec_file: str | None = None) -> ToolResponse:
         """Validate a versioned generation spec."""
 
         def run() -> dict[str, Any]:
@@ -823,7 +833,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="spec_expand", structured_output=True)
-    def spec_expand(spec: dict[str, Any] | None = None, spec_file: str | None = None) -> ToolResult:
+    def spec_expand(spec: dict[str, Any] | None = None, spec_file: str | None = None) -> ToolResponse:
         """Expand a valid generation spec into components and nets without writing files."""
 
         def run() -> dict[str, Any]:
@@ -861,7 +871,7 @@ def create_server() -> MCPServer:
         out_dir: str | None = None,
         route: bool = False,
         overwrite: bool = False,
-    ) -> ToolResult:
+    ) -> ToolResponse:
         """Generate a KiCad project deterministically from a valid spec."""
 
         def run() -> dict[str, Any]:
@@ -887,12 +897,12 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="route_run", structured_output=True)
-    def route_run(router: str = "auto") -> ToolResult:
+    def route_run(router: str = "auto") -> ToolResponse:
         """Run board routing when a core router bridge exists."""
         return not_implemented("route_run")
 
     @server.tool(name="pinmap_export", structured_output=True)
-    def pinmap_export(output_dir: str | None = None, mcu_ref: str = "U1") -> ToolResult:
+    def pinmap_export(output_dir: str | None = None, mcu_ref: str = "U1") -> ToolResponse:
         """Write pinmap.json, pins.h, and BOARD.md derived from the design graph."""
 
         def run() -> dict[str, Any]:
@@ -918,7 +928,7 @@ def create_server() -> MCPServer:
         image_path: str | None = None,
         refs: list[str] | None = None,
         output: str | None = None,
-    ) -> ToolResult:
+    ) -> ToolResponse:
         """Parse fabrication feedback deterministically and draft a human-reviewable reply."""
 
         def run() -> dict[str, Any]:
@@ -955,12 +965,12 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="library_import_lcsc", structured_output=True)
-    def library_import_lcsc(lcsc: str, output_dir: str | None = None) -> ToolResult:
+    def library_import_lcsc(lcsc: str, output_dir: str | None = None) -> ToolResponse:
         """Import an LCSC symbol/footprint when the core library importer exists."""
         return not_implemented("library_import_lcsc")
 
     @server.tool(name="plan_read", structured_output=True)
-    def plan_read() -> ToolResult:
+    def plan_read() -> ToolResponse:
         """Read the project's single agent coordination plan, .pcbai/PLAN.md."""
         return capture(lambda: read_plan(state.require_project()))
 
@@ -970,7 +980,7 @@ def create_server() -> MCPServer:
         content: str,
         actor: str = "manager",
         append: bool = True,
-    ) -> ToolResult:
+    ) -> ToolResponse:
         """Update a PLAN.md section; non-manager actors are append-only."""
         return capture(lambda: update_plan(state.require_project(), section, content, actor, append))
 
