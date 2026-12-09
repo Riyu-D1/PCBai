@@ -5,11 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import sqlite3
 import urllib.request
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, cast
 
 from pcbai_core.models import LibraryType, Part, PartSource, PriceTier
 
@@ -168,9 +170,7 @@ class SnapshotPartsProvider:
                 "as broken rather than as real supplier data. Re-download the snapshot."
             )
 
-    def _connect(self):
-        import sqlite3
-
+    def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         return conn
@@ -186,7 +186,7 @@ class SnapshotPartsProvider:
             return False
         return {"LCSC Part", "MFR.Part", "Library Type", "Price", "Stock"}.issubset(columns)
 
-    def _snapshot_timestamp(self, conn) -> datetime:
+    def _snapshot_timestamp(self, conn: sqlite3.Connection) -> datetime:
         for query in ("SELECT last_update FROM meta ORDER BY rowid DESC LIMIT 1", "SELECT date FROM meta ORDER BY rowid DESC LIMIT 1"):
             try:
                 row = conn.execute(query).fetchone()
@@ -206,8 +206,8 @@ class SnapshotPartsProvider:
                 pass
         return datetime.fromtimestamp(self.db_path.stat().st_mtime, tz=timezone.utc)
 
-    def _bouni_row_to_part(self, row, fetched_at: datetime) -> Part:
-        def val(name: str):
+    def _bouni_row_to_part(self, row: sqlite3.Row, fetched_at: datetime) -> Part:
+        def val(name: str) -> Any:
             try:
                 return row[name]
             except (KeyError, IndexError):
@@ -382,7 +382,7 @@ def download_bouni_snapshot(
     validate_rows: bool = True,
     base_url: str = BOUNI_SNAPSHOT_BASE_URL,
     variant: str = DEFAULT_BOUNI_VARIANT,
-) -> dict:
+) -> dict[str, Any]:
     """Download and reassemble the published Bouni kicad-jlcpcb-tools snapshot.
 
     This fetches published static file artifacts, never supplier HTML. The
@@ -502,12 +502,12 @@ def write_provenance(
     return out
 
 
-def read_provenance(cache_dir: str | Path) -> dict | None:
+def read_provenance(cache_dir: str | Path) -> dict[str, Any] | None:
     path = provenance_path(cache_dir)
     if not path.exists():
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
     except json.JSONDecodeError:
         return None
 
@@ -531,7 +531,7 @@ def update_snapshot(
     cache_dir: str | Path | None = None,
     force: bool = False,
     validate_rows: bool = True,
-) -> dict:
+) -> dict[str, Any]:
     """Download or refresh a parts snapshot and record integrity/provenance.
 
     This is the `pcbai parts update` flow: download into the user cache (never

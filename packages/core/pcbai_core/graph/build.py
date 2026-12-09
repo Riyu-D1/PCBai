@@ -13,7 +13,7 @@ from ..kicad.project import (
     schematic_symbols,
     symbol_reference,
 )
-from ..kicad.sexpr import child_value, children, first_child
+from ..kicad.sexpr import Node, child_value, children, first_child
 from ..models import Component, DesignGraph, Net, Pin, Placement, Project
 
 
@@ -25,7 +25,7 @@ def falsey(value: str) -> bool:
     return value.lower() in {"no", "false", "0"}
 
 
-def _component_from_symbol(symbol: list) -> Component:
+def _component_from_symbol(symbol: list[Node]) -> Component:
     ref = symbol_reference(symbol)
     fields: dict[str, str] = {}
     for prop in children(symbol, "property"):
@@ -33,20 +33,23 @@ def _component_from_symbol(symbol: list) -> Component:
             fields[prop[1]] = prop[2]
     lib = child_value(symbol, "lib_id")
     uuid_node = first_child(symbol, "uuid")
+    dnp_node = first_child(symbol, "dnp")
+    in_bom_node = first_child(symbol, "in_bom")
+    on_board_node = first_child(symbol, "on_board")
     return Component(
         ref=ref,
         value=fields.get("Value", ""),
         lib_id=lib,
         footprint=fields.get("Footprint", ""),
-        dnp=first_child(symbol, "dnp") is not None and not falsey(str(first_child(symbol, "dnp")[1] if len(first_child(symbol, "dnp") or []) > 1 else "yes")),
-        in_bom=not (first_child(symbol, "in_bom") is not None and len(first_child(symbol, "in_bom") or []) > 1 and falsey(str(first_child(symbol, "in_bom")[1]))),
-        in_pos=not (first_child(symbol, "on_board") is not None and len(first_child(symbol, "on_board") or []) > 1 and falsey(str(first_child(symbol, "on_board")[1]))),
+        dnp=dnp_node is not None and not falsey(str(dnp_node[1] if len(dnp_node) > 1 else "yes")),
+        in_bom=not (in_bom_node is not None and len(in_bom_node) > 1 and falsey(str(in_bom_node[1]))),
+        in_pos=not (on_board_node is not None and len(on_board_node) > 1 and falsey(str(on_board_node[1]))),
         fields={k: v for k, v in fields.items() if k not in {"Reference", "Value", "Footprint"}},
         sch_uuid=str(uuid_node[1]) if uuid_node and len(uuid_node) > 1 else None,
     )
 
 
-def _component_from_footprint(fp: list) -> Component:
+def _component_from_footprint(fp: list[Node]) -> Component:
     ref = footprint_reference(fp)
     fields: dict[str, str] = {}
     for prop in children(fp, "property"):
@@ -82,14 +85,14 @@ def merge_component(base: Component, other: Component) -> Component:
     )
 
 
-def pad_position(fp: list, pad: list) -> tuple[float, float] | None:
+def pad_position(fp: list[Node], pad: list[Node]) -> tuple[float, float] | None:
     fp_x, fp_y, fp_rot = position(fp)
     at = first_child(pad, "at")
     if not at or len(at) < 3:
         return None
     try:
-        px = float(at[1])
-        py = float(at[2])
+        px = float(str(at[1]))
+        py = float(str(at[2]))
     except (TypeError, ValueError):
         return None
     angle = math.radians(fp_rot)

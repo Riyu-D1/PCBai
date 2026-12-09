@@ -9,6 +9,7 @@ the command).
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -161,7 +162,7 @@ def set_property(node: list[Node], key: str, value: str | None) -> None:
         node.append([b("property"), q(key), q(value)])
 
 
-def _walk_nodes(node: Node):
+def _walk_nodes(node: Node) -> Iterator[list[Node]]:
     if isinstance(node, list):
         yield node
         for child in node:

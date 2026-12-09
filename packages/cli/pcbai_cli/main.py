@@ -14,7 +14,7 @@ import sys
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import typer
 import yaml
@@ -27,7 +27,7 @@ from pcbai_core.firmware.pinmap import build_pinmap, write_firmware_docs
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli, KiCadError
 from pcbai_core.kicad.project import ProjectError, init_project, open_project
-from pcbai_core.models import GateStatus, Summary
+from pcbai_core.models import GateStatus, Project, Summary
 from pcbai_core.parts import alternatives_for_line, bom_lines_from_graph, fit_bom
 from pcbai_core.parts.fixture import FixturePartsProvider
 from pcbai_core.parts.jlc_api import JlcOpenApiClient
@@ -137,7 +137,7 @@ def run_surface(fn: Callable[[], Any], json_output: bool, human: Callable[[dict[
         emit(result, False, lambda: human(result))
 
 
-def project_at(path: Path):
+def project_at(path: Path) -> Project:
     return open_project(path)
 
 
@@ -149,7 +149,7 @@ def core_function(candidates: list[str]) -> Callable[..., Any] | None:
         except (ImportError, AttributeError):
             continue
         if callable(fn):
-            return fn
+            return cast(Callable[..., Any], fn)
     return None
 
 
@@ -188,7 +188,7 @@ def artifact_dir(path: Path, kind: str) -> Path:
     return out
 
 
-def provider_for(project=None) -> PartsProvider:
+def provider_for(project: Project | None = None) -> PartsProvider:
     try:
         return provider_from_environment()
     except PartsProviderError:
@@ -468,7 +468,7 @@ def bom_export(path: Path = PathArg, output: Path | None = typer.Option(None), b
     def work() -> dict[str, Any]:
         project = project_at(path)
         target = output or artifact_dir(path, "order") / "jlc-bom.csv"
-        return export_bom(project, target, provider_for(project), boards=boards, margin=margin)
+        return {**export_bom(project, target, provider_for(project), boards=boards, margin=margin)}
 
     run_surface(work, json_output)
 
@@ -480,7 +480,7 @@ def cpl_export(path: Path = PathArg, output: Path | None = typer.Option(None), j
     def work() -> dict[str, Any]:
         project = project_at(path)
         target = output or artifact_dir(path, "order") / "jlc-cpl.csv"
-        return export_cpl(project, target)
+        return {**export_cpl(project, target)}
 
     run_surface(work, json_output)
 

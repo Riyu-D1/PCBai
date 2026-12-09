@@ -10,6 +10,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TypedDict
 
+from pcbai_core.kicad.cli import KiCadCli
+from pcbai_core.models import GateReport
+
 
 def sha256_file(path: str | Path) -> str:
     h = hashlib.sha256()
@@ -39,7 +42,7 @@ class ReleasePackage(TypedDict):
 
 
 def build_release_package(
-    artifacts: list[str | Path], output_dir: str | Path, name: str = "release"
+    artifacts: Sequence[str | Path], output_dir: str | Path, name: str = "release"
 ) -> ReleasePackage:
     out = Path(output_dir)
     package = out / name
@@ -60,7 +63,7 @@ def build_release_package(
     return {"package_dir": package, "manifest": manifest, "zip": zip_path, "files": copied}
 
 
-def render_gate_report_md(report: object) -> str:
+def render_gate_report_md(report: GateReport) -> str:
     """Render a GateReport as a human-readable Markdown summary."""
     lines = [
         f"# Gate report — {report.project}",
@@ -135,17 +138,25 @@ def render_gate_report_md(report: object) -> str:
     return "\n".join(lines) + "\n"
 
 
+class OrderRelease(TypedDict):
+    dir: Path
+    manifest: Path
+    files: list[Path]
+    exported: dict[str, str]
+    notes: list[str]
+
+
 def build_order_release(
     order_root: str | Path,
     version: str,
     gerbers_zip: str | Path | None,
     bom_csv: str | Path | None,
     cpl_csv: str | Path | None,
-    gate_report: object,
+    gate_report: GateReport,
     pcb_path: str | Path | None = None,
-    cli: object | None = None,
+    cli: KiCadCli | None = None,
     pin1_dir: str | Path | None = None,
-) -> dict:
+) -> OrderRelease:
     """Assemble the versioned order release package.
 
     Produces ``<order_root>/<version>/`` containing (when available) the gerbers
@@ -161,7 +172,7 @@ def build_order_release(
     files: list[Path] = []
     notes: list[str] = []
 
-    def _copy(src, dest_name=None):
+    def _copy(src: str | Path | None, dest_name: str | None = None) -> None:
         if src is None:
             return
         srcp = Path(src)

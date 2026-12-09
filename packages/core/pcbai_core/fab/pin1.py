@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import TypedDict
 from xml.sax.saxutils import escape
 
 from pcbai_core.kicad.project import (
@@ -19,11 +20,39 @@ from pcbai_core.kicad.project import (
     pcb_footprints,
     position,
 )
-from pcbai_core.kicad.sexpr import children, first_child
+from pcbai_core.kicad.sexpr import Node, children, first_child
 from pcbai_core.models import BomLine, DesignGraph
 
 _PAD_MM_TO_PX = 12.0  # scale for the crop rendering
 _MARGIN_MM = 1.5
+
+
+class PadGeometry(TypedDict):
+    number: str
+    x: float
+    y: float
+    rotation: float
+    width: float
+    height: float
+    shape: str
+    drill: float
+
+
+class Pin1IndexEntry(TypedDict):
+    ref: str
+    value: str
+    footprint: str
+    lcsc: str | None
+    svg: str
+    rotation_correction_deg: float | None
+    pad_count: int
+
+
+class Pin1Artifacts(TypedDict):
+    output_dir: Path
+    svgs: list[str]
+    refs: list[str]
+    skipped: list[str]
 
 
 def _float(value: object) -> float:
@@ -33,9 +62,9 @@ def _float(value: object) -> float:
         return 0.0
 
 
-def footprint_pads(footprint_node: list) -> list[dict]:
+def footprint_pads(footprint_node: list[Node]) -> list[PadGeometry]:
     """Extract pad number, relative position, and size from a footprint node."""
-    pads = []
+    pads: list[PadGeometry] = []
     for pad in children(footprint_node, "pad"):
         number = str(pad[1]) if len(pad) > 1 else "?"
         x, y, rot = position(pad)
@@ -64,7 +93,7 @@ def render_pin1_svg(
     ref: str,
     value: str,
     footprint: str,
-    pads: list[dict],
+    pads: list[PadGeometry],
     rotation_correction_deg: float | None = None,
     lcsc: str | None = None,
 ) -> str:
@@ -143,7 +172,7 @@ def generate_pin1_artifacts(
     bom: list[BomLine],
     output_dir: str | Path,
     rotation_corrections: dict[str, float] | None = None,
-) -> dict[str, object]:
+) -> Pin1Artifacts:
     """Generate per-component pin-1 SVG crops plus an index.
 
     Returns the output directory, the list of generated SVG files, and the refs
@@ -156,7 +185,7 @@ def generate_pin1_artifacts(
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    fp_nodes = {}
+    fp_nodes: dict[str, list[Node]] = {}
     try:
         for fp in pcb_footprints(Path(pcb_path)):
             fp_nodes[footprint_reference(fp)] = fp
@@ -166,7 +195,7 @@ def generate_pin1_artifacts(
     polarized_lines = [line for line in bom if is_polarized(line)]
     generated: list[str] = []
     skipped: list[str] = []
-    index_entries: list[dict] = []
+    index_entries: list[Pin1IndexEntry] = []
 
     for line in polarized_lines:
         for ref in line.designators:
@@ -212,7 +241,8 @@ def generate_pin1_artifacts(
     }
     (out / "pin1-index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
 
-    lines = ["# Pin-1 visual check", "", index["warning"], ""]
+    warning = str(index["warning"])
+    lines = ["# Pin-1 visual check", "", warning, ""]
     for entry in index_entries:
         correction = entry["rotation_correction_deg"]
         corr_text = f"{correction:+.0f}°" if correction is not None else "none on file"
