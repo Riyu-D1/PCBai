@@ -1,0 +1,17 @@
+block: button
+spec_version: 1
+description: momentary push button, ports p1/p2. Params.function (boot/reset/user)
+  is recorded in the value for readability.
+ports:
+  p1: contact 1
+  p2: contact 2
+params:
+  function: boot|reset|user
+layout_hints:
+  placement: edge_bottom
+parts:
+- role: switch
+  value: SW_Push
+  footprint: SW_Push_1P1T_NO_CK_KMR2
+  lcsc: null
+rationale: boot/reset/user input

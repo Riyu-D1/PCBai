@@ -1,0 +1,350 @@
+"""Tests for the generation slice: spec validation, expansion, schematic/PCB
+generation, and the router bridge contract. kicad-cli tests are marked
+integration and skipped when kicad-cli is unavailable.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+from pcbai_core.gen import (
+    block_ports,
+    expand_block,
+    expand_spec,
+    generate,
+    validate_spec,
+    validate_spec_text,
+)
+
+KICAD_CLI = shutil.which("kicad-cli")
+integration = pytest.mark.skipif(KICAD_CLI is None, reason="kicad-cli not installed")
+
+REPO = Path(__file__).parents[2]
+
+
+def base_spec(**overrides):
+    spec = {
+        "spec_version": 1,
+        "board": {"name": "t", "size_mm": [40, 30], "layers": 2, "shape": "rect"},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.6, "source": "ldo"}]},
+        "blocks": [
+            {"type": "usbc_sink_5v", "id": "usb"},
+            {"type": "ldo_3v3", "id": "reg"},
+            {"type": "led_indicator", "id": "led"},
+        ],
+        "connections": [
+            {"from": "usb.VBUS", "to": "reg.VIN"},
+            {"from": "led.a", "to": "reg.VOUT"},
+            {"from": "led.k", "to": "usb.GND"},
+        ],
+    }
+    spec.update(overrides)
+    return spec
+
+
+# ---------------------------------------------------------------------------
+# spec validation
+
+
+class TestSpecValidation:
+    def test_valid_spec_passes(self):
+        spec, errors = validate_spec(base_spec())
+        assert spec is not None
+        assert errors == []
+
+    def test_wrong_version_helpful_error(self):
+        spec, errors = validate_spec(base_spec(spec_version=99))
+        assert spec is None
+        assert any("spec_version" in e and "99" in e for e in errors)
+
+    def test_missing_board_name(self):
+        bad = base_spec()
+        del bad["board"]["name"]
+        spec, errors = validate_spec(bad)
+        assert spec is None
+        assert any("board.name" in e for e in errors)
+
+    def test_unknown_block_type_lists_valid(self):
+        bad = base_spec(blocks=[{"type": "flux_capacitor", "id": "f"}])
+        spec, errors = validate_spec(bad)
+        assert spec is None
+        assert any("flux_capacitor" in e and "usbc_sink_5v" in e for e in errors)
+
+    def test_duplicate_block_ids_rejected(self):
+        bad = base_spec(
+            blocks=[
+                {"type": "button", "id": "b"},
+                {"type": "button", "id": "b"},
+            ]
+        )
+        spec, errors = validate_spec(bad)
+        assert spec is None
+        assert any("duplicate" in e for e in errors)
+
+    def test_connection_to_unknown_block(self):
+        bad = base_spec(
+            connections=[{"from": "usb.VBUS", "to": "ghost.VIN"}]
+        )
+        spec, errors = validate_spec(bad)
+        assert spec is None
+        assert any("ghost" in e for e in errors)
+
+    def test_connection_to_invalid_port_lists_valid_ports(self):
+        bad = base_spec(
+            connections=[{"from": "usb.NOPE", "to": "reg.VIN"}]
+        )
+        spec, errors = validate_spec(bad)
+        assert spec is None
+        assert any("NOPE" in e and "VBUS" in e for e in errors)
+
+    def test_bad_rail_voltage(self):
+        bad = base_spec()
+        bad["power"]["rails"][0]["v"] = -3
+        spec, errors = validate_spec(bad)
+        assert spec is None
+        assert any("power.rails[0].v" in e for e in errors)
+
+    def test_invalid_yaml(self):
+        spec, errors = validate_spec_text("{{{not yaml")
+        assert spec is None
+        assert errors
+
+    def test_not_a_mapping(self):
+        spec, errors = validate_spec([1, 2, 3])
+        assert spec is None
+        assert errors
+
+    def test_example_specs_valid(self):
+        for path in (REPO / "examples").glob("*/spec.yaml"):
+            spec, errors = validate_spec(yaml.safe_load(path.read_text()))
+            assert errors == [], f"{path}: {errors}"
+
+
+# ---------------------------------------------------------------------------
+# block expansion
+
+
+class TestBlocks:
+    @pytest.mark.parametrize(
+        "btype",
+        [
+            "usbc_sink_5v",
+            "ldo_3v3",
+            "esp32s3_wroom1",
+            "header_gpio",
+            "led_indicator",
+            "button",
+            "i2c_pullups",
+            "swd_uart_header",
+            "mounting_holes",
+        ],
+    )
+    def test_every_block_expands(self, btype):
+        params = {"pins": ["A", "B", "C", "D"]} if btype in ("header_gpio", "swd_uart_header") else {}
+        exp = expand_block(btype, "x", params)
+        assert exp.components, btype
+        assert all(c.lib_id and c.footprint for c in exp.components)
+
+    def test_block_ports_exposed(self):
+        ports = block_ports("esp32s3_wroom1", {})
+        assert {"3V3", "GND", "EN", "USB_D+", "IO0", "IO48"} <= ports
+
+    def test_usbc_cc_pulldowns_present(self):
+        exp = expand_block("usbc_sink_5v", "usb", {})
+        values = [c.value for c in exp.components if c.prefix == "R"]
+        assert values.count("5.1k") == 2
+
+    def test_esp32_gpio_count(self):
+        exp = expand_block("esp32s3_wroom1", "mcu", {})
+        # module + 2 decoupling caps + EN pullup + EN cap
+        assert len(exp.components) == 5
+
+    def test_header_power_pins_tie_to_power_nets(self):
+        exp = expand_block("header_gpio", "h", {"pins": ["GND", "IO1"]})
+        power_conns = [c for c in exp.conns if c.endpoint[0] == "power"]
+        assert any(c.endpoint == ("power", "GND") for c in power_conns)
+        assert "IO1" in exp.ports
+
+
+# ---------------------------------------------------------------------------
+# expansion / net resolution
+
+
+class TestExpansion:
+    def test_power_merging(self):
+        spec, _ = validate_spec(base_spec())
+        design = expand_spec(spec)
+        assert "GND" in design.power_nets
+        assert "+5V" in design.power_nets
+        assert "+3V3" in design.power_nets
+        # LED cathode tied to GND through the spec connection
+        gnd_refs = {r for r, _ in design.nets["GND"]}
+        assert any(r.startswith("D") for r in gnd_refs)
+
+    def test_vbus_merges_into_plus5v(self):
+        spec, _ = validate_spec(base_spec())
+        design = expand_spec(spec)
+        refs = {r for r, _ in design.nets["+5V"]}
+        assert any(r.startswith("J") for r in refs)  # usb connector
+        assert any(r.startswith("U") for r in refs)  # ldo vin
+
+    def test_deterministic(self):
+        spec, _ = validate_spec(base_spec())
+        a = expand_spec(spec)
+        b = expand_spec(spec)
+        assert {k: sorted(v) for k, v in a.nets.items()} == {k: sorted(v) for k, v in b.nets.items()}
+        assert [c.ref for c in a.components] == [c.ref for c in b.components]
+
+    def test_refs_unique(self):
+        spec, _ = validate_spec(base_spec())
+        design = expand_spec(spec)
+        refs = [c.ref for c in design.components]
+        assert len(refs) == len(set(refs))
+
+
+# ---------------------------------------------------------------------------
+# generation pipeline
+
+
+class TestPipeline:
+    def test_generate_fast_test(self, tmp_path):
+        spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+        result = generate(spec_text, tmp_path / "out", route=True)
+        assert result.ok, result.errors
+        for f in result.files:
+            assert Path(f).exists()
+        # router unavailable in most environments: honest report either way
+        if result.router and not result.router.ok:
+            assert result.unrouted_nets
+            assert "ratsnest" in result.router.message or "unrouted" in result.router.message
+
+    def test_generate_invalid_spec_reports_errors(self, tmp_path):
+        result = generate("spec_version: 99\n", tmp_path / "out")
+        assert not result.ok
+        assert result.errors
+
+    def test_generated_pcb_net_names_in_pads(self, tmp_path):
+        from pcbai_core.kicad.sexpr import children, first_child, parse_file
+
+        spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+        result = generate(spec_text, tmp_path / "out", route=False)
+        pcb_file = list(Path(result.project_dir).glob("*.kicad_pcb"))[0]
+        root = parse_file(pcb_file)[0]
+        nets = set()
+        for fp in children(root, "footprint"):
+            for pad in children(fp, "pad"):
+                net = first_child(pad, "net")
+                if net is not None and len(net) > 1:
+                    nets.add(str(net[1]))
+        assert "GND" in nets
+
+
+# ---------------------------------------------------------------------------
+# kicad-cli integration
+
+
+@integration
+class TestKiCadAcceptance:
+    def _generate(self, tmp_path, spec_file="fast-test"):
+        spec_text = (REPO / "examples" / spec_file / "spec.yaml").read_text()
+        return generate(spec_text, tmp_path / "out", route=False)
+
+    def test_fast_test_erc_zero_errors(self, tmp_path):
+        result = self._generate(tmp_path)
+        sch = next(Path(result.project_dir).glob("*.kicad_sch"))
+        erc_out = tmp_path / "erc.json"
+        proc = subprocess.run(
+            [KICAD_CLI, "sch", "erc", "--severity-error", "--format", "json",
+             "--exit-code-violations", "--output", str(erc_out), str(sch)],
+            capture_output=True, text=True,
+        )
+        assert erc_out.exists(), f"schematic failed to load: {proc.stdout} {proc.stderr}"
+        report = json.loads(erc_out.read_text())
+        violations = [
+            v for sheet in report.get("sheets", []) for v in sheet.get("violations", [])
+            if v.get("severity") == "error"
+        ]
+        assert violations == [], f"ERC errors: {[v['description'] for v in violations][:5]}"
+
+    def test_esp32_example_erc_zero_errors(self, tmp_path):
+        result = self._generate(tmp_path, "esp32s3-usbc-breakout")
+        sch = next(Path(result.project_dir).glob("*.kicad_sch"))
+        erc_out = tmp_path / "erc.json"
+        subprocess.run(
+            [KICAD_CLI, "sch", "erc", "--severity-error", "--format", "json",
+             "--output", str(erc_out), str(sch)],
+            capture_output=True, text=True,
+        )
+        report = json.loads(erc_out.read_text())
+        violations = [
+            v for sheet in report.get("sheets", []) for v in sheet.get("violations", [])
+            if v.get("severity") == "error"
+        ]
+        assert violations == [], f"ERC errors: {[v['description'] for v in violations][:5]}"
+
+    def test_pcb_loads_and_drc_runs(self, tmp_path):
+        result = self._generate(tmp_path)
+        pcb = next(Path(result.project_dir).glob("*.kicad_pcb"))
+        drc_out = tmp_path / "drc.json"
+        proc = subprocess.run(
+            [KICAD_CLI, "pcb", "drc", "--format", "json", "--output", str(drc_out), str(pcb)],
+            capture_output=True, text=True,
+        )
+        assert drc_out.exists(), f"board failed to load: {proc.stdout} {proc.stderr}"
+        report = json.loads(drc_out.read_text())
+        # unrouted generation honestly reports unconnected pads; zero here
+        # would mean fake routing, which is worse.
+        assert len(report.get("unconnected_items", [])) > 0
+
+    def test_committed_examples_erc_clean(self):
+        """The committed example projects pass ERC with zero errors."""
+        for ex in ("fast-test", "esp32s3-usbc-breakout"):
+            sch = next((REPO / "examples" / ex).glob("*.kicad_sch"))
+            erc_out = Path(f"/tmp/erc-test-{ex}.json")
+            erc_out.unlink(missing_ok=True)
+            subprocess.run(
+                [KICAD_CLI, "sch", "erc", "--severity-error", "--format", "json",
+                 "--output", str(erc_out), str(sch)],
+                capture_output=True, text=True,
+            )
+            assert erc_out.exists(), f"{ex} schematic failed to load"
+            report = json.loads(erc_out.read_text())
+            violations = [
+                v for sheet in report.get("sheets", []) for v in sheet.get("violations", [])
+                if v.get("severity") == "error"
+            ]
+            assert violations == [], f"{ex} ERC errors: {[v['description'] for v in violations][:5]}"
+
+
+# ---------------------------------------------------------------------------
+# router bridge contract
+
+
+class TestRouterBridge:
+    def test_bridge_degrades_gracefully_without_node(self):
+        from pcbai_core.gen.router_bridge import run_router
+
+        spec, _ = validate_spec(base_spec())
+        design = expand_spec(spec)
+        placements = {}
+        result = run_router(design, placements, 40, 30)
+        # either node exists and something routed, or honest degradation
+        if not result.ok:
+            assert result.unrouted_nets
+            assert result.message
+
+    def test_bridge_never_reports_fake_success(self):
+        from pcbai_core.gen.router_bridge import bridge_available, run_router
+
+        spec, _ = validate_spec(base_spec())
+        design = expand_spec(spec)
+        result = run_router(design, {}, 40, 30)
+        available, _ = bridge_available()
+        if not available:
+            assert not result.ok
+            assert sorted(design.nets.keys()) == result.unrouted_nets

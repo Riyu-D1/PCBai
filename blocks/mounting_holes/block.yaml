@@ -1,0 +1,15 @@
+block: mounting_holes
+spec_version: 1
+description: unplated M3 mounting holes (3.2mm), no electrical connection.
+ports: {}
+params:
+  count: number of holes, default 4
+  diameter_mm: hole diameter (3.2 default)
+layout_hints:
+  placement: corner
+parts:
+- role: mechanical
+  value: MountingHole
+  footprint: MountingHole_3.2mm_M3
+  in_bom: false
+rationale: mechanical fixing
