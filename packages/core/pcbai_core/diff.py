@@ -8,7 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from .graph.build import build_design_graph
+from .kicad.cli import KiCadCli, KiCadError
 from .kicad.project import open_project
+from .kicad.sexpr import child_value, children, first_child, parse_file
 from .models import DesignGraph
 
 
@@ -28,7 +30,7 @@ def _git(project_root: Path, args: list[str]) -> str:
     return proc.stdout
 
 
-def _graph_at_revision(project_root: Path, revision: str) -> DesignGraph:
+def _graph_at_revision(project_root: Path, revision: str) -> tuple[DesignGraph, dict[str, set[tuple[str, str]]]]:
     current = open_project(project_root)
     repo_root = Path(_git(current.path, ["rev-parse", "--show-toplevel"]).strip())
     files = [current.sch_path, current.pcb_path, current.pro_path]
@@ -48,7 +50,59 @@ def _graph_at_revision(project_root: Path, revision: str) -> DesignGraph:
         tmp_path = Path(tmp)
         for file, data in contents.items():
             (tmp_path / file.name).write_bytes(data)
-        return build_design_graph(open_project(tmp_path))
+        revision_project = open_project(tmp_path / current.sch_path.name)
+        return build_design_graph(revision_project), schematic_netlist_pinsets(revision_project.sch_path)
+
+
+def schematic_netlist_pinsets(schematic: str | Path) -> dict[str, set[tuple[str, str]]]:
+    """Export and parse KiCad's authoritative flat schematic netlist."""
+    schematic_path = Path(schematic)
+    with tempfile.TemporaryDirectory(prefix="pcbai-netlist-") as tmp:
+        output = Path(tmp) / "netlist.kicad_net"
+        try:
+            KiCadCli.discover().export_netlist(schematic_path, output)
+        except KiCadError as exc:
+            raise DiffError(f"could not export schematic netlist: {exc}") from exc
+        roots = parse_file(output)
+    root = roots[0] if len(roots) == 1 and isinstance(roots[0], list) else roots
+    nets_node = first_child(root, "nets")
+    result: dict[str, set[tuple[str, str]]] = {}
+    if nets_node is None:
+        return result
+    for net_node in children(nets_node, "net"):
+        name = child_value(net_node, "name")
+        if not name:
+            continue
+        pins: set[tuple[str, str]] = set()
+        for node in children(net_node, "node"):
+            ref = child_value(node, "ref")
+            pin = child_value(node, "pin")
+            if ref and pin:
+                pins.add((ref, pin))
+        result[name] = pins
+    return result
+
+
+def _diff_pinsets(
+    old: dict[str, set[tuple[str, str]]], new: dict[str, set[tuple[str, str]]]
+) -> dict[str, Any]:
+    changes: dict[str, Any] = {"added": [], "removed": [], "changed": []}
+    for name in sorted(new.keys() - old.keys()):
+        changes["added"].append({"net": name, "pins": sorted(list(pin) for pin in new[name])})
+    for name in sorted(old.keys() - new.keys()):
+        changes["removed"].append({"net": name, "pins": sorted(list(pin) for pin in old[name])})
+    for name in sorted(new.keys() & old.keys()):
+        before = old[name]
+        after = new[name]
+        if before != after:
+            changes["changed"].append(
+                {
+                    "net": name,
+                    "pins_added": sorted(list(pin) for pin in after - before),
+                    "pins_removed": sorted(list(pin) for pin in before - after),
+                }
+            )
+    return changes
 
 
 def _pinset(graph: DesignGraph, net: str) -> set[tuple[str, str]]:
@@ -63,8 +117,9 @@ def diff_project(project_root: str | Path, revision: str) -> dict[str, Any]:
     supplied = Path(project_root).expanduser().resolve()
     current_project = open_project(supplied)
     root = current_project.path
-    old = _graph_at_revision(supplied, revision)
+    old, old_schematic_nets = _graph_at_revision(supplied, revision)
     new = build_design_graph(current_project)
+    new_schematic_nets = schematic_netlist_pinsets(current_project.sch_path)
 
     component_changes: dict[str, list[dict[str, Any]]] = {"added": [], "removed": [], "changed": []}
     for ref in sorted(new.components.keys() - old.components.keys()):
@@ -88,22 +143,11 @@ def diff_project(project_root: str | Path, revision: str) -> dict[str, Any]:
         if fields:
             component_changes["changed"].append({"ref": ref, "fields": fields})
 
-    net_changes: dict[str, Any] = {"added": [], "removed": [], "changed": []}
-    for name in sorted(new.nets.keys() - old.nets.keys()):
-        net_changes["added"].append({"net": name, "pins": sorted(list(pin) for pin in _pinset(new, name))})
-    for name in sorted(old.nets.keys() - new.nets.keys()):
-        net_changes["removed"].append({"net": name, "pins": sorted(list(pin) for pin in _pinset(old, name))})
-    for name in sorted(new.nets.keys() & old.nets.keys()):
-        before = _pinset(old, name)
-        after = _pinset(new, name)
-        if before != after:
-            net_changes["changed"].append(
-                {
-                    "net": name,
-                    "pins_added": sorted(list(pin) for pin in after - before),
-                    "pins_removed": sorted(list(pin) for pin in before - after),
-                }
-            )
+    net_changes = _diff_pinsets(old_schematic_nets, new_schematic_nets)
+    pcb_net_changes = _diff_pinsets(
+        {name: _pinset(old, name) for name in old.nets},
+        {name: _pinset(new, name) for name in new.nets},
+    )
 
     placement_changes: dict[str, list[dict[str, Any]]] = {"added": [], "removed": [], "moved": []}
     for ref in sorted(new.placements.keys() - old.placements.keys()):
@@ -136,6 +180,7 @@ def diff_project(project_root: str | Path, revision: str) -> dict[str, Any]:
         "project": str(root),
         "components": component_changes,
         "nets": net_changes,
+        "pcb_nets": pcb_net_changes,
         "placements": placement_changes,
         "summary": {
             "components_added": len(component_changes["added"]),
@@ -144,6 +189,9 @@ def diff_project(project_root: str | Path, revision: str) -> dict[str, Any]:
             "nets_added": len(net_changes["added"]),
             "nets_removed": len(net_changes["removed"]),
             "nets_changed": len(net_changes["changed"]),
+            "pcb_nets_added": len(pcb_net_changes["added"]),
+            "pcb_nets_removed": len(pcb_net_changes["removed"]),
+            "pcb_nets_changed": len(pcb_net_changes["changed"]),
             "placements_added": len(placement_changes["added"]),
             "placements_removed": len(placement_changes["removed"]),
             "placements_moved": len(placement_changes["moved"]),

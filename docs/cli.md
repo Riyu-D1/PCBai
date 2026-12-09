@@ -44,7 +44,7 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai library import-lcsc LCSC [--output-dir DIR]` | Runs external `easyeda2kicad` and journals the imported symbol/footprint/model files as one undoable command. |
 | `pcbai undo PATH [N]` | Replays up to `N` inverse journal entries; errors when none exist or no inverse exists. |
 | `pcbai journal PATH` | Reads `.pcbai/journal.jsonl`. |
-| `pcbai diff REV PATH` | Compares component, netlist, and placement data between a git revision and the worktree. |
+| `pcbai diff REV PATH` | Compares components, KiCad-exported schematic netlists, PCB connectivity, and placements between a git revision and the worktree. |
 | `pcbai release PATH [--version NAME] --signoff NAME` | Packages existing signed gate artifacts; refuses unsigned/missing gates. |
 | `pcbai doctor` | Reports Python, KiCad, git, node, provider environment, and versions. |
 | `pcbai mcp serve` | Starts the MCP stdio server; with `--json`, prints launch metadata without blocking. |

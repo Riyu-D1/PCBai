@@ -53,10 +53,35 @@ def test_diff_reports_net_pin_change(tmp_path):
     pcb.write_text(text.replace('(net "led_led_a")', '(net "usb_CC1")', 1))
 
     result = diff_project(project, "HEAD")
+    assert result["summary"]["nets_changed"] == 0
+    assert result["summary"]["pcb_nets_changed"] == 2
+    by_net = {item["net"]: item for item in result["pcb_nets"]["changed"]}
+    assert by_net["led_led_a"]["pins_removed"]
+    assert by_net["usb_CC1"]["pins_added"]
+
+
+def test_diff_reports_schematic_rewire_without_pcb_update(tmp_path):
+    source = REPO / "examples" / "fast-test"
+    project = tmp_path / "project"
+    project.mkdir()
+    for pattern in ("*.kicad_sch", "*.kicad_pcb", "*.kicad_pro"):
+        for file in source.glob(pattern):
+            shutil.copy2(file, project / file.name)
+    git(project, "init")
+    git(project, "add", ".")
+    git(project, "-c", "user.name=PCBai Test", "-c", "user.email=test@example.invalid", "commit", "-m", "baseline")
+
+    sch = next(project.glob("*.kicad_sch"))
+    text = sch.read_text()
+    assert text.count('(global_label "led_led_a"') >= 2
+    sch.write_text(text.replace('(global_label "led_led_a"', '(global_label "usb_CC1"', 1))
+
+    result = diff_project(project, "HEAD")
     assert result["summary"]["nets_changed"] == 2
     by_net = {item["net"]: item for item in result["nets"]["changed"]}
     assert by_net["led_led_a"]["pins_removed"]
     assert by_net["usb_CC1"]["pins_added"]
+    assert result["summary"]["pcb_nets_changed"] == 0
 
 
 def test_diff_preserves_file_hint_when_directory_has_multiple_projects(tmp_path):
