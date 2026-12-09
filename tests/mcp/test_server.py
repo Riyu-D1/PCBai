@@ -251,8 +251,8 @@ def test_bom_groups_do_not_mix_dnp_and_fitted(monkeypatch, mcp_project_dir: Path
     graph = DesignGraph(
         project="demo",
         components={
-            "R1": Component(ref="R1", value="10k", footprint="0603", lcsc="C25804", sch_uuid="a"),
-            "R2": Component(ref="R2", value="10k", footprint="0603", lcsc="C25804", sch_uuid="b", dnp=True),
+            "R1": Component(ref="R1", value="10k", footprint="0603", fields={"LCSC": "C25804"}, sch_uuid="a"),
+            "R2": Component(ref="R2", value="10k", footprint="0603", fields={"LCSC": "C25804"}, sch_uuid="b", dnp=True),
         },
     )
     monkeypatch.setattr(server_module, "build_design_graph", lambda project: graph)
@@ -276,3 +276,30 @@ def test_cpl_export_excludes_dnp_and_not_in_position_parts(mcp_project_dir: Path
     text = output.read_text(encoding="utf-8")
     assert "R1" not in text
     assert "C1" in text
+
+
+def test_bom_group_stock_must_cover_all_references(monkeypatch, mcp_project_dir: Path) -> None:
+    import pcbai_mcp.server as server_module
+    from pcbai_core.models import Component, DesignGraph, LibraryType, Part, PartSource
+    from datetime import datetime, timezone
+
+    class OneLeft:
+        name = "fixture-test"
+        def get_part(self, lcsc):
+            return Part(lcsc="C25804", stock=1, library_type=LibraryType.basic, source=PartSource(provider="fixture-test", fetched_at=datetime.now(timezone.utc), fixture=True))
+        def search(self, query, limit=10):
+            return []
+
+    graph = DesignGraph(
+        project="demo",
+        components={
+            "R1": Component(ref="R1", value="10k", footprint="0603", fields={"LCSC": "C25804"}, sch_uuid="a"),
+            "R2": Component(ref="R2", value="10k", footprint="0603", fields={"LCSC": "C25804"}, sch_uuid="b"),
+        },
+    )
+    monkeypatch.setattr(server_module, "build_design_graph", lambda project: graph)
+    monkeypatch.setattr(server_module, "provider_for_project", lambda project: OneLeft())
+    lines, _ = server_module.bom_lines_for_project(server_module.open_project(mcp_project_dir))
+    assert lines[0].qty == 2
+    assert lines[0].fit.status.value == "out_of_stock"
+    assert "below required 2" in lines[0].fit.notes[-1]

@@ -317,6 +317,10 @@ def bom_lines_for_project(project: Project) -> tuple[list[BomLine], str | None]:
             if provider is not None:
                 part = provider.get_part(lcsc)
         fit = score_fit(components[0], part)
+        required = len(components)
+        if part is not None and part.stock is not None and part.stock < required:
+            fit.status = fit.status.out_of_stock
+            fit.notes.append(f"stock {part.stock} is below required {required}")
         if lcsc and part is None and provider_error:
             fit.notes.append(f"parts provider unavailable: {provider_error}")
         lines.append(
