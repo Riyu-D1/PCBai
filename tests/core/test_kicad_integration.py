@@ -39,3 +39,15 @@ def test_command_mutated_files_accepted_by_kicad(cli, project_dir):
     assert proc.returncode == 0, proc.stderr
     proc = cli.drc(project_dir / "demo.kicad_pcb", project_dir / ".pcbai" / "drc.json")
     assert proc.returncode == 0, proc.stderr
+
+
+def test_failed_report_run_removes_stale_output(tmp_path):
+    fake = tmp_path / "kicad-cli"
+    fake.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    fake.chmod(0o755)
+    cli = KiCadCli(fake)
+    out = tmp_path / "reports" / "erc.json"
+    out.parent.mkdir()
+    out.write_text("{\"violations\":[]}", encoding="utf-8")
+    cli.erc(tmp_path / "missing.kicad_sch", out)
+    assert not out.exists()

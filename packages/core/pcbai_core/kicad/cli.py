@@ -60,6 +60,8 @@ class KiCadCli:
         return self.run(["version"]).stdout.strip()
 
     def erc(self, schematic: Path, output: Path) -> subprocess.CompletedProcess[str]:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.unlink(missing_ok=True)
         return self.run(
             [
                 "sch",
@@ -74,6 +76,8 @@ class KiCadCli:
         )
 
     def drc(self, pcb: Path, output: Path, schematic_parity: bool = False) -> subprocess.CompletedProcess[str]:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.unlink(missing_ok=True)
         args = [
             "pcb",
             "drc",
