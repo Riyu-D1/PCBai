@@ -289,3 +289,12 @@ def test_legacy_pinmap_library_and_fab_review_endpoints_are_real(tmp_path: Path,
     assert review.status_code == 200, review.text
     findings = review.json()["data"]
     assert findings[0]["proposed_action"]
+
+    long_notes = "spacing violation " + "x" * 300 + " near U1"
+    long_review = client.post(
+        "/fab-review",
+        params={"path": str(example), "notes": long_notes},
+        headers=auth(),
+    )
+    assert long_review.status_code == 200, long_review.text
+    assert long_review.json()["data"][0]["message"] == long_notes

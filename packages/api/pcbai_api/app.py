@@ -435,7 +435,11 @@ def get_registered_fab_review(key: str, notes: str | None = None) -> JSONRespons
         except ImportError as exc:
             raise RuntimeError("not_implemented: fab review backend is not present") from exc
         candidate = Path(notes).expanduser()
-        if candidate.exists():
+        try:
+            is_file = candidate.exists()
+        except OSError:
+            is_file = False
+        if is_file:
             return parse_fab_review_file(candidate)
         return parse_fab_review(notes)
 
@@ -999,7 +1003,11 @@ def fab_review(path: str, notes: str) -> JSONResponse:
         from pcbai_core.review.fab_review import parse_fab_review, parse_fab_review_file
 
         candidate = Path(notes).expanduser()
-        if candidate.exists():
+        try:
+            is_file = candidate.exists()
+        except OSError:
+            is_file = False
+        if is_file:
             return parse_fab_review_file(candidate)
         return parse_fab_review(notes)
 
