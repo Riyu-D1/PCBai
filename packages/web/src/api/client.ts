@@ -182,6 +182,8 @@ export const api = {
     ),
   artifactUrl: (name: string, kind: string) =>
     `${BASE}/projects/${encodeURIComponent(name)}/artifacts/${encodeURIComponent(kind)}`,
+  pin1Url: (name: string, ref: string) =>
+    `${BASE}/projects/${encodeURIComponent(name)}/pin1/${encodeURIComponent(ref)}.svg`,
   modelUrl: (name: string) =>
     `${BASE}/projects/${encodeURIComponent(name)}/3d-model`,
   eventsUrl: (name: string) =>

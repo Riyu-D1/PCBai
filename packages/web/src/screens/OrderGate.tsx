@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useProject } from "../App";
 import { api, ApiError, fetchAuthorized } from "../api/client";
 import { Async, EmptyState } from "../components/states";
@@ -30,8 +30,37 @@ function ArtifactLink({ project, kind, label }: { project: string; kind: string;
   );
 }
 
+function PinOneImage({ project, reference }: { project: string; reference: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    fetchAuthorized(api.pin1Url(project, reference))
+      .then(async (res) => {
+        objectUrl = URL.createObjectURL(await res.blob());
+        if (!cancelled) setUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setUrl(null);
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [project, reference]);
+  if (!url) return null;
+  return (
+    <img
+      src={url}
+      alt={`Generated pin-1 orientation artifact for ${reference}`}
+      style={{ display: "block", width: 220, maxWidth: "100%", margin: "0.5rem 0", border: "1px solid #333" }}
+    />
+  );
+}
+
+
 function needsPinOneCheck(line: BomLine): boolean {
-  return /LED|diode|tantalum|electrolytic|SOIC|SOT|QFN|QFP|LQFP|\bIC\b/i.test(`${line.value} ${line.footprint}`);
+  return /LED|diode|tantalum|electrolytic|SOIC|SOT|QFN|QFP|LQFP|\bIC\b|\bU\d+\b/i.test(`${line.designators.join(" ")} ${line.value} ${line.footprint}`);
 }
 
 export default function OrderGate() {
@@ -151,7 +180,7 @@ export default function OrderGate() {
 
               <div className="card">
                 <h2>Pin-1 / polarity visual checks</h2>
-                <p className="muted">Rendered side-by-side comparison images are unavailable in the current backend. These toggles persist a manual KiCad inspection decision to pcbai.yaml; they are not image analysis.</p>
+                <p className="muted">These are generated PCB pad-outline orientation artifacts, not supplier preview images or image analysis. Compare them with the JLCPCB assembly preview before ordering; toggles persist a human inspection decision to pcbai.yaml.</p>
                 {(() => {
                   const lines = gate.bom.filter(needsPinOneCheck);
                   if (lines.length === 0) {
@@ -164,6 +193,7 @@ export default function OrderGate() {
                       <div className="button-row">
                         {line.designators.map((ref) => (
                           <span key={ref}>
+                            <PinOneImage project={project} reference={ref} />
                             {ref}: {checks[ref]?.status?.replace(/_/g, " ") ?? "unchecked"}{" "}
                             <button type="button" onClick={() => markCheck(ref, "looks_right")}>Looks right</button>{" "}
                             <button type="button" onClick={() => markCheck(ref, "looks_wrong")}>Wrong</button>

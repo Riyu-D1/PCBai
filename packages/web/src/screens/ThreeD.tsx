@@ -40,7 +40,8 @@ export default function ThreeD() {
         const height = host.clientHeight || 480;
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x0c0e11);
-        const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 5000);
+        // KiCad GLB exports are in metres, so a 90 mm board is only 0.09 units wide.
+        const camera = new THREE.PerspectiveCamera(45, width / height, 0.0001, 100);
         renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(width, height);
         host.innerHTML = "";
@@ -58,7 +59,7 @@ export default function ThreeD() {
         const bounds = new THREE.Box3().setFromObject(gltf.scene);
         const center = bounds.getCenter(new THREE.Vector3());
         const size = bounds.getSize(new THREE.Vector3());
-        const radius = Math.max(size.x, size.y, size.z, 20);
+        const radius = Math.max(size.x, size.y, size.z, 0.02);
         camera.position.set(center.x + radius * 0.7, center.y - radius, center.z + radius * 0.8);
         camera.lookAt(center);
         controls = new OrbitControls(camera, renderer.domElement);

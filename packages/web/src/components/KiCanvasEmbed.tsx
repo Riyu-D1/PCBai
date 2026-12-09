@@ -3,9 +3,9 @@ import { EmptyState } from "./states";
 import { storedToken } from "../api/client";
 
 // KiCanvas is not published to npm; upstream distributes it as a browser
-// script. For a local-first app we expect a copy at public/kicanvas/kicanvas.js
-// (dropped in by the user or a future build step). If it is absent we show a
-// clearly-labelled empty state rather than faking a board render.
+// script in packages/web/public/kicanvas/. Inline kicanvas-source children
+// preserve the .kicad_sch/.kicad_pcb filename that KiCanvas needs to detect
+// the document type; blob URLs do not.
 
 interface Props {
   kind: "schematic" | "board";
@@ -19,8 +19,14 @@ function loadScript(url: string): Promise<void> {
     const defined = () => Boolean(customElements.get("kicanvas-embed"));
     const existing = document.querySelector(`script[src="${url}"]`);
     if (existing) {
-      if (defined()) resolve();
-      else reject(new Error("kicanvas custom element is unavailable"));
+      if (defined()) {
+        resolve();
+      } else {
+        customElements.whenDefined("kicanvas-embed").then(
+          () => resolve(),
+          () => reject(new Error("kicanvas custom element is unavailable")),
+        );
+      }
       return;
     }
     const script = document.createElement("script");
@@ -49,7 +55,6 @@ export default function KiCanvasEmbed({ kind, src }: Props) {
 
   useEffect(() => {
     let cancelled = false;
-    let objectUrl: string | null = null;
     (async () => {
       try {
         await loadScript(KICANVAS_SCRIPT);
@@ -59,10 +64,13 @@ export default function KiCanvasEmbed({ kind, src }: Props) {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         });
         if (!asset.ok) throw new Error("asset load failed");
-        objectUrl = URL.createObjectURL(await asset.blob());
+        const text = await asset.text();
         const embed = document.createElement("kicanvas-embed");
-        embed.setAttribute("src", objectUrl);
         embed.setAttribute("controls", "basic");
+        const source = document.createElement("kicanvas-source");
+        source.setAttribute("name", kind === "schematic" ? "project.kicad_sch" : "project.kicad_pcb");
+        source.textContent = text;
+        embed.appendChild(source);
         embed.style.width = "100%";
         embed.style.height = "100%";
         hostRef.current.innerHTML = "";
@@ -74,7 +82,6 @@ export default function KiCanvasEmbed({ kind, src }: Props) {
     })();
     return () => {
       cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [src]);
 
@@ -82,7 +89,7 @@ export default function KiCanvasEmbed({ kind, src }: Props) {
     return (
       <EmptyState
         title={`${kind === "schematic" ? "Schematic" : "Board"} viewer unavailable`}
-        hint="kicanvas is not bundled (it is not published to npm). Place the kicanvas browser build in packages/web/public/kicanvas/ to enable in-browser KiCad rendering."
+        hint="The bundled KiCanvas viewer could not load or render this KiCad document. The raw file remains available through the project API; this empty state is not a substitute render."
       />
     );
   }
