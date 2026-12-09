@@ -176,12 +176,17 @@ def api_token() -> str:
     if token_file.exists():
         return token_file.read_text(encoding="utf-8").strip()
     token_file.parent.mkdir(parents=True, exist_ok=True)
-    token = secrets.token_urlsafe(32)
-    token_file.write_text(token + "\n", encoding="utf-8")
     try:
-        token_file.chmod(0o600)
+        token_file.parent.chmod(0o700)
     except OSError:
         pass
+    token = secrets.token_urlsafe(32)
+    try:
+        fd = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return token_file.read_text(encoding="utf-8").strip()
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(token + "\n")
     return token
 
 

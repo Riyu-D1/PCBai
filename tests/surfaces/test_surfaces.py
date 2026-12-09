@@ -123,3 +123,14 @@ def test_fastapi_project_registry_and_nested_routes(tmp_path: Path, monkeypatch)
     assert client.get(f"/projects/{key}/journal", headers=headers).json()["data"] == []
     assert client.get(f"/projects/{key}/schematic", headers=headers).text.startswith("(kicad_sch")
     assert client.get(f"/projects/{key}/board", headers=headers).text.startswith("(kicad_pcb")
+
+
+def test_generated_api_token_file_is_owner_only(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("PCBAI_API_TOKEN", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    from pcbai_api.app import api_token
+
+    token = api_token()
+    token_file = tmp_path / "home" / ".pcbai" / "api-token"
+    assert token
+    assert token_file.stat().st_mode & 0o777 == 0o600
