@@ -282,9 +282,12 @@ def test_flip_footprint_swaps_side_and_pad_layers(project_dir):
     pad_layers = first_child(pad, "layers")
     assert "B.Cu" in [str(x) for x in pad_layers[1:]]
     assert "F.Cu" not in [str(x) for x in pad_layers[1:]]
-    # pad x offsets mirrored
+    # KiCad's left/right flip keeps footprint-local X and negates Y;
+    # an unrotated rectangular pad gains a 180 degree orientation.
     pad_at = first_child(pad, "at")
-    assert float(pad_at[1]) == pytest.approx(0.8)
+    assert float(pad_at[1]) == pytest.approx(-0.8)
+    assert len(pad_at) > 3 and float(pad_at[3]) == pytest.approx(180.0)
+    assert position(fp) == (10.0, 10.0, 90.0)
     undo_last(project_dir)
     fp = footprint_by_ref(project_dir, "R1")
     assert str(first_child(fp, "layer")[1]) == "F.Cu"

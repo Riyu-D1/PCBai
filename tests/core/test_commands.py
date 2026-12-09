@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from pcbai_core.commands import (
     CommandError,
+    FlipFootprintCommand,
     MoveFootprintCommand,
     SetSymbolPropertyCommand,
     apply_command,
@@ -177,3 +178,35 @@ def test_move_footprint_moves_embedded_zone_and_undo_restores_it(tmp_path):
     assert moved[0] == ("31", "40.4")
     undo_last(tmp_path / "out")
     assert zone_points() == before
+
+
+def test_flip_footprint_matches_kicad_embedded_zone_semantics(tmp_path):
+    from pcbai_core.gen import generate
+    from pcbai_core.kicad.sexpr import children, first_child, parse_file
+
+    spec_text = Path("examples/esp32s3-usbc-breakout/spec.yaml").read_text(encoding="utf-8")
+    result = generate(spec_text, tmp_path / "out", route=False)
+    assert result.ok, result.errors
+    apply_command(tmp_path / "out", FlipFootprintCommand("U3"))
+    pcb_path = next((tmp_path / "out").glob("*.kicad_pcb"))
+    root = parse_file(pcb_path)[0]
+    fp = next(node for node in children(root, "footprint") if "ESP32-S3-WROOM-1" in str(node[1]))
+    assert first_child(fp, "at") == ["at", "45", "42.15", "180"]
+    assert str(first_child(fp, "layer")[1]) == "B.Cu"
+    points = []
+
+    def walk(item):
+        for child in item:
+            if isinstance(child, list):
+                if child and child[0] == "xy":
+                    points.append((str(child[1]), str(child[2])))
+                else:
+                    walk(child)
+
+    for zone in children(fp, "zone"):
+        walk(zone)
+    assert points[:4] == [("69", "35.4"), ("21", "35.4"), ("21", "14.4"), ("69", "14.4")]
+    undo_last(tmp_path / "out")
+    root = parse_file(pcb_path)[0]
+    fp = next(node for node in children(root, "footprint") if "ESP32-S3-WROOM-1" in str(node[1]))
+    assert str(first_child(fp, "layer")[1]) == "F.Cu"
