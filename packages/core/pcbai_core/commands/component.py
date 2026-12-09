@@ -1,0 +1,721 @@
+"""Component- and schematic-level commands: fields, DNP, parts, wires, labels."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from ..kicad.project import open_project
+from ..kicad.sexpr import Node, children, first_child, parse_file, write_file
+from .base import (
+    BaseCommand,
+    CommandError,
+    b,
+    deserialize_node,
+    find_footprint,
+    find_symbol,
+    get_property,
+    insert_at,
+    new_uuid,
+    num,
+    q,
+    remove_by_uuid,
+    serialize_node,
+    set_property,
+)
+
+# Keys that must not be mirrored onto the pcb footprint node: "Footprint" is
+# schematic-only metadata (the pcb's footprint link is the node head itself).
+SCH_ONLY_KEYS = {"Footprint", "Reference"}
+
+
+def _property_inverse(node: list[Node] | None, key: str) -> dict[str, Any] | None:
+    if node is None:
+        return None
+    existing = get_property(node, key)
+    return {"existed": existing is not None, "value": existing}
+
+
+def _restore_property(node: list[Node], key: str, state: dict[str, Any]) -> None:
+    set_property(node, key, state["value"] if state.get("existed") else None)
+
+
+class SetFieldCommand(BaseCommand):
+    """Set an arbitrary field/property on a component, in schematic and pcb.
+
+    The schematic symbol is the source of truth; user properties are mirrored
+    onto the pcb footprint when one exists for the reference (KiCad does the
+    same on schematic->pcb sync). Keys in SCH_ONLY_KEYS stay schematic-only.
+    """
+
+    type = "set_field"
+
+    def __init__(self, ref: str, key: str, value: str) -> None:
+        super().__init__()
+        self.ref = ref
+        self.key = key
+        self.value = value
+
+    def params(self) -> dict[str, Any]:
+        return {"ref": self.ref, "key": self.key, "value": self.value}
+
+    def _load(self, root: Path) -> tuple[Any, Any, Any, Any, Any]:
+        project = open_project(root)
+        sch_parsed = parse_file(project.sch_path)
+        pcb_parsed = parse_file(project.pcb_path)
+        sch_root = sch_parsed[0]
+        pcb_root = pcb_parsed[0]
+        assert isinstance(sch_root, list) and isinstance(pcb_root, list)
+        return project, sch_parsed, pcb_parsed, sch_root, pcb_root
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        _, _, _, sch_root, pcb_root = self._load(root)
+        symbol = find_symbol(sch_root, self.ref)
+        fp = find_footprint(pcb_root, self.ref)
+        if symbol is None and fp is None:
+            raise CommandError(f"no component with reference {self.ref}")
+        return {
+            "ref": self.ref,
+            "key": self.key,
+            "sch": _property_inverse(symbol, self.key),
+            "pcb": _property_inverse(fp, self.key) if self.key not in SCH_ONLY_KEYS else None,
+        }
+
+    def _write(self, root: Path, key: str, sch_state: dict[str, Any] | None, pcb_state: dict[str, Any] | None, forward_value: str | None = None) -> None:
+        project, sch_parsed, pcb_parsed, sch_root, pcb_root = self._load(root)
+        symbol = find_symbol(sch_root, self.ref)
+        fp = find_footprint(pcb_root, self.ref)
+        if symbol is None and fp is None:
+            raise CommandError(f"no component with reference {self.ref}")
+        changed_sch = changed_pcb = False
+        if sch_state is not None and symbol is not None:
+            if forward_value is not None:
+                set_property(symbol, key, forward_value)
+            else:
+                _restore_property(symbol, key, sch_state)
+            changed_sch = True
+        if key not in SCH_ONLY_KEYS and fp is not None:
+            if forward_value is not None:
+                set_property(fp, key, forward_value)
+            elif pcb_state is not None:
+                _restore_property(fp, key, pcb_state)
+            changed_pcb = True
+        if changed_sch:
+            write_file(project.sch_path, sch_parsed)
+        if changed_pcb:
+            write_file(project.pcb_path, pcb_parsed)
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        self._write(root, self.key, self.inverse.get("sch"), self.inverse.get("pcb"), forward_value=self.value)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("command has no recorded inverse")
+        self._write(root, self.inverse["key"], self.inverse.get("sch"), self.inverse.get("pcb"))
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SetFieldCommand:
+        cmd = cls(ref=params["ref"], key=params["key"], value=params["value"])
+        cmd.inverse = inverse
+        return cmd
+
+
+class SetValueCommand(SetFieldCommand):
+    """Set a component's Value field."""
+
+    type = "set_value"
+
+    def __init__(self, ref: str, value: str) -> None:
+        super().__init__(ref=ref, key="Value", value=value)
+
+    def params(self) -> dict[str, Any]:
+        return {"ref": self.ref, "value": self.value}
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SetValueCommand:
+        cmd = cls(ref=params["ref"], value=params["value"])
+        cmd.inverse = inverse
+        return cmd
+
+
+class AssignLcscCommand(SetFieldCommand):
+    """Assign an LCSC part number to a component."""
+
+    type = "assign_lcsc"
+
+    def __init__(self, ref: str, lcsc: str) -> None:
+        super().__init__(ref=ref, key="LCSC", value=lcsc)
+
+    @property
+    def lcsc(self) -> str:
+        return self.value
+
+    def params(self) -> dict[str, Any]:
+        return {"ref": self.ref, "lcsc": self.value}
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> AssignLcscCommand:
+        cmd = cls(ref=params["ref"], lcsc=params["lcsc"])
+        cmd.inverse = inverse
+        return cmd
+
+
+class SetFootprintPropCommand(SetFieldCommand):
+    """Set the Footprint field on the schematic symbol.
+
+    This is schematic-only by design: the pcb-side footprint link is the
+    footprint node itself and is re-synced from the netlist, never edited in
+    place (editing it would desynchronise geometry from the library part).
+    """
+
+    type = "set_footprint"
+
+    def __init__(self, ref: str, footprint: str) -> None:
+        super().__init__(ref=ref, key="Footprint", value=footprint)
+
+    def params(self) -> dict[str, Any]:
+        return {"ref": self.ref, "footprint": self.value}
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SetFootprintPropCommand:
+        cmd = cls(ref=params["ref"], footprint=params["footprint"])
+        cmd.inverse = inverse
+        return cmd
+
+
+class SetDnpCommand(BaseCommand):
+    """Mark a component do-not-populate in schematic and pcb."""
+
+    type = "set_dnp"
+
+    def __init__(self, ref: str, dnp: bool) -> None:
+        super().__init__()
+        self.ref = ref
+        self.dnp = bool(dnp)
+
+    def params(self) -> dict[str, Any]:
+        return {"ref": self.ref, "dnp": self.dnp}
+
+    def _sch_state(self, symbol: list[Node] | None) -> dict[str, Any] | None:
+        if symbol is None:
+            return None
+        node = first_child(symbol, "dnp")
+        if node is None:
+            return {"existed": False, "value": None}
+        value = str(node[1]) if len(node) > 1 else "yes"
+        return {"existed": True, "value": value}
+
+    def _pcb_state(self, fp: list[Node] | None) -> dict[str, Any] | None:
+        if fp is None:
+            return None
+        attr = first_child(fp, "attr")
+        tokens = [str(item) for item in attr[1:]] if attr is not None else []
+        return {"attr_existed": attr is not None, "tokens": tokens}
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        project = open_project(root)
+        sch_root = parse_file(project.sch_path)[0]
+        pcb_root = parse_file(project.pcb_path)[0]
+        assert isinstance(sch_root, list) and isinstance(pcb_root, list)
+        symbol = find_symbol(sch_root, self.ref)
+        fp = find_footprint(pcb_root, self.ref)
+        if symbol is None and fp is None:
+            raise CommandError(f"no component with reference {self.ref}")
+        return {
+            "ref": self.ref,
+            "sch": self._sch_state(symbol),
+            "pcb": self._pcb_state(fp),
+        }
+
+    def _write(self, root: Path, dnp: bool | None, inverse: dict[str, Any] | None) -> None:
+        project = open_project(root)
+        sch_parsed = parse_file(project.sch_path)
+        pcb_parsed = parse_file(project.pcb_path)
+        sch_root = sch_parsed[0]
+        pcb_root = pcb_parsed[0]
+        assert isinstance(sch_root, list) and isinstance(pcb_root, list)
+        symbol = find_symbol(sch_root, self.ref)
+        fp = find_footprint(pcb_root, self.ref)
+        if symbol is None and fp is None:
+            raise CommandError(f"no component with reference {self.ref}")
+
+        if symbol is not None:
+            for node in children(symbol, "dnp"):
+                symbol.remove(node)
+            if inverse is not None:
+                state = inverse.get("sch")
+                if state and state.get("existed"):
+                    symbol.append([b("dnp"), b(str(state["value"]))])
+            else:
+                symbol.append([b("dnp"), b("yes" if dnp else "no")])
+            write_file(project.sch_path, sch_parsed)
+
+        if fp is not None:
+            attr = first_child(fp, "attr")
+            if inverse is not None:
+                state = inverse.get("pcb")
+                if state is not None:
+                    if attr is not None:
+                        fp.remove(attr)
+                    if state.get("attr_existed") or state.get("tokens"):
+                        fp.append([b("attr"), *[b(t) for t in state.get("tokens", [])]])
+            else:
+                tokens = [str(item) for item in attr[1:]] if attr is not None else []
+                tokens = [t for t in tokens if t != "dnp"]
+                if dnp:
+                    tokens.append("dnp")
+                if attr is not None:
+                    fp.remove(attr)
+                if tokens:
+                    fp.append([b("attr"), *[b(t) for t in tokens]])
+            write_file(project.pcb_path, pcb_parsed)
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        self._write(root, self.dnp, None)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("command has no recorded inverse")
+        self._write(root, None, self.inverse)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SetDnpCommand:
+        cmd = cls(ref=params["ref"], dnp=bool(params.get("dnp", True)))
+        cmd.inverse = inverse
+        return cmd
+
+
+class SwapPartCommand(BaseCommand):
+    """Swap a component to a different part: LCSC plus optional value/footprint.
+
+    One journal entry covers the whole swap so a single undo restores the
+    original part completely.
+    """
+
+    type = "swap_part"
+
+    def __init__(self, ref: str, lcsc: str, value: str | None = None, footprint: str | None = None) -> None:
+        super().__init__()
+        self.ref = ref
+        self.lcsc = lcsc
+        self.value = value
+        self.footprint = footprint
+
+    def params(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"ref": self.ref, "lcsc": self.lcsc}
+        if self.value is not None:
+            out["value"] = self.value
+        if self.footprint is not None:
+            out["footprint"] = self.footprint
+        return out
+
+    def _writes(self) -> dict[str, str]:
+        writes = {"LCSC": self.lcsc}
+        if self.value is not None:
+            writes["Value"] = self.value
+        if self.footprint is not None:
+            writes["Footprint"] = self.footprint
+        return writes
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        project = open_project(root)
+        sch_root = parse_file(project.sch_path)[0]
+        pcb_root = parse_file(project.pcb_path)[0]
+        assert isinstance(sch_root, list) and isinstance(pcb_root, list)
+        symbol = find_symbol(sch_root, self.ref)
+        fp = find_footprint(pcb_root, self.ref)
+        if symbol is None and fp is None:
+            raise CommandError(f"no component with reference {self.ref}")
+        prior: dict[str, Any] = {}
+        for key in self._writes():
+            prior[key] = {
+                "sch": _property_inverse(symbol, key),
+                "pcb": _property_inverse(fp, key) if key not in SCH_ONLY_KEYS else None,
+            }
+        return {"ref": self.ref, "prior": prior}
+
+    def _run(self, root: Path, forward: bool) -> None:
+        project = open_project(root)
+        sch_parsed = parse_file(project.sch_path)
+        pcb_parsed = parse_file(project.pcb_path)
+        sch_root = sch_parsed[0]
+        pcb_root = pcb_parsed[0]
+        assert isinstance(sch_root, list) and isinstance(pcb_root, list)
+        symbol = find_symbol(sch_root, self.ref)
+        fp = find_footprint(pcb_root, self.ref)
+        if symbol is None and fp is None:
+            raise CommandError(f"no component with reference {self.ref}")
+        writes = self._writes()
+        for key, new_value in writes.items():
+            if forward:
+                if symbol is not None:
+                    set_property(symbol, key, new_value)
+                if key not in SCH_ONLY_KEYS and fp is not None:
+                    set_property(fp, key, new_value)
+            else:
+                prior = self.inverse["prior"][key]  # type: ignore[index]
+                if symbol is not None and prior.get("sch") is not None:
+                    _restore_property(symbol, key, prior["sch"])
+                if key not in SCH_ONLY_KEYS and fp is not None and prior.get("pcb") is not None:
+                    _restore_property(fp, key, prior["pcb"])
+        write_file(project.sch_path, sch_parsed)
+        write_file(project.pcb_path, pcb_parsed)
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        self._run(root, forward=True)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("command has no recorded inverse")
+        self._run(root, forward=False)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SwapPartCommand:
+        cmd = cls(
+            ref=params["ref"],
+            lcsc=params["lcsc"],
+            value=params.get("value"),
+            footprint=params.get("footprint"),
+        )
+        cmd.inverse = inverse
+        return cmd
+
+
+class AddComponentCommand(BaseCommand):
+    """Add a schematic symbol instance for a new component.
+
+    The pcb footprint is *not* added here on purpose: pcb placement derives
+    from netlist sync, so generation adds the symbol first and the footprint
+    appears when the netlist is applied to the pcb.
+    """
+
+    type = "add_component"
+
+    def __init__(
+        self,
+        ref: str,
+        lib_id: str,
+        value: str,
+        x: float,
+        y: float,
+        rotation: float = 0.0,
+        footprint: str | None = None,
+        lcsc: str | None = None,
+        dnp: bool = False,
+        fields: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__()
+        self.ref = ref
+        self.lib_id = lib_id
+        self.value = value
+        self.x = x
+        self.y = y
+        self.rotation = rotation
+        self.footprint = footprint
+        self.lcsc = lcsc
+        self.dnp = dnp
+        self.fields = fields or {}
+
+    def params(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "ref": self.ref,
+            "lib_id": self.lib_id,
+            "value": self.value,
+            "x": self.x,
+            "y": self.y,
+            "rotation": self.rotation,
+            "dnp": self.dnp,
+        }
+        if self.footprint:
+            out["footprint"] = self.footprint
+        if self.lcsc:
+            out["lcsc"] = self.lcsc
+        if self.fields:
+            out["fields"] = dict(self.fields)
+        return out
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        project = open_project(root)
+        sch_root = parse_file(project.sch_path)[0]
+        assert isinstance(sch_root, list)
+        if find_symbol(sch_root, self.ref) is not None:
+            raise CommandError(f"component {self.ref} already exists in the schematic")
+        return {"ref": self.ref, "sch_uuid": None}
+
+    def _symbol_node(self, uuid: str) -> list[Node]:
+        node: list[Node] = [
+            b("symbol"),
+            [b("lib_id"), q(self.lib_id)],
+            [b("at"), num(self.x), num(self.y), num(self.rotation)],
+            [b("unit"), b("1")],
+            [b("in_bom"), b("yes")],
+            [b("on_board"), b("yes")],
+        ]
+        if self.dnp:
+            node.append([b("dnp"), b("yes")])
+        node.append([b("uuid"), q(uuid)])
+        node.append([b("property"), q("Reference"), q(self.ref), [b("at"), num(self.x), num(self.y - 2), num(0)]])
+        node.append([b("property"), q("Value"), q(self.value), [b("at"), num(self.x), num(self.y + 2), num(0)]])
+        if self.footprint:
+            node.append([b("property"), q("Footprint"), q(self.footprint), [b("at"), num(self.x), num(self.y + 4), num(0)]])
+        if self.lcsc:
+            node.append([b("property"), q("LCSC"), q(self.lcsc)])
+        for key, value in self.fields.items():
+            node.append([b("property"), q(key), q(value)])
+        return node
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        project = open_project(root)
+        parsed = parse_file(project.sch_path)
+        sch_root = parsed[0]
+        assert isinstance(sch_root, list)
+        if find_symbol(sch_root, self.ref) is not None:
+            raise CommandError(f"component {self.ref} already exists in the schematic")
+        uuid = self.inverse.get("sch_uuid") or new_uuid()
+        self.inverse["sch_uuid"] = uuid
+        sheet_instances = first_child(sch_root, "sheet_instances")
+        index = sch_root.index(sheet_instances) if sheet_instances is not None else len(sch_root)
+        insert_at(sch_root, index, self._symbol_node(uuid))
+        write_file(project.sch_path, parsed)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None or not self.inverse.get("sch_uuid"):
+            raise CommandError("command has no recorded inverse")
+        project = open_project(root)
+        parsed = parse_file(project.sch_path)
+        sch_root = parsed[0]
+        assert isinstance(sch_root, list)
+        if not remove_by_uuid(sch_root, "symbol", self.inverse["sch_uuid"]):
+            raise CommandError(f"cannot undo add_component: symbol uuid {self.inverse['sch_uuid']} not found")
+        write_file(project.sch_path, parsed)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> AddComponentCommand:
+        cmd = cls(
+            ref=params["ref"],
+            lib_id=params["lib_id"],
+            value=params["value"],
+            x=float(params["x"]),
+            y=float(params["y"]),
+            rotation=float(params.get("rotation") or 0.0),
+            footprint=params.get("footprint"),
+            lcsc=params.get("lcsc"),
+            dnp=bool(params.get("dnp", False)),
+            fields=params.get("fields"),
+        )
+        cmd.inverse = inverse
+        return cmd
+
+
+class RemoveComponentCommand(BaseCommand):
+    """Remove a component's schematic symbol and pcb footprint (if present)."""
+
+    type = "remove_component"
+
+    def __init__(self, ref: str) -> None:
+        super().__init__()
+        self.ref = ref
+
+    def params(self) -> dict[str, Any]:
+        return {"ref": self.ref}
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        project = open_project(root)
+        sch_root = parse_file(project.sch_path)[0]
+        pcb_root = parse_file(project.pcb_path)[0]
+        assert isinstance(sch_root, list) and isinstance(pcb_root, list)
+        symbol = find_symbol(sch_root, self.ref)
+        fp = find_footprint(pcb_root, self.ref)
+        if symbol is None and fp is None:
+            raise CommandError(f"no component with reference {self.ref}")
+        inverse: dict[str, Any] = {"ref": self.ref, "sch": None, "pcb": None}
+        if symbol is not None:
+            inverse["sch"] = {"node": serialize_node(symbol), "index": sch_root.index(symbol)}
+        if fp is not None:
+            inverse["pcb"] = {"node": serialize_node(fp), "index": pcb_root.index(fp)}
+        return inverse
+
+    def _remove(self, root: Path) -> None:
+        project = open_project(root)
+        sch_parsed = parse_file(project.sch_path)
+        pcb_parsed = parse_file(project.pcb_path)
+        sch_root = sch_parsed[0]
+        pcb_root = pcb_parsed[0]
+        assert isinstance(sch_root, list) and isinstance(pcb_root, list)
+        symbol = find_symbol(sch_root, self.ref)
+        fp = find_footprint(pcb_root, self.ref)
+        if symbol is None and fp is None:
+            raise CommandError(f"no component with reference {self.ref}")
+        if symbol is not None:
+            sch_root.remove(symbol)
+            write_file(project.sch_path, sch_parsed)
+        if fp is not None:
+            pcb_root.remove(fp)
+            write_file(project.pcb_path, pcb_parsed)
+
+    def _restore(self, root: Path) -> None:
+        assert self.inverse is not None
+        project = open_project(root)
+        if self.inverse.get("sch"):
+            sch_parsed = parse_file(project.sch_path)
+            sch_root = sch_parsed[0]
+            assert isinstance(sch_root, list)
+            state = self.inverse["sch"]
+            insert_at(sch_root, int(state["index"]), deserialize_node(state["node"]))
+            write_file(project.sch_path, sch_parsed)
+        if self.inverse.get("pcb"):
+            pcb_parsed = parse_file(project.pcb_path)
+            pcb_root = pcb_parsed[0]
+            assert isinstance(pcb_root, list)
+            state = self.inverse["pcb"]
+            insert_at(pcb_root, int(state["index"]), deserialize_node(state["node"]))
+            write_file(project.pcb_path, pcb_parsed)
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        self._remove(root)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("command has no recorded inverse")
+        self._restore(root)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> RemoveComponentCommand:
+        cmd = cls(ref=params["ref"])
+        cmd.inverse = inverse
+        return cmd
+
+
+def _remove_nodes_by_uuid(root: Path, file_attr: str, node_type: str, uuids: list[str]) -> None:
+    project = open_project(root)
+    path = getattr(project, file_attr)
+    parsed = parse_file(path)
+    root_node = parsed[0]
+    assert isinstance(root_node, list)
+    missing = [u for u in uuids if not remove_by_uuid(root_node, node_type, u)]
+    if missing:
+        raise CommandError(f"cannot undo: {node_type} node(s) with uuid {missing} not found")
+    write_file(path, parsed)
+
+
+class WireCommand(BaseCommand):
+    """Place wire segment(s) on the schematic between consecutive points."""
+
+    type = "wire"
+
+    def __init__(self, points: list[list[float]]) -> None:
+        super().__init__()
+        if len(points) < 2:
+            raise CommandError("wire needs at least two points")
+        self.points = [[float(x), float(y)] for x, y in points]
+
+    def params(self) -> dict[str, Any]:
+        return {"points": [list(p) for p in self.points]}
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        return {"uuids": []}
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        project = open_project(root)
+        parsed = parse_file(project.sch_path)
+        sch_root = parsed[0]
+        assert isinstance(sch_root, list)
+        uuids: list[str] = self.inverse.get("uuids") or []
+        if not uuids:
+            uuids = [new_uuid() for _ in range(len(self.points) - 1)]
+            self.inverse["uuids"] = uuids
+        sheet_instances = first_child(sch_root, "sheet_instances")
+        index = sch_root.index(sheet_instances) if sheet_instances is not None else len(sch_root)
+        for seg_index, (start, end) in enumerate(zip(self.points, self.points[1:], strict=False)):
+            wire: list[Node] = [
+                b("wire"),
+                [b("pts"), [b("xy"), num(start[0]), num(start[1])], [b("xy"), num(end[0]), num(end[1])]],
+                [b("stroke"), [b("width"), num(0)], [b("type"), b("default")]],
+                [b("uuid"), q(uuids[seg_index])],
+            ]
+            insert_at(sch_root, index + seg_index, wire)
+        write_file(project.sch_path, parsed)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None or not self.inverse.get("uuids"):
+            raise CommandError("command has no recorded inverse")
+        _remove_nodes_by_uuid(root, "sch_path", "wire", list(self.inverse["uuids"]))
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> WireCommand:
+        cmd = cls(points=[[float(x), float(y)] for x, y in params["points"]])
+        cmd.inverse = inverse
+        return cmd
+
+
+class LabelCommand(BaseCommand):
+    """Place a net label on the schematic."""
+
+    type = "label"
+
+    def __init__(self, text: str, x: float, y: float, rotation: float = 0.0) -> None:
+        super().__init__()
+        if not text:
+            raise CommandError("label text must not be empty")
+        self.text = text
+        self.x = x
+        self.y = y
+        self.rotation = rotation
+
+    def params(self) -> dict[str, Any]:
+        return {"text": self.text, "x": self.x, "y": self.y, "rotation": self.rotation}
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        return {"uuid": None}
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        project = open_project(root)
+        parsed = parse_file(project.sch_path)
+        sch_root = parsed[0]
+        assert isinstance(sch_root, list)
+        uuid = self.inverse.get("uuid") or new_uuid()
+        self.inverse["uuid"] = uuid
+        # Schematic at nodes require the rotation token even when it is 0;
+        # omitting it makes KiCad fail to load the file.
+        at_node: list[Node] = [b("at"), num(self.x), num(self.y), num(self.rotation)]
+        label: list[Node] = [
+            b("label"),
+            q(self.text),
+            at_node,
+            [b("effects"), [b("font"), [b("size"), num(1.27), num(1.27)], [b("thickness"), num(0.15)]]],
+            [b("uuid"), q(uuid)],
+        ]
+        sheet_instances = first_child(sch_root, "sheet_instances")
+        index = sch_root.index(sheet_instances) if sheet_instances is not None else len(sch_root)
+        insert_at(sch_root, index, label)
+        write_file(project.sch_path, parsed)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None or not self.inverse.get("uuid"):
+            raise CommandError("command has no recorded inverse")
+        _remove_nodes_by_uuid(root, "sch_path", "label", [self.inverse["uuid"]])
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> LabelCommand:
+        cmd = cls(
+            text=params["text"],
+            x=float(params["x"]),
+            y=float(params["y"]),
+            rotation=float(params.get("rotation") or 0.0),
+        )
+        cmd.inverse = inverse
+        return cmd

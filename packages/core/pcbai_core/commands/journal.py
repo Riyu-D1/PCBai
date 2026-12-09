@@ -139,3 +139,42 @@ def undo_last(root: Path, actor: str = "agent:unknown") -> JournalEntry:
 def iter_entries(root: Path) -> Iterator[dict[str, Any]]:
     for entry in read_journal(root):
         yield entry.model_dump(mode="json")
+
+
+def undo_command(root: Path, command_id: str | None = None, actor: str = "agent:unknown") -> dict[str, Any]:
+    """Undo one command and return the undo entry as JSON-ready data.
+
+    With no ``command_id`` this undoes the most recent undoable command. A
+    specific command can only be undone when it is the most recent un-undone
+    one; undoing out of order would corrupt inverse chains, so that case is a
+    structured error rather than a fake success.
+    """
+    if hasattr(root, "path"):
+        root = Path(root.path)  # accept a Project object as well as a path
+    root = Path(root)
+    if command_id is None:
+        entry = undo_last(root, actor=actor)
+        return entry.model_dump(mode="json")
+    entries = read_journal(root)
+    undone_ids = {
+        str(item.command.params.get("undone_command_id"))
+        for item in entries
+        if item.result == "ok" and item.command.type == "undo"
+    }
+    undoable = [
+        item
+        for item in entries
+        if item.result == "ok" and item.command.type != "undo" and item.command.id not in undone_ids
+    ]
+    target = next((item for item in entries if item.command.id == command_id), None)
+    if target is None:
+        raise JournalError(f"no journal entry with command id {command_id}")
+    if target.command.id in undone_ids:
+        raise JournalError(f"command {command_id} was already undone")
+    if not undoable or undoable[-1].command.id != command_id:
+        raise JournalError(
+            f"command {command_id} is not the most recent undoable command; "
+            "undo newer commands first so inverse chains stay consistent"
+        )
+    entry = undo_last(root, actor=actor)
+    return entry.model_dump(mode="json")
