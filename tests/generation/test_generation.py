@@ -614,6 +614,10 @@ def test_generated_example_pinmap_uses_real_mcu_ref_and_pin_names():
     rows = build_pinmap(graph)
     assert infer_mcu_ref(graph) == "U3"
     by_net = {row["net"]: row for row in rows}
-    assert by_net["i2c_sda"]["pin"] == "12"
-    assert by_net["i2c_sda"]["pin_name"] == "IO8"
+    assert by_net["hdr2_IO8"]["pin"] == "12"
+    assert by_net["hdr2_IO8"]["pin_name"] == "IO8"
+    assert by_net["hdr2_IO9"]["pin_name"] == "IO9"
     assert by_net["mcu_USB_D+"]["pin_name"] == "USB_D+"
+    psram_rows = [row for row in rows if row["pin_name"] in {"IO35", "IO36", "IO37"}]
+    assert psram_rows
+    assert all(row["net"].startswith("unconnected-") for row in psram_rows)
