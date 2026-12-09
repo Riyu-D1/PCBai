@@ -14,6 +14,7 @@ import json
 import os
 import re
 import secrets
+import threading
 from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -32,6 +33,15 @@ from pcbai_core.parts.select import PartsProviderError
 from pydantic import BaseModel
 
 app = FastAPI(title="PCBai local API", version="0.1.0")
+
+_ROUTE_LOCKS: dict[str, threading.Lock] = {}
+_ROUTE_LOCKS_GUARD = threading.Lock()
+
+
+def route_lock_for(path: Path) -> threading.Lock:
+    key = str(path.resolve())
+    with _ROUTE_LOCKS_GUARD:
+        return _ROUTE_LOCKS.setdefault(key, threading.Lock())
 
 
 def serialize(value: Any) -> Any:
@@ -962,7 +972,8 @@ def route_board(path: str, router: str = "auto") -> JSONResponse:
 
         p = project(path)
         command = RouteNetCommand(router=router)
-        entry = apply_command(p.path, command, actor="human:api")
+        with route_lock_for(p.path):
+            entry = apply_command(p.path, command, actor="human:api")
         result = dict(command.result or {})
         result["journal_entry_id"] = entry.command.id
         return result
