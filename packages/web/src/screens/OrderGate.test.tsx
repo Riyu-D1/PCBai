@@ -8,7 +8,7 @@ vi.mock("../api/client", async () => {
   const actual = await vi.importActual("../api/client");
   return {
     ...actual,
-    api: { getGate: vi.fn() },
+    api: { getGate: vi.fn(), getGateStatus: vi.fn(), signGate: vi.fn(), getProject: vi.fn(), saveVisualCheck: vi.fn() },
   };
 });
 
@@ -61,11 +61,14 @@ afterEach(() => vi.clearAllMocks());
 describe("OrderGate screen", () => {
   it("renders gate status and blocking findings", async () => {
     vi.mocked(api.getGate).mockResolvedValue(gateReport);
+    vi.mocked(api.getGateStatus).mockResolvedValue({ status: "blocked", signed_off: false, invalidated_by: null });
+    vi.mocked(api.getProject).mockResolvedValue({ path: "demo", name: "demo", kicad_version: 10, sch_path: "", pcb_path: "", pro_path: "", pcbai_yaml: {} });
     renderScreen();
     await waitFor(() =>
       expect(screen.getByTestId("gate-status")).toHaveTextContent("blocked"),
     );
     expect(screen.getByText("Pin not connected")).toBeInTheDocument();
     expect(screen.getByText("Connect the pin")).toBeInTheDocument();
+    expect(screen.getByTestId("signoff-button")).toBeDisabled();
   });
 });

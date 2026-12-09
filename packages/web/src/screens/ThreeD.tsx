@@ -1,130 +1,172 @@
 import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { useProject } from "../App";
-import { api } from "../api/client";
-import { Async, EmptyState } from "../components/states";
+import { api, ApiError, fetchAuthorized } from "../api/client";
+import { EmptyState } from "../components/states";
 
-// 3D board view. We render the board outline and component bounding boxes
-// from the real design graph (placements) using three.js — no fabricated
-// geometry. If three.js is unavailable, we show a labelled empty state.
-
-function useThree() {
-  const [mod, setMod] = useState<typeof import("three") | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    import("three")
-      .then(setMod)
-      .catch(() => setFailed(true));
-  }, []);
-  return { THREE: mod, failed };
-}
+type Status = "loading" | "ready" | "missing" | "error";
 
 export default function ThreeD() {
   const project = useProject();
   const hostRef = useRef<HTMLDivElement>(null);
-  const { THREE, failed } = useThree();
-  const [graph, setGraph] = useState<import("../api/types").DesignGraph | null>(
-    null,
-  );
-  const [graphError, setGraphError] = useState<Error | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const [status, setStatus] = useState<Status>("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [highlightRef, setHighlightRef] = useState("");
+  const [highlightMessage, setHighlightMessage] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    if (!project) return;
-    api
-      .getGraph(project)
-      .then(setGraph)
-      .catch((e) => setGraphError(e));
-  }, [project]);
+    if (!project || !hostRef.current) return;
+    let cancelled = false;
+    let renderer: THREE.WebGLRenderer | null = null;
+    let controls: OrbitControls | null = null;
+    let frame = 0;
+    setStatus("loading");
+    setError(null);
 
-  useEffect(() => {
-    if (!THREE || !graph || !hostRef.current) return;
-    const host = hostRef.current;
-    const width = host.clientWidth;
-    const height = host.clientHeight;
+    (async () => {
+      try {
+        const response = await fetchAuthorized(api.modelUrl(project));
+        const buffer = await response.arrayBuffer();
+        if (cancelled || !hostRef.current) return;
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0c0e11);
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 2000);
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(width, height);
-    host.innerHTML = "";
-    host.appendChild(renderer.domElement);
+        const host = hostRef.current;
+        const width = host.clientWidth || 800;
+        const height = host.clientHeight || 480;
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0c0e11);
+        const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 5000);
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(width, height);
+        host.innerHTML = "";
+        host.appendChild(renderer.domElement);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+        const directional = new THREE.DirectionalLight(0xffffff, 1.1);
+        directional.position.set(60, -80, 120);
+        scene.add(directional);
 
-    const placements = Object.values(graph.placements);
-    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-    const dir = new THREE.DirectionalLight(0xffffff, 0.6);
-    dir.position.set(50, 80, 100);
-    scene.add(dir);
+        const loader = new GLTFLoader();
+        const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+          loader.parse(buffer, "", resolve, reject);
+        });
+        scene.add(gltf.scene);
+        const bounds = new THREE.Box3().setFromObject(gltf.scene);
+        const center = bounds.getCenter(new THREE.Vector3());
+        const size = bounds.getSize(new THREE.Vector3());
+        const radius = Math.max(size.x, size.y, size.z, 20);
+        camera.position.set(center.x + radius * 0.7, center.y - radius, center.z + radius * 0.8);
+        camera.lookAt(center);
+        controls = new OrbitControls(camera, renderer.domElement);
+        controls.target.copy(center);
+        controls.update();
+        cameraRef.current = camera;
+        controlsRef.current = controls;
+        sceneRef.current = scene;
 
-    // Board slab sized to the extents of real placements. If there are no
-    // placements, there is nothing real to render — leave the scene empty.
-    const boxMat = new THREE.MeshLambertMaterial({ color: 0x888888 });
-    let maxX = 0;
-    let maxY = 0;
-    for (const p of placements) {
-      maxX = Math.max(maxX, Math.abs(p.x_mm));
-      maxY = Math.max(maxY, Math.abs(p.y_mm));
-    }
-    if (placements.length > 0) {
-      const slabW = maxX * 2 + 20;
-      const slabH = maxY * 2 + 20;
-      const slab = new THREE.Mesh(
-        new THREE.BoxGeometry(slabW, slabH, 1.6),
-        new THREE.MeshLambertMaterial({ color: 0x1d5c2e }),
-      );
-      slab.position.z = -0.8;
-      scene.add(slab);
-
-      for (const p of placements) {
-        const box = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 2), boxMat);
-        box.position.set(p.x_mm, -p.y_mm, 1.6);
-        box.rotation.z = (p.rotation_deg * Math.PI) / 180;
-        scene.add(box);
+        const animate = () => {
+          if (cancelled || !renderer) return;
+          controls?.update();
+          renderer.render(scene, camera);
+          frame = requestAnimationFrame(animate);
+        };
+        animate();
+        setStatus("ready");
+      } catch (exc) {
+        if (cancelled) return;
+        const messageText = exc instanceof Error ? exc.message : "3D model failed to load";
+        if ((exc instanceof ApiError && exc.status === 404) || messageText.includes("404")) {
+          setStatus("missing");
+        } else {
+          setStatus("error");
+          setError(messageText);
+        }
       }
-      const dist = Math.max(slabW, slabH) * 1.1 + 30;
-      camera.position.set(0, -dist * 0.7, dist * 0.7);
-      camera.lookAt(0, 0, 0);
-    } else {
-      camera.position.set(0, -80, 80);
-      camera.lookAt(0, 0, 0);
-    }
+    })();
 
-    renderer.render(scene, camera);
     return () => {
-      renderer.dispose();
-      host.innerHTML = "";
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      controls?.dispose();
+      renderer?.dispose();
+      if (hostRef.current) hostRef.current.innerHTML = "";
     };
-  }, [THREE, graph]);
+  }, [project, reload]);
+
+  function preset(view: "top" | "bottom" | "iso") {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    const target = controls.target.clone();
+    const radius = Math.max(60, camera.position.distanceTo(target));
+    if (view === "top") camera.position.set(target.x, target.y, target.z + radius);
+    if (view === "bottom") camera.position.set(target.x, target.y, target.z - radius);
+    if (view === "iso") camera.position.set(target.x + radius * 0.7, target.y - radius * 0.7, target.z + radius * 0.7);
+    camera.lookAt(target);
+    controls.update();
+  }
+
+  function highlight() {
+    const scene = sceneRef.current;
+    if (!scene || !highlightRef.trim()) return;
+    const needle = highlightRef.trim().toLowerCase();
+    let matched = 0;
+    scene.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      if (material?.emissive) material.emissive.setHex(0x000000);
+      if (object.name.toLowerCase().includes(needle)) {
+        matched += 1;
+        if (material?.emissive) material.emissive.setHex(0x444400);
+      }
+    });
+    setHighlightMessage(matched ? `Highlighted ${matched} mesh(es) named for ${highlightRef}.` : `No GLB mesh name contains ${highlightRef}; the exported model does not expose that reference.`);
+  }
+
+  async function exportModel() {
+    if (!project) return;
+    setError(null);
+    try {
+      await api.export3dModel(project);
+      setReload((value) => value + 1);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "GLB export failed");
+    }
+  }
 
   if (!project) return null;
-  if (failed) {
-    return (
-      <div>
-        <h1>3D</h1>
-        <EmptyState
-          title="3D viewer unavailable"
-          hint="The three.js package is not installed. Run npm install in packages/web to enable it."
-        />
-      </div>
-    );
-  }
-  if (graphError) {
-    return (
-      <div>
-        <h1>3D</h1>
-        <EmptyState title="Could not load design graph" hint={graphError.message} />
-      </div>
-    );
-  }
   return (
     <div>
       <h1>3D</h1>
-      {graph && Object.keys(graph.placements).length === 0 ? (
-        <EmptyState
-          title="No placements to render"
-          hint="The design graph has no placed components yet; there is nothing real to show in 3D."
-        />
+      {status === "missing" ? (
+        <div>
+          <EmptyState
+            title="board.glb is missing"
+            hint="No exported GLB artifact exists for this project. Export uses kicad-cli pcb export glb with substituted models, tracks and zones; it is not fabricated by the web app."
+          />
+          <button type="button" onClick={exportModel}>Export board.glb with kicad-cli</button>
+          {error && <p role="alert">{error}</p>}
+        </div>
+      ) : status === "error" ? (
+        <EmptyState title="3D model failed to load" hint={error ?? "unknown loader error"} />
       ) : (
-        <div ref={hostRef} className="viewer-frame" data-testid="three-viewer" />
+        <div>
+          <div className="button-row">
+            <button type="button" onClick={() => preset("top")}>Top</button>
+            <button type="button" onClick={() => preset("bottom")}>Bottom</button>
+            <button type="button" onClick={() => preset("iso")}>Iso</button>
+            <input aria-label="Highlight reference" value={highlightRef} onChange={(event) => setHighlightRef(event.target.value)} placeholder="Ref, e.g. U1" />
+            <button type="button" onClick={highlight}>Highlight</button>
+          </div>
+          {highlightMessage && <p role="status">{highlightMessage}</p>}
+          <div ref={hostRef} className="viewer-frame" data-testid="three-viewer" />
+          <p className="muted">Missing 3D model reporting is unavailable because the GLB does not preserve a reliable per-footprint model-source manifest.</p>
+        </div>
       )}
     </div>
   );

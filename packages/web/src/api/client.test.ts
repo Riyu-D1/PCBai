@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, ApiUnavailable } from "./client";
+import { api, ApiError, ApiUnavailable, fetchAuthorized } from "./client";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -76,6 +76,20 @@ describe("api client", () => {
     await expect(hasSession()).resolves.toBe(true);
     expect(mockFetch).toHaveBeenCalledWith(
       "/api/auth/session",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer saved-token" },
+      }),
+    );
+    window.localStorage.removeItem("pcbai-api-token");
+  });
+
+
+  it("fetches protected artifacts with the bearer token", async () => {
+    window.localStorage.setItem("pcbai-api-token", "saved-token");
+    mockFetch.mockResolvedValueOnce(new Response("artifact", { status: 200 }));
+    await fetchAuthorized(api.artifactUrl("demo", "bom_csv"));
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/projects/demo/artifacts/bom_csv",
       expect.objectContaining({
         headers: { Authorization: "Bearer saved-token" },
       }),
