@@ -175,6 +175,7 @@ jobs:
         run: node scripts/validate-gate-signoff.mjs
 
       - name: Upload web screenshots
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: web-screenshots
