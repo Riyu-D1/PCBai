@@ -84,7 +84,7 @@ export default function BomParts() {
                 <input type="checkbox" checked={showUnfittedOnly} onChange={(event) => setShowUnfittedOnly(event.target.checked)} /> Show unfitted/problem lines only
               </label>
               {notice && <p role="status">{notice}</p>}
-              <table data-testid="bom-table">
+              <div className="table-scroll"><table data-testid="bom-table">
                 <thead>
                   <tr>
                     <th>Designators</th>
@@ -124,7 +124,7 @@ export default function BomParts() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
               {rows.length === 0 && <EmptyState title="No unfitted lines" hint="Every BOM line is currently fitted according to the available provider data." />}
             </div>
           );

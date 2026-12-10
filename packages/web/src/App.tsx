@@ -196,8 +196,9 @@ function ProjectLayout() {
           <div className="app-topbar">
             <div className="topbar-title">
               <strong>{project?.name ?? name}</strong>
-              <span className="topbar-meta">KiCad {project?.kicad_version ?? "unknown"}</span>
-              <Pill tone={statusTone(gateStatus)}>{gateStatus ? gateStatus.replace(/_/g, " ") : "gate not run"}</Pill>
+              <span className="topbar-meta">KiCad {project ? (project.kicad_version ?? "unknown") : "…"}</span>
+              <span className="topbar-meta">{project?.git?.present ? `${project.git.branch ?? "git"} · ${project.git.dirty ? "dirty" : project.git.dirty === false ? "clean" : "unknown"}` : project ? "no git repo" : "git …"}</span>
+              <Pill tone={statusTone(gateStatus)}>{gateStatus ? gateStatus.replace(/_/g, " ") : "checking gate…"}</Pill>
             </div>
             <div className="topbar-actions">
               <Button type="button" size="sm" variant="ghost" onClick={undo} disabled={busy !== null}><Undo2 aria-hidden /> Undo</Button>
@@ -229,6 +230,9 @@ function ProjectLayout() {
 }
 
 export default function App() {
+  useEffect(() => {
+    document.documentElement.dataset.theme = initialTheme();
+  }, []);
   return (
     <AuthGate>
       <Routes>

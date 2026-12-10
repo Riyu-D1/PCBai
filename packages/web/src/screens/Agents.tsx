@@ -30,7 +30,7 @@ export default function Agents() {
               </div>
               <div className="card">
                 <strong>Journal actors</strong>
-                <p>{agents.actors.length === 0 ? "No journal entries" : `${agents.actors.length} actors / ${agents.journal.length} entries`}</p>
+                <p>{agents.actors.length === 0 ? "No journal entries" : `${agents.actors.length} actors / ${agents.journal_entry_count ?? agents.journal.length} entries`}</p>
               </div>
               <div className="card">
                 <strong>Pending human questions</strong>
@@ -41,7 +41,7 @@ export default function Agents() {
             <div className="card">
               <h2>Specialist brief</h2>
               <button type="button" onClick={() => void copyBrief(agents.brief)}>{copied ? "Copied" : "Copy brief"}</button>
-              <pre className="plan-markdown" data-testid="agent-brief">{agents.brief}</pre>
+              <pre className="plan-markdown" data-testid="agent-brief">{agents.display_brief ?? agents.brief}</pre>
             </div>
 
             <div className="card">
