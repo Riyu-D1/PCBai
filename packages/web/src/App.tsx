@@ -42,6 +42,10 @@ export function useProject(): string | null {
   return useContext(ProjectContext);
 }
 
+if (typeof document !== "undefined") {
+  document.documentElement.dataset.theme = initialTheme();
+}
+
 const NAV = [
   { to: "overview", label: "Overview", icon: LayoutDashboard },
   { to: "schematic", label: "Schematic", icon: FileText },
