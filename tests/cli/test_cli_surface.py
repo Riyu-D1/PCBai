@@ -345,6 +345,7 @@ def test_gate_sign_and_release_when_kicad_cli_available(tmp_path: Path) -> None:
     data = payload(result)["data"]
     assert Path(data["manifest"]).exists()
     assert Path(data["zip"]).exists()
+    assert "gate-report.signoff.json" in [Path(file).name for file in data["files"]]
 
 
 @pytest.mark.integration

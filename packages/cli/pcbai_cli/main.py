@@ -960,6 +960,9 @@ def release(path: Path = PathArg, version: str = typer.Option("draft"), signoff:
             raise SurfaceError("invalid_state", "Gate is not signed off; run pcbai gate sign first.", status)
         report_data = json.loads(report_path.read_text(encoding="utf-8"))
         artifacts = [report_path]
+        signoff_path = report_path.with_suffix(".signoff.json")
+        if signoff_path.exists():
+            artifacts.append(signoff_path)
         for value in (report_data.get("artifacts") or {}).values():
             if value:
                 artifact = Path(value)
