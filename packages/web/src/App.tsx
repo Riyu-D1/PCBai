@@ -115,14 +115,21 @@ function ProjectLayout() {
     return () => window.clearTimeout(handle);
   }, [toast]);
 
+  useEffect(() => {
+    if (!name || !project?.id || project.id === name) return;
+    const suffix = location.pathname.split("/").slice(3).join("/") || "overview";
+    navigate(`/project/${encodeURIComponent(project.id)}/${suffix}${location.search}${location.hash}`, { replace: true });
+  }, [project?.id, name, location.pathname, location.search, location.hash, navigate]);
+
   if (!name) return <Navigate to="/projects" replace />;
 
+  const key = project?.id ?? name;
+
   async function undo() {
-    if (!name) return;
     setBusy("undo");
     try {
-      const result = await api.undo(name);
-      window.dispatchEvent(new CustomEvent("pcbai:journal-undo", { detail: { project: name } }));
+      const result = await api.undo(key);
+      window.dispatchEvent(new CustomEvent("pcbai:journal-undo", { detail: { project: key } }));
       setToast(`Undid ${result.entries.length} command${result.entries.length === 1 ? "" : "s"}.`);
     } catch (exc) {
       setToast(exc instanceof Error ? exc.message : "Undo failed");
@@ -135,10 +142,10 @@ function ProjectLayout() {
     if (!name) return;
     setBusy("drc");
     try {
-      const result = await api.runDrc(name);
+      const result = await api.runDrc(key);
       setToast(
         <span>
-          DRC finished with exit {result.exit_code}. <Link to={`/project/${name}/board`}>Open Board findings</Link>.
+          DRC finished with exit {result.exit_code}. <Link to={`/project/${key}/board`}>Open Board findings</Link>.
         </span>,
       );
     } catch (exc) {
@@ -152,7 +159,7 @@ function ProjectLayout() {
     if (!name) return;
     setBusy("gate");
     try {
-      const result = await api.runGate(name);
+      const result = await api.runGate(key);
       setGateStatus(result.status);
       setToast(`Gate finished: ${result.status.replace(/_/g, " ")}.`);
     } catch (exc) {
@@ -164,7 +171,7 @@ function ProjectLayout() {
 
   const viewerRoute = /\/(schematic|board|3d)(?:\/|$)/.test(location.pathname);
   return (
-    <ProjectContext.Provider value={name}>
+    <ProjectContext.Provider value={key}>
       <div className="app-shell">
         <aside className="app-rail" aria-label="Project navigation">
           <NavLink to="/projects" className="rail-brand">
@@ -173,26 +180,26 @@ function ProjectLayout() {
           </NavLink>
           <div className="rail-section">
             <div className="rail-section-label">Project</div>
-            <Select aria-label="Project switcher" value={name} onChange={(event) => navigate(`/project/${encodeURIComponent(event.target.value)}/overview`)}>
-              {!projects.some((item) => (item.id ?? item.name) === name) && <option value={name}>{project?.name ?? name}</option>}
+            <Select aria-label="Project switcher" value={key} onChange={(event) => navigate(`/project/${encodeURIComponent(event.target.value)}/overview`)}>
+              {!projects.some((item) => (item.id ?? item.name) === key) && <option value={key}>{project?.name ?? name}</option>}
               {projects.map((item) => {
                 const key = item.id ?? item.name;
                 return <option key={key} value={key}>{item.name}</option>;
               })}
             </Select>
           </div>
-          <CommandPalette project={name} />
+          <CommandPalette project={key} />
           <nav className="rail-nav">
             {NAV.map((item) => {
               const Icon = item.icon;
               return (
-                <NavLink key={item.to} to={`/project/${name}/${item.to}`} className="rail-nav-link" aria-label={item.label}>
+                <NavLink key={item.to} to={`/project/${key}/${item.to}`} className="rail-nav-link" aria-label={item.label}>
                   <Icon aria-hidden />
                   <span>{item.label}</span>
                 </NavLink>
               );
             })}
-            <NavLink to={`/project/${name}/fab-review`} className="rail-nav-link" aria-label="Fab review">
+            <NavLink to={`/project/${key}/fab-review`} className="rail-nav-link" aria-label="Fab review">
               <ClipboardCheck aria-hidden />
               <span>Fab review</span>
             </NavLink>
