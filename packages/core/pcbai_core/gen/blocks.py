@@ -513,10 +513,11 @@ def _lipo_charger_protect(bid: str, params: dict[str, Any]) -> BlockExpansion:
         _comp("Q", SYM["dual_nmos"], "FS8205A", FP["sot23_6"], bid, placement="near_module", fields=part_fields("C908265", "FS8205A")),
         _comp("R", SYM["r"], prog, FP["r0603"], bid, fields=resistor_part_fields(prog)),
         _comp("R", SYM["r"], "1k", FP["r0603"], bid, fields=resistor_part_fields("1k")),
+        _comp("R", SYM["r"], "470", FP["r0603"], bid, fields=resistor_part_fields("470")),
         _comp("C", SYM["c"], "10uF", FP["c0603"], bid, fields=capacitor_part_fields("10uF")),
         _comp("C", SYM["c"], "100nF", FP["c0603"], bid, placement="near_module", fields=capacitor_part_fields("100nF")),
     ]
-    tp, dw, fet, rprog, rcs, cin, cbat = range(7)
+    tp, dw, fet, rprog, rcs, rvcc, cin, cvcc = range(8)
     conns = [
         PinConn(tp, "4", ("port", "VIN")),
         PinConn(tp, "8", ("port", "VIN")),
@@ -531,13 +532,15 @@ def _lipo_charger_protect(bid: str, params: dict[str, Any]) -> BlockExpansion:
         PinConn(rprog, "2", ("net", "charger_gnd")),
         PinConn(cin, "1", ("port", "VIN")),
         PinConn(cin, "2", ("net", "charger_gnd")),
-        PinConn(cbat, "1", ("net", "bat_plus")),
-        PinConn(cbat, "2", ("net", "charger_gnd")),
-        PinConn(dw, "5", ("net", "bat_plus")),
-        PinConn(dw, "6", ("net", "charger_gnd")),
+        PinConn(dw, "5", ("net", "vcc_sense")),
+        PinConn(rvcc, "1", ("net", "bat_plus")),
+        PinConn(rvcc, "2", ("net", "vcc_sense")),
+        PinConn(cvcc, "1", ("net", "vcc_sense")),
+        PinConn(cvcc, "2", ("net", "pack_minus")),
+        PinConn(dw, "6", ("net", "pack_minus")),
         PinConn(dw, "2", ("net", "cs")),
         PinConn(rcs, "1", ("net", "cs")),
-        PinConn(rcs, "2", ("net", "pack_minus")),
+        PinConn(rcs, "2", ("net", "charger_gnd")),
         PinConn(dw, "1", ("net", "gate_discharge")),
         PinConn(dw, "3", ("net", "gate_charge")),
         # FS8205A back-to-back pair: sources tied, drains interrupt the negative leg.
@@ -559,7 +562,7 @@ def _lipo_charger_protect(bid: str, params: dict[str, Any]) -> BlockExpansion:
         "STDBY": [(tp, "7")],
     }
     exp = BlockExpansion(bid, "lipo_charger_protect", comps, conns, ports)
-    exp.warnings.append("Li-ion charger/protection draft: B- is the cell-side pack negative and OUT- is the protected system negative; verify cell chemistry, charge current, thermistor use, DW01A/FS8205A pinout, and protection wiring against the selected datasheets before use")
+    exp.warnings.append("Li-ion charger/protection draft: B- is the cell-side pack negative and OUT- is the protected system negative; verify cell chemistry, charge current, thermistor use, DW01A/FS8205A pinout, current-sense orientation, and protection wiring against the selected datasheets before use")
     return exp
 
 

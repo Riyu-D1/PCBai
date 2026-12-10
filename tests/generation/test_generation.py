@@ -241,6 +241,12 @@ class TestBlocks:
         assert exp.ports["B-"] == [(2, "3")]
         assert exp.ports["OUT-"] == [(2, "6")]
         assert exp.ports["B-"] != exp.ports["OUT-"]
+        conns = {(c.component, c.pin): c.endpoint for c in exp.conns}
+        assert conns[(1, "6")] == ("net", "pack_minus")
+        assert conns[(4, "2")] == ("net", "charger_gnd")
+        assert conns[(5, "1")] == ("net", "bat_plus")
+        assert conns[(5, "2")] == ("net", "vcc_sense")
+        assert conns[(7, "2")] == ("net", "pack_minus")
         assert "cell-side pack negative" in exp.warnings[0]
 
     def test_audio_feedback_dc_reference_is_vref_not_ground(self):
