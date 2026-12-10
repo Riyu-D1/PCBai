@@ -1,4 +1,5 @@
 from .bom import alternatives_for_line, bom_lines_from_graph, fit_bom
+from .easyeda_geometry import compare_package_geometry
 from .fit import find_alternatives, score_fit
 from .fixture import FixturePartsProvider, initialize_fixture_db
 from .jlc_api import JlcOpenApiClient, sign_request
@@ -21,6 +22,7 @@ __all__ = [
     "alternatives_for_line",
     "bom_lines_from_graph",
     "fit_bom",
+    "compare_package_geometry",
     "FixturePartsProvider",
     "JlcOpenApiClient",
     "PartsProvider",
