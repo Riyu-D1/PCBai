@@ -198,6 +198,14 @@ The shared pydantic models in `packages/core/pcbai_core/models.py` are the inter
 - Commands and journal entries carry actor and timestamp metadata.
 - Optional numeric fields remain `None` when unknown; code must not fabricate stock, prices, pin counts, coordinates, or validation results.
 
+## Parts evidence flow
+
+Block defaults are data with provenance, not anonymous constants: each `blocks/*/block.yaml` entry records LCSC, MPN, JLC library type, provider, fetch date, and source URL. The BOM fit layer still uses the project's configured fixture/snapshot/Open API provider and keeps that provider's provenance separate from block-selection evidence.
+
+Rotation corrections are similarly evidence-ranked. Community regex rows in `rules/rotations.csv` are unverified hints; exact rows written by `pcbai rotations verify` name the human verifier and override community rows. Gate reports expose `verified`, `community`, or `none` per polarized line, and only verified lines can remove the web visual-check card.
+
+Package geometry verification is an explicit user-initiated CLI operation (`pcbai parts verify-footprints`). It reads the unofficial keyless EasyEDA component endpoint used by easyeda2kicad, caches responses in the user's cache directory, rate-limits uncached requests, and compares pad count/pitch as review evidence. It is not a hidden dependency of deterministic validation.
+
 ## Failure handling
 
 - KiCad subprocess failure is represented as an execution error, not silently converted into passing validation.

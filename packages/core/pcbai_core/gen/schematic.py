@@ -399,7 +399,7 @@ def _component_symbol(ps: PlacedSymbol, project: str, instance_path: str) -> Nod
         ["in_bom", "no" if comp.prefix == "H" else "yes"],
         ["on_board", "yes"],
         ["in_pos_files", "no" if comp.prefix == "H" else "yes"],
-        ["dnp", "no"],
+        ["dnp", "yes" if comp.dnp else "no"],
         ["uuid", Q(_uuid())],
         *props,
         *pin_nodes,

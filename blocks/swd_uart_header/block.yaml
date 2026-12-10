@@ -6,11 +6,20 @@ ports:
   pinN: header pin N
 params:
   pins: list of pin names
+  assemble: false by default; true opts into fab assembly instead of DNP/hand-soldering
 layout_hints:
   placement: edge_bottom
 parts:
-- role: connector
+- role: connector_6
   value: Conn_01x06
   footprint: PinHeader_1x06_P2.54mm_Vertical
-  lcsc: null
+  lcsc: C37208
+  mpn: 2.54-1x6PStraight pin
+  library_type: Extended
+  evidence:
+    provider: EasyEDA public component endpoint (unofficial)
+    fetched_at: '2026-12-10'
+    source_url: https://easyeda.com/api/products/C37208/components
+  notes: DNP/hand-soldered by default because this through-hole header is not normally
+    economical in a JLC SMT order; params.assemble=true opts into fab assembly
 rationale: programming and serial console access
