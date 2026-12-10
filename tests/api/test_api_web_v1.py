@@ -596,3 +596,26 @@ def test_3d_model_report_uses_footprint_model_paths(tmp_path: Path, monkeypatch)
     assert "secret-value-that-must-not-leak" not in by_ref["R1"]["models"][1]["resolved"]
     assert by_ref["C1"]["missing"] is True
     assert by_ref["C1"]["models"] == []
+
+
+def test_invalid_command_batch_is_rejected_before_any_file_write(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    response = client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth())
+    assert response.status_code == 200
+    fixtures = fixture_module()
+    (project / "demo.kicad_sch").write_text(fixtures.SCH_WITH_PARTS, encoding="utf-8")
+    (project / "demo.kicad_pcb").write_text(fixtures.PCB_WITH_PARTS, encoding="utf-8")
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+
+    response = client.post(
+        f"/projects/{key}/commands",
+        json={"actor": "human", "commands": [
+            {"type": "set_value", "params": {"ref": "R1", "value": "4.7k"}},
+            {"type": "assign_lcsc", "params": {"ref": "R1", "lcsc": ""}},
+        ]},
+        headers=auth(),
+    )
+
+    assert response.status_code == 400
+    assert '(property "Value" "10k"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")

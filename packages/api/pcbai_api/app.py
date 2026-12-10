@@ -718,11 +718,12 @@ def apply_registered_commands(key: str, payload: dict[str, Any] = Body(...)) -> 
         actor = str(payload.get("actor") or "human")
         with mutation_lock_for(p.path):
             graph = build_design_graph(p)
-            entries = []
+            commands = []
             for raw in raw_commands:
                 if not isinstance(raw, dict):
                     raise ValueError("each command must be an object")
-                entries.append(apply_command(p.sch_path, _command_for_payload(raw, graph), actor=actor, git_commit=True))
+                commands.append(_command_for_payload(raw, graph))
+            entries = [apply_command(p.sch_path, command, actor=actor, git_commit=True) for command in commands]
         return {"applied": len(entries), "entries": entries}
 
     return respond(work)
