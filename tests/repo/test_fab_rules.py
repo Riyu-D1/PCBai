@@ -35,6 +35,7 @@ def test_jlcpcb_rule_files_encode_refetched_capabilities() -> None:
     assert "(constraint track_width (min 0.10mm))" in two
     assert "(constraint annular_width (min 0.18mm))" in two
     assert "(constraint hole_clearance (min 0.2mm))" in two
+    assert 'A.Parent.Reference != B.Parent.Reference' in two
 
     assert "(constraint clearance (min 0.09mm))" in four
     assert "(constraint track_width (min 0.09mm))" in four
