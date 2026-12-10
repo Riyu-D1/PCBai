@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-10 17:15 UTC
+Last updated: 2026-12-10 18:22 UTC
 
 Legend:
 
@@ -113,6 +113,26 @@ Legend:
 - [~] Incremental component insertion remains schematic-only. The user must wire/label it in KiCad or regenerate a generated project from an updated spec; PCBai does not yet route newly inserted parts automatically.
 - [x] Web validation after B3 edits: `pnpm test` → **21 passed**; `pnpm build` → **passed** with the existing chunk-size warning. Full Python validation after the final B3 fixes: `python3 -m pytest -q` → **495 passed, 1 skipped, 2 warnings** in 180.01 s; `python3 -m ruff check .` → **passed**; `mypy` across core/CLI/MCP/API → **clean, 67 source files**.
 
+## Part B4 agent fleet
+
+- [x] Host setup documentation exists at `docs/agent-hosts.md` with one-command MCP setup and a 60-second first task for Claude Code, Cursor, Codex CLI, and Devin. The guide uses `pcbai-mcp` as a stdio server, includes sacrificial-copy first-task prompts, and states host boundaries honestly.
+- [x] Commands actually executed on 2026-12-10 in isolated temporary homes: `claude mcp add pcbai --scope user -- pcbai-mcp` (Claude Code 2.1.341; added successfully, with the expected untrusted-folder `Not checked` health state), `codex mcp add pcbai -- pcbai-mcp` (Codex CLI 0.175.0; generated `[mcp_servers.pcbai] command = "pcbai-mcp"`), the documented Python one-liners writing `.cursor/mcp.json` and `.devin/mcp_config.json`, and JSON validation of both files. Cursor/Devin host binaries were not present on the VM; no sign-in, credential, or external service was used.
+- [x] The Claude plugin package is real and executable. `claude plugin validate .` and `claude plugin validate plugins/pcbai` pass; `claude plugin details pcbai` lists all six skills (`manager`, `hardware`, `coder`, `cost`, `firmware`, `reviewer`). The marketplace now points at the small `./plugins/pcbai` package rather than treating the whole repository as a plugin, and `scripts/sync-claude-plugin.py --check` verifies the packaged skills are byte-identical to `skills/`.
+- [x] Role-skill run-2 entrypoints are present: manager documents `/pcbai-plan` bootstrapping from `pcbai status/check/gate status/journal`; reviewer documents `pcbai diff <revision> <project> --json`; coder includes example payloads for every structured command type through `import_lcsc_library`.
+- [x] The API exposes `/projects/{key}/agents` with PLAN.md markdown, raw journal entries, journal entries grouped by actor, pending questions parsed from `Open questions for human`, and a copyable specialist brief. API regression coverage: `test_agents_surface_summarizes_plan_journal_questions_and_brief`.
+- [x] The web app has a read-only Agents screen and navigation entry showing the plan, actor journal, pending human questions, and copyable brief. Browser validation command run on 2026-12-10:
+
+  ```bash
+  cd packages/web
+  PCBAI_API_TOKEN=screenshot-token \
+  PCBAI_API_URL=http://127.0.0.1:8765 \
+  PCBAI_WEB_URL=http://127.0.0.1:5173 \
+  node scripts/validate-agents-screen.mjs
+  ```
+
+  Result, exit 0: Agents navigation/PLAN render, pending human question, actor grouping, specialist-brief content, clipboard copy, and zero browser errors all passed.
+- [x] B4 validation: `python3 -m pytest -q` → **512 passed, 1 skipped, 2 warnings** in 205.41 s; `python3 -m ruff check .` → **passed**; `mypy` across core/CLI/MCP/API → **clean, 67 source files**; `cd packages/web && pnpm test` → **21 passed**; `cd packages/web && pnpm build` → **passed** with the existing Vite chunk-size warning.
+
 ## Merge state
 
 Open stack:
@@ -129,7 +149,7 @@ Open stack:
 10. [PR #13](https://github.com/Riyu-D1/PCBai/pull/13) — restricted describe-to-board gallery, README/licensing/provenance surface.
 11. [PR #14](https://github.com/Riyu-D1/PCBai/pull/14) — web component insertion, project-wide find, shortcuts, KiCad path reveal, and file-watch correction.
 
-None of A1-B3 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
+None of A1-B4 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
 ## Current verification rerun for A8
 
