@@ -207,7 +207,7 @@ export default function Schematic() {
     setAdding(true);
     try {
       await applyCommands(
-        [{ type: "add_component", params: { ref, lib_id: row.lib_id, value: row.value, footprint: row.footprint, lcsc: row.lcsc, dnp: row.dnp, x: 120, y: 120, fields: row.lcsc && row.mpn ? { MPN: row.mpn } : {} } }],
+        [{ type: "add_component", params: { ref, lib_id: row.lib_id, value: row.value, footprint: row.footprint.includes(":") ? row.footprint : `pcbai:${row.footprint}`, lcsc: row.lcsc, dnp: row.dnp, x: 120, y: 120, fields: row.lcsc && row.mpn ? { MPN: row.mpn } : {} } }],
         `${ref} inserted as an unconnected schematic symbol. Finish wiring/labels in KiCad; PCBai will reload the file change.`,
       );
       selectComponent(ref);
