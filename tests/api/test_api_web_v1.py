@@ -359,6 +359,17 @@ def test_schematic_files_endpoint_returns_hierarchy_root_first(tmp_path: Path, m
 
 
 
+
+
+def test_server_root_redirects_into_app_and_preserves_token_query(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+
+    response = client.get("/?token=abc", follow_redirects=False)
+
+    assert response.status_code == 307
+    assert response.headers["location"] == "/app/?token=abc"
+
+
 def test_kicanvas_assets_are_public_and_contained(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     dist = tmp_path / "dist"
