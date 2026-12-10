@@ -53,8 +53,10 @@ jobs:
         run: pnpm --filter @pcbai/web exec playwright install --with-deps chromium
 
       - name: Prepare example fixture data and order artifacts
+        env:
+          PCBAI_PARTS_FIXTURE: ${{ github.workspace }}/tests/fixtures/parts/esp32s3-fixture-parts.sqlite
         run: |
-          python scripts/build-fixture-db.py examples/esp32s3-usbc-breakout/fixture-parts.sql examples/esp32s3-usbc-breakout/fixture-parts.sqlite
+          python scripts/build-fixture-db.py tests/fixtures/parts/esp32s3-fixture-parts.sql tests/fixtures/parts/esp32s3-fixture-parts.sqlite
           pcbai gate run examples/esp32s3-usbc-breakout --boards 5 --json >/tmp/gate.json
           python - <<'PY'
           import json
@@ -65,6 +67,8 @@ jobs:
 
       - name: Start local API and web servers
         shell: bash
+        env:
+          PCBAI_PARTS_FIXTURE: ${{ github.workspace }}/tests/fixtures/parts/esp32s3-fixture-parts.sqlite
         run: |
           set -euo pipefail
           export PCBAI_API_TOKEN=screenshot-token
