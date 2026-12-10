@@ -46,6 +46,24 @@ jobs:
           python scripts/build-fixture-db.py tests/fixtures/parts/fast-test-fixture-parts.sql tests/fixtures/parts/fast-test-fixture-parts.sqlite
           python scripts/build-fixture-db.py tests/fixtures/parts/esp32s3-fixture-parts.sql tests/fixtures/parts/esp32s3-fixture-parts.sqlite
 
+      - name: Cache pinned third-party KiCad projects
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pcbai/third-party
+          key: ${{ runner.os }}-third-party-kicad-${{ hashFiles('tests/fixtures/third-party-projects.json') }}
+
+      - name: Validate third-party KiCad project imports
+        run: |
+          python scripts/validate-third-party.py --report build/third-party-import-report.json
+
+      - name: Upload third-party import report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: third-party-import-report
+          path: build/third-party-import-report.json
+          if-no-files-found: ignore
+
       - name: Validate ESP32 example with KiCad acceptance commands
         working-directory: examples/esp32s3-usbc-breakout
         shell: bash
