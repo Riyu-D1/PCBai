@@ -29,7 +29,7 @@ Legend:
 - [x] A5 snapshot-first parts data is implemented on [PR #7](https://github.com/Riyu-D1/PCBai/pull/7). The real public snapshot was downloaded on 2026-12-10 and validated at **834,178 rows**, **842,219,520 bytes**, sha256 `2fbc5555fdeb684d99009a1f796c5937cb7d6f871b2e999aa5775c98036996e5`, publish date **2026-12-10**. Examples and new-project defaults no longer configure fixture providers. Snapshot cost strings carry the date. Stale snapshots produce `orderability_stale_snapshot`, `pcbai parts update --force` refreshes them, and the web order gate has a refresh card/button exercised in a real browser. `pcbai doctor` reports snapshot provenance/age/size/hash plus JLC Open API key presence without contacting JLCPCB.
 - [x] A6 interactive viewers/inspectors are implemented on [PR #8](https://github.com/Riyu-D1/PCBai/pull/8). KiCanvas object zoom, direct click selection, React highlight, board inspector numeric/nudge/rotate/flip/DRC/undo/findings-hover behavior, schematic inspector value/footprint/LCSC/DNP/pins/nets/search/swap behavior, and footprint-source 3D missing-model reporting were validated in a real browser by `node scripts/validate-viewer-interactions.mjs`. Hierarchical child-sheet DNP and swaps update/undo all matching units. Validation at that point: **446 passed, 1 skipped**; web **19 passed**; build passed.
 - [x] A7 agent-surface evidence is implemented on [PR #9](https://github.com/Riyu-D1/PCBai/pull/9). `docs/agent-run-log.md` records a failed first separate-agent run and a clean repeat run. The clean run (`9d6347aca5f7475baa791c06494bdd32`) used only skills plus MCP, made the requested I2C sensor-header change, produced exactly 35 MCP calls and one `generate_project` journal entry, reached ERC **0 errors / 0 warnings**, DRC **0 errors / 16 documented net_conflict warnings**, **0 unrouted items**, and gate `ready_for_signoff` with **0 blockers**, unsigned. `pcbai mcp doctor --json` was run for real: server started, listed **33 tools**, opened a temporary KiCad project, and `project_status` succeeded. Follow-up review rounds hardened spec writeback, mounting-hole validation, block-parameter diagnostics, journal inverse size, and refill undo safety. Final PR checks are green: `python-and-docs`, `python-unit-macos-latest`, `python-unit-windows-latest`, `example-acceptance`, `web-example`, and Devin Review.
-- [~] A8 is this audit. README product claims and this progress file have been corrected in the current branch, but the A8 PR is not open/validated yet.
+- [~] A8 is implemented on [PR #10](https://github.com/Riyu-D1/PCBai/pull/10). README product claims and this progress file have been corrected, but the PR is intentionally unmerged because it changes README product claims.
 
 ## Merge state
 
@@ -42,6 +42,7 @@ Open stack:
 5. [PR #7](https://github.com/Riyu-D1/PCBai/pull/7) — restricted README/licensing/external parts-service surface.
 6. [PR #8](https://github.com/Riyu-D1/PCBai/pull/8) — interactive viewers/inspectors.
 7. [PR #9](https://github.com/Riyu-D1/PCBai/pull/9) — MCP agent-surface validation/repair.
+8. [PR #10](https://github.com/Riyu-D1/PCBai/pull/10) — restricted truthfulness/README product-claims audit.
 
 None of A1-A7 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
