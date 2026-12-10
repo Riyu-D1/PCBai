@@ -426,7 +426,4 @@ def expand_block(block_type: str, bid: str, params: dict[str, Any]) -> BlockExpa
 
 def block_ports(block_type: str, params: dict[str, Any]) -> set[str]:
     """Port names a block type exposes (used for spec validation)."""
-    try:
-        return set(expand_block(block_type, "x", params).ports.keys())
-    except Exception:
-        return set()
+    return set(expand_block(block_type, "x", params).ports.keys())
