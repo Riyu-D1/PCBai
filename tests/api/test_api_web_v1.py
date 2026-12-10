@@ -362,6 +362,57 @@ def test_schematic_files_endpoint_returns_hierarchy_root_first(tmp_path: Path, m
 
 
 
+
+
+def test_validation_ignores_drc_report_for_sibling_board(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    report_path = project / "build" / "pcbai" / "reports" / "drc.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({
+        "source": "other.kicad_pcb",
+        "violations": [{
+            "severity": "error",
+            "type": "clearance",
+            "description": "Wrong board violation",
+            "items": [{"reference": "U9", "pos": {"x": 1, "y": 2}, "layer": "F.Cu"}],
+        }],
+    }), encoding="utf-8")
+
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+
+    assert response.status_code == 200, response.text
+    assert not any(item["source"] == "kicad_drc" for item in response.json()["data"]["findings"])
+
+
+def test_validation_ignores_drc_report_stale_after_schematic_edit(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    report_path = project / "build" / "pcbai" / "reports" / "drc.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({
+        "source": "demo.kicad_pcb",
+        "violations": [{
+            "severity": "error",
+            "type": "schematic_parity",
+            "description": "Old parity mismatch",
+            "items": [{"reference": "U1", "pos": {"x": 1, "y": 2}, "layer": "F.Cu"}],
+        }],
+    }), encoding="utf-8")
+    schematic_path = project / "demo.kicad_sch"
+    newer = report_path.stat().st_mtime_ns + 10
+    os.utime(schematic_path, ns=(newer, newer))
+
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+
+    assert response.status_code == 200, response.text
+    assert not any(item["source"] == "kicad_drc" for item in response.json()["data"]["findings"])
+
+
 def test_server_root_redirects_into_app_and_preserves_token_query(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
 
@@ -397,6 +448,7 @@ def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monk
     report_path = project / "build" / "pcbai" / "reports" / "drc.json"
     report_path.parent.mkdir(parents=True)
     report_path.write_text(json.dumps({
+        "source": "demo.kicad_pcb",
         "violations": [{
             "severity": "error",
             "type": "clearance",
