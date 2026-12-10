@@ -401,7 +401,7 @@ class SetSymbolPropertyCommand(BaseCommand):
             raise CommandError("command has no recorded inverse")
         units = self.inverse.get("units")
         if isinstance(units, list) and units:
-            restore_symbol_property_units(units, self.ref, str(self.inverse["key"]), open_project(root).path)
+            restore_symbol_property_units(units, self.ref, str(self.inverse["key"]), Path(root) if Path(root).is_dir() else Path(root).parent)
         elif self.inverse.get("had_property"):
             self._set_first(root, self.inverse["key"], self.inverse.get("value") or "")
         else:
