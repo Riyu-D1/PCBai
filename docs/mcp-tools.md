@@ -23,6 +23,8 @@ python -m pip install -e packages/core -e packages/mcp
 pcbai-mcp
 ```
 
+Autorouting and zone refill are external-tool dependent. Install the optional router bridge with `cd packages/router-bridge && npm install && node test/selftest.js`, or set `PCBAI_FREEROUTING` to a Freerouting executable. Zone refill uses KiCad's `pcbnew` Python module; when using a venv on Linux, create it with system site packages enabled or otherwise make KiCad's Python modules importable. Without one autorouter, `generate(route=true)` still writes the unrouted project honestly and `route_run` returns a structured failure.
+
 Equivalent through the CLI:
 
 ```bash
@@ -292,6 +294,11 @@ Actual `bom_fit` summary facts: two lines total, one unfitted (`C1` without LCSC
 In this checkout, component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zone, track, via, generated-project routing, and LCSC library import commands are implemented with inverses. Unsupported or malformed command types still fail explicitly rather than being simulated.
 
 Successful commands are appended to `.pcbai/journal.jsonl` with inverse data. `undo` replays the newest inverse and appends an undo journal entry rather than rewriting history.
+
+
+### Generated projects versus incremental edits
+
+`commands_apply`/`add_component` adds a schematic symbol only; it does not synchronise a new footprint into an existing PCB. For a project generated from a stored spec, the supported whole-design path is to edit the spec input, validate/expand it, and call `generate` again with `overwrite=true`, understanding that this replaces the existing schematic/PCB and any previous copper before routing again. For small incremental PCB work, use footprint/track/via commands and then `refill_zones`; do not call `route_run` merely to refill zones because routing replaces existing copper.
 
 ## Fabrication outputs and gate
 

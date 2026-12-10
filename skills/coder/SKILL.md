@@ -21,7 +21,7 @@ Use this skill to implement a narrowly scoped hardware-approved change in KiCad 
    pcbai journal <project> --json
    ```
 2. Apply changes only through invertible PCBai mechanisms:
-   - MCP `commands_apply` for structured command batches;
+   - MCP `commands_apply` for structured command batches; use `journal_read` rather than file inspection when journal evidence is needed in an MCP-only host;
    - the Python `pcbai_core.commands` API when MCP is unavailable;
    - a documented CLI command when one exists for the operation.
 3. Run verification after every batch:
@@ -30,7 +30,7 @@ Use this skill to implement a narrowly scoped hardware-approved change in KiCad 
    pcbai erc <project> --json    # when schematic connectivity/fields changed
    pcbai drc <project> --json    # when PCB geometry/placement changed
    ```
-4. Inspect the journal entry IDs and include them in the result:
+4. Inspect the journal entry IDs and include them in the result. In MCP use `journal_read`; otherwise:
    ```bash
    pcbai journal <project> --json
    ```
@@ -40,6 +40,11 @@ Use this skill to implement a narrowly scoped hardware-approved change in KiCad 
    ```
    Then report the undo. Never hide a failed mutation.
 6. Commit only the files belonging to the assigned task when the surrounding workflow asks for commits. Commit messages must name the task.
+
+
+## Generated-project rule
+
+If the project was generated from a stored PCBai spec and the requested change adds a new circuit block or component footprint, do not use `add_component` as a shortcut: it is schematic-only and no netlist-sync command exists. Update the spec, validate/expand it, regenerate a copy or approved overwrite target, and route again. `generate(overwrite=true)` replaces prior design files and copper.
 
 ## Output format
 

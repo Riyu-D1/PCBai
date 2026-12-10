@@ -46,7 +46,7 @@ Do not claim ERC/DRC/orderability success without command evidence. Do not prese
 - Prefer MCP `commands_apply` or tested PCBai core command APIs.
 - Never hand-edit S-expressions when a supported command exists.
 - Journalable mutations must remain invertible where the command model supports inversion.
-- Inspect `pcbai journal <project> --json` after mutations.
+- Inspect the journal after mutations: MCP `journal_read` in MCP-only hosts, otherwise `pcbai journal <project> --json`.
 - Never commit credentials, downloaded parts databases, generated Gerber zips, or large binaries unless the project explicitly allows those artifacts.
 
 ## Human-only decisions

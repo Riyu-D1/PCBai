@@ -936,7 +936,7 @@ def create_server() -> MCPServer:
         route: bool = False,
         overwrite: bool = False,
     ) -> ToolResponse:
-        """Generate a KiCad project deterministically from a valid spec."""
+        """Generate a KiCad project from a valid spec; overwrite=true replaces the existing design files."""
 
         def run() -> dict[str, Any]:
             from pcbai_core.commands.generation import GenerateProjectCommand
@@ -965,7 +965,7 @@ def create_server() -> MCPServer:
 
     @server.tool(name="route_run", structured_output=True)
     def route_run(router: str = "auto") -> ToolResponse:
-        """Route or re-route a generated project using its stored spec."""
+        """Route or re-route a generated project using its stored spec; existing copper is replaced."""
 
         def run() -> dict[str, Any]:
             if router not in {"auto", "tscircuit", "freerouting"}:
