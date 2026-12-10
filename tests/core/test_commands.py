@@ -585,3 +585,60 @@ def test_clear_lcsc_is_one_undoable_command_across_supplier_aliases(project_dir)
     graph = build_design_graph(open_project(project_dir))
     assert graph.components["R1"].fields["LCSC"] == "C25804"
     assert graph.components["R1"].fields["LCSC Part #"] == "COLD"
+
+
+def test_add_component_undo_refuses_changed_copied_footprint_before_symbol_delete(project_dir):
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    footprint = project_dir / "pcbai.pretty" / "R_0603_1608Metric.kicad_mod"
+    footprint.write_text("user edited footprint", encoding="utf-8")
+
+    with pytest.raises(CommandError, match="footprint file changed"):
+        undo_last(project_dir)
+    assert '"Reference" "R91"' in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert footprint.exists()
+
+
+def test_add_component_undo_preserves_later_library_table_entries(project_dir):
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    table = project_dir / "fp-lib-table"
+    text = table.read_text(encoding="utf-8")
+    table.write_text(
+        text.rstrip()[:-1]
+        + '\n  (lib (name "other") (type "KiCad") (uri "${KIPRJMOD}/other.pretty") (options "") (descr "User library"))\n)\n',
+        encoding="utf-8",
+    )
+
+    undo_last(project_dir)
+    after = table.read_text(encoding="utf-8")
+    assert '(name "other")' in after
+    assert '(name "pcbai")' not in after
+
+
+def test_add_component_undo_in_project_copy_does_not_touch_original(project_dir, tmp_path):
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    original_footprint = project_dir / "pcbai.pretty" / "R_0603_1608Metric.kicad_mod"
+    copied = tmp_path / "copied"
+    shutil.copytree(project_dir, copied)
+
+    undo_last(copied)
+    assert original_footprint.exists()
+    assert (project_dir / "fp-lib-table").exists()
+    assert not (copied / "pcbai.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+    assert '"Reference" "R91"' in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert '"Reference" "R91"' not in (copied / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_add_component_uses_existing_project_local_pcbai_library(project_dir):
+    custom = project_dir / "custom.pretty"
+    custom.mkdir()
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/custom.pretty") (options "") (descr "Custom pcbai library")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert (custom / "R_0603_1608Metric.kicad_mod").exists()
+    assert not (project_dir / "pcbai.pretty").exists()
+    assert (project_dir / "fp-lib-table").read_text(encoding="utf-8") == table_text
+
+    undo_last(project_dir)
+    assert not (custom / "R_0603_1608Metric.kicad_mod").exists()
+    assert (project_dir / "fp-lib-table").read_text(encoding="utf-8") == table_text
