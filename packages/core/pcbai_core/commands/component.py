@@ -195,7 +195,7 @@ class SetFieldCommand(BaseCommand):
         if forward_value is not None:
             set_symbol_property_in_hierarchy(project, self.ref, key, forward_value)
         elif sch_units:
-            restore_symbol_property_units(sch_units, self.ref, key)
+            restore_symbol_property_units(sch_units, self.ref, key, project.path)
         elif sch_state is not None and symbol is not None:
             _restore_property(symbol, key, sch_state)
             changed_sch = True
