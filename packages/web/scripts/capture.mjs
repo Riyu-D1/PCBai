@@ -3,7 +3,7 @@
 // Requires API on PCBAI_API_URL and web dev server on PCBAI_WEB_URL.
 
 import { chromium } from "@playwright/test";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
@@ -69,9 +69,7 @@ if (captureStills) for (const theme of ["light", "dark"]) {
 
 // Record a real guided flow: New board → review a starter → generate → board → gate.
 // The video is intentionally at least ten seconds; generation itself may take longer.
-const videoRoot = path.join(os.tmpdir(), "pcbai-capture-videos");
-await rm(videoRoot, { recursive: true, force: true });
-await mkdir(videoRoot, { recursive: true });
+const videoRoot = await mkdtemp(path.join(os.tmpdir(), "pcbai-capture-videos-"));
 const flowContext = await browser.newContext({
   viewport: { width: 1440, height: 900 },
   recordVideo: { dir: videoRoot, size: { width: 1440, height: 900 } },
@@ -88,8 +86,14 @@ await flow.getByRole("button", { name: "Show agent prompt" }).click();
 await flow.getByText("Prompt to paste into your coding agent").waitFor({ timeout: 10000 });
 await flow.getByText("rp2040 usbc breakout", { exact: false }).first().click();
 await flow.getByText(/Valid spec:/).waitFor({ timeout: 10000 });
-const flowPath = process.env.PCBAI_CAPTURE_FLOW_PATH || "/tmp/pcbai-capture-flow-board";
-await rm(flowPath, { recursive: true, force: true });
+const flowPath = process.env.PCBAI_CAPTURE_FLOW_PATH || path.join(os.tmpdir(), `pcbai-capture-flow-board-${process.pid}-${Date.now()}`);
+try {
+  if ((await readdir(flowPath)).length > 0) {
+    throw new Error(`capture flow path is not empty: ${flowPath}; choose a new or empty folder with PCBAI_CAPTURE_FLOW_PATH`);
+  }
+} catch (error) {
+  if (error?.code !== "ENOENT") throw error;
+}
 await flow.getByLabel("Project folder", { exact: true }).fill(flowPath);
 await flow.getByRole("button", { name: "Generate project" }).click();
 await flow.getByText("Created rp2040-usbc-breakout", { exact: false }).waitFor({ timeout: 120000 });
@@ -104,7 +108,7 @@ await flow.waitForTimeout(700);
 await flow.waitForFunction(() => !document.body.innerText.includes("Loading project data") && !document.body.innerText.includes("checking gate…") && (document.body.innerText.includes("Order gate has not been run") || document.body.innerText.includes("ERC:")), undefined, { timeout: 30000 });
 await flow.waitForTimeout(1200);
 await flowContext.close();
-const { readdir, copyFile } = await import("node:fs/promises");
+const { copyFile } = await import("node:fs/promises");
 const videos = (await readdir(videoRoot)).filter((name) => name.endsWith(".webm"));
 if (videos[0]) {
   await copyFile(path.join(videoRoot, videos[0]), path.join(outDir, "new-board-flow.webm"));
