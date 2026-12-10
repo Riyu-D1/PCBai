@@ -357,3 +357,15 @@ def test_set_field_updates_split_units_across_hierarchy_and_restores_each(projec
     undo_last(root)
     assert '(property "Value" "10k"' in root_path.read_text(encoding="utf-8")
     assert '(property "Value" "5.1k"' in (root / "demo-child.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_undo_in_copied_project_does_not_write_original_schematic(project_dir, tmp_path: Path):
+    apply_command(project_dir, SetSymbolPropertyCommand("R1", "Value", "4.7k"))
+    copied = tmp_path / "copied"
+    shutil.copytree(project_dir, copied)
+    original_text = (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+
+    undo_last(copied)
+
+    assert '(property "Value" "10k"' in (copied / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert (project_dir / "demo.kicad_sch").read_text(encoding="utf-8") == original_text
