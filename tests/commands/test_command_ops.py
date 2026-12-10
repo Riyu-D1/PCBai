@@ -852,3 +852,31 @@ def test_route_net_inverse_removes_rules_sidecar_created_by_failed_route(project
     rules_path.write_text("created during route", encoding="utf-8")
     cmd.apply_inverse(project_dir)
     assert not rules_path.exists()
+
+
+def test_refill_zones_is_one_undoable_command(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_core.gen.pipeline as pipeline
+    from pcbai_core.commands import RefillZonesCommand
+
+    project = tmp_path / "fast-test"
+    project.mkdir()
+    source = Path("examples/fast-test")
+    for path in source.glob("fast-test.kicad*"):
+        shutil.copyfile(path, project / path.name)
+
+    def fake_refill(_path: Path):
+        pcb = project / "fast-test.kicad_pcb"
+        pcb.write_text(pcb.read_text(encoding="utf-8").replace("(min_thickness 0.15)", "(min_thickness 0.2)", 1), encoding="utf-8")
+        return True, "fake refill"
+
+    monkeypatch.setattr(pipeline, "refill_zones", fake_refill)
+    before = (project / "fast-test.kicad_pcb").read_text(encoding="utf-8")
+    entry = apply_command(project, RefillZonesCommand())
+    assert entry.command.type == "refill_zones"
+    assert "(min_thickness 0.2)" in (project / "fast-test.kicad_pcb").read_text(encoding="utf-8")
+
+    undo_last(project)
+
+    after = (project / "fast-test.kicad_pcb").read_text(encoding="utf-8")
+    assert "(min_thickness 0.2)" not in after
+    assert after.count("(min_thickness 0.15)") == before.count("(min_thickness 0.15)")

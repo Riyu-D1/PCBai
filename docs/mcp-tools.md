@@ -89,11 +89,13 @@ The exact inventory returned by the running server on 2026-12-09 was:
   "parts_get",
   "parts_search",
   "pinmap_export",
+  "journal_read",
   "plan_read",
   "plan_update",
   "project_open",
   "project_status",
   "render",
+  "refill_zones",
   "route_run",
   "spec_expand",
   "spec_validate",
@@ -112,7 +114,9 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `check_run` | none | Runs deterministic parity/review/local checks and records findings. |
 | `erc_run` | none | Runs external KiCad ERC and adapts findings. |
 | `drc_run` | optional `schematic_parity` | Runs external KiCad DRC and adapts findings. |
-| `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Registered mutation types include component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zones, tracks, vias, automatic routing, LCSC library import, and whole-project generation. |
+| `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Registered mutation types include component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zones, tracks, vias, zone refill, automatic routing, LCSC library import, and whole-project generation. |
+| `refill_zones` | optional `actor` | Refills copper zones through KiCad as one journaled undoable command; use this after manual `add_track`/`add_via` edits instead of `route_run`, which strips and reroutes copper. |
+| `journal_read` | optional `limit`, `actor` | Reads journaled project mutations without changing them. |
 | `undo` | optional `actor` | Undoes newest successful invertible command. |
 | `parts_search` | `query`, optional `limit` | Searches project-configured fixture/snapshot/JLC provider. |
 | `parts_get` | `lcsc`, optional `live` | Gets exact part or `not_found`; `live=true` uses the credential-gated JLC Open API client. |

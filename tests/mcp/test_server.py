@@ -24,6 +24,8 @@ EXPECTED_TOOLS = {
     "erc_run",
     "drc_run",
     "commands_apply",
+    "refill_zones",
+    "journal_read",
     "undo",
     "parts_search",
     "parts_get",
@@ -514,3 +516,34 @@ def test_mcp_explicit_environment_parts_provider_wins_without_snapshot_download(
     provider = provider_for_project(SimpleNamespace(path=tmp_path, pcbai_yaml={}), auto_download_snapshot=True)
 
     assert provider.name == "fixture-sqlite"
+
+
+def test_refill_zones_tool_journals_one_command(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_core.gen.pipeline as pipeline
+
+    project = tmp_path / "fast-test"
+    project.mkdir()
+    source = Path("examples/fast-test")
+    for path in source.glob("fast-test.kicad*"):
+        shutil.copyfile(path, project / path.name)
+    monkeypatch.setattr(pipeline, "refill_zones", lambda _path: (True, "fake refill"))
+    server = create_server()
+    open_project(server, project)
+
+    result = call(server, "refill_zones", {"actor": "agent:test"})
+
+    assert result["ok"] is True, result
+    assert result["data"]["entry"]["command"]["type"] == "refill_zones"
+
+
+def test_journal_read_returns_project_journal_without_mutating(mcp_project_dir: Path) -> None:
+    server = create_server()
+    open_project(server, mcp_project_dir)
+    applied = call(server, "commands_apply", {"commands": [{"type": "set_field", "params": {"ref": "R1", "key": "Test", "value": "x"}}], "actor": "agent:test"})
+    assert applied["ok"] is True, applied
+
+    result = call(server, "journal_read", {"limit": 5, "actor": "agent:test"})
+
+    assert result["ok"] is True
+    assert result["data"]["count"] == 1
+    assert result["data"]["entries"][0]["command"]["type"] == "set_field"

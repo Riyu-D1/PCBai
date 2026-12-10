@@ -18,6 +18,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 from pcbai_core.commands.base import COMMAND_TYPES
 from pcbai_core.commands.journal import JournalError, apply_command, read_journal, undo_last
+from pcbai_core.commands.pcb import RefillZonesCommand
 from pcbai_core.fab.export import export_fabrication_files
 from pcbai_core.fab.gate import apply_signoff, validate_signoff
 from pcbai_core.fab.gate import run_gate as core_run_gate
@@ -552,6 +553,17 @@ def create_server() -> MCPServer:
 
         return capture(run)
 
+    @server.tool(name="refill_zones", structured_output=True)
+    def refill_zones_tool(actor: str = "agent:mcp") -> ToolResponse:
+        """Refill copper zones as one journaled, undoable PCB command."""
+
+        def run() -> dict[str, Any]:
+            project = state.require_project()
+            entry = apply_command(project.sch_path, RefillZonesCommand(), actor=actor)
+            return {"entry": entry}
+
+        return capture(run)
+
     @server.tool(name="commands_apply", structured_output=True)
     def commands_apply(
         commands: list[dict[str, Any]], actor: str = "agent:mcp", git_commit: bool = False
@@ -599,6 +611,21 @@ def create_server() -> MCPServer:
                     {"errors": errors, "applied": entries},
                 )
             return {"applied": len(entries), "entries": entries}
+
+        return capture(run)
+
+    @server.tool(name="journal_read", structured_output=True)
+    def journal_read(limit: int | None = None, actor: str | None = None) -> ToolResponse:
+        """Read journaled project mutations, newest last, without changing them."""
+
+        def run() -> dict[str, Any]:
+            project = state.require_project()
+            entries = list(read_journal(project.path))
+            if actor is not None:
+                entries = [entry for entry in entries if entry.command.actor == actor]
+            if limit is not None:
+                entries = entries[-limit:]
+            return {"entries": entries, "count": len(entries)}
 
         return capture(run)
 
