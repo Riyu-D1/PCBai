@@ -10,7 +10,7 @@ Run 2 requires one schematic sheet up to about 40 symbols and hierarchical sheet
 
 ## Decision
 
-The hierarchy threshold is counted using physical BOM components, not power symbols, `PWR_FLAG` symbols, or no-connect markers. The current ESP32-S3 example has 27 physical components and therefore remains on one sheet. Hierarchical sheet generation is still required before a design crosses about 40 physical components; it is not implemented yet and is tracked as an open A2 gap.
+The hierarchy threshold is counted using physical BOM components, not power symbols, `PWR_FLAG` symbols, or no-connect markers. The current ESP32-S3 example has 27 physical components and therefore remains on one sheet. Hierarchical sheet generation is implemented for designs above about 40 physical components: the root sheet contains per-block sheet symbols, while non-power interface nets cross the hierarchy as sheet pins and hierarchical labels.
 
 ## Consequences
 

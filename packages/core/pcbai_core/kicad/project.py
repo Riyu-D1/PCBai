@@ -228,8 +228,40 @@ def root_node(path: Path) -> list[Any]:
     return parsed[0]
 
 
+def schematic_hierarchy_files(sch_path: Path) -> list[Path]:
+    """Return a root-first list of readable schematic files in a sheet hierarchy.
+
+    Generated PCBai hierarchies use one file per block. For reused or missing
+    child files this function deliberately returns unique readable files only;
+    full instance-aware expansion of reused sheets is a separate KiCad problem.
+    """
+    out: list[Path] = []
+    seen: set[Path] = set()
+
+    def visit(path: Path) -> None:
+        resolved = path.resolve()
+        if resolved in seen or not resolved.exists():
+            return
+        seen.add(resolved)
+        out.append(resolved)
+        try:
+            root = root_node(resolved)
+        except Exception:
+            return
+        for sheet in children(root, "sheet"):
+            filename = property_value(sheet, "Sheetfile")
+            if filename:
+                visit((resolved.parent / filename).resolve())
+
+    visit(Path(sch_path))
+    return out
+
+
 def schematic_symbols(sch_path: Path) -> list[list[Any]]:
-    return children(root_node(sch_path), "symbol")
+    symbols: list[list[Any]] = []
+    for path in schematic_hierarchy_files(sch_path):
+        symbols.extend(children(root_node(path), "symbol"))
+    return symbols
 
 
 def pcb_footprints(pcb_path: Path) -> list[list[Any]]:

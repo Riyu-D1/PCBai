@@ -19,7 +19,7 @@ from .freerouting import run_freerouting
 from .pcb import Placement as GenPlacement
 from .pcb import PlacementError, apply_traces, auto_board_size, build_pcb, plan_placement
 from .router_bridge import run_router
-from .schematic import build_schematic
+from .schematic import build_schematic_files
 from .spec import safe_project_filename_stem, validate_spec_text
 from .symbols import FOOTPRINT_DIR, SYMBOL_LIB, load_footprint, transform_footprint_local_point
 
@@ -343,9 +343,14 @@ def generate(
     if placement_error is not None:
         return GenerateResult(ok=False, project_dir=str(out), errors=[str(placement_error)])
 
-    sch = build_schematic(design, project=board_name)
+    schematic_files = build_schematic_files(design, project=board_name)
+    sch = schematic_files[sch_path.name]
     sheet_uuid = child_value(sch, "uuid")
-    write_file(sch_path, [sch])
+    schematic_paths: list[Path] = []
+    for filename, sheet in schematic_files.items():
+        path = out / filename
+        write_file(path, [sheet])
+        schematic_paths.append(path)
 
     pcb, placements = build_pcb(
         design,
@@ -374,7 +379,7 @@ def generate(
         ok=True,
         project_dir=str(out),
         warnings=list(design.warnings),
-        files=[str(sch_path), str(pcb_path), str(pro_path), str(prl_path), str(yaml_path), *(str(path) for path in library_files)],
+        files=[* (str(path) for path in schematic_paths), str(pcb_path), str(pro_path), str(prl_path), str(yaml_path), *(str(path) for path in library_files)],
         mutated=True,
     )
 
