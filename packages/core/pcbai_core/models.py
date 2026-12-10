@@ -163,6 +163,7 @@ class Component(PCBaiModel):
     value: str = ""
     lib_id: str = ""
     footprint: str = ""
+    schematic_footprint: str | None = None
     dnp: bool = False
     in_bom: bool = True
     in_pos: bool = True
