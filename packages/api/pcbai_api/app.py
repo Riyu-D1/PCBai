@@ -26,7 +26,7 @@ from typing import Any
 
 import yaml
 from fastapi import Body, FastAPI, Query, Request, Response
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pcbai_core.fab.threed import footprint_model_report
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
@@ -327,11 +327,9 @@ def web_index_file() -> Path | None:
 
 
 @app.get("/", include_in_schema=False)
-def web_root() -> Response:
-    index = web_index_file()
-    if index is None:
-        return JSONResponse(err("not_found", "The web app is not built; run pnpm --filter @pcbai/web build."), status_code=404)
-    return FileResponse(index)
+def web_root(request: Request) -> Response:
+    query = f"?{request.url.query}" if request.url.query else ""
+    return RedirectResponse(f"/app/{query}")
 
 
 @app.get("/app", include_in_schema=False)
