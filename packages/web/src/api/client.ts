@@ -173,9 +173,11 @@ export const api = {
       plan_path: string | null;
       plan_markdown: string | null;
       journal: JournalEntry[];
+      journal_entry_count?: number;
       actors: Array<{ actor: string; count: number; commands: Record<string, number>; latest_at: string | null }>;
       pending_questions: string[];
       brief: string;
+      display_brief?: string;
     }>(`/projects/${encodeURIComponent(name)}/agents`),
   applyCommands: (
     name: string,

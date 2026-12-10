@@ -44,7 +44,7 @@ export default function Journal() {
               hint="Commands applied to this project will appear here, newest last."
             />
           ) : (
-            <table data-testid="journal-table">
+            <table className="journal-table" data-testid="journal-table">
               <thead>
                 <tr>
                   <th>Time</th>

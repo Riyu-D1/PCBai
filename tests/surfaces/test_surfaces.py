@@ -98,6 +98,7 @@ def test_fastapi_project_registry_and_nested_routes(tmp_path: Path, monkeypatch)
     assert len(projects) == 1
     key = projects[0]["id"]
     assert projects[0]["sch_path"].endswith("board.kicad_sch")
+    assert projects[0]["git"] == {"present": False, "branch": None, "dirty": None}
     assert client.get(f"/projects/{key}", headers=headers).status_code == 200
     graph = client.get(f"/projects/{key}/graph", headers=headers)
     assert graph.status_code == 200

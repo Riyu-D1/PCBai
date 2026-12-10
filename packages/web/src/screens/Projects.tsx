@@ -181,7 +181,7 @@ export default function Projects() {
             <Textarea id="spec-editor" className="spec-editor" value={spec} onChange={(e) => { setSpec(e.target.value); setInitMessage(null); }} rows={14} data-testid="spec-editor" placeholder={"spec_version: 1\nboard:\n  name: …\n  layers: 2"} />
             {validation && (
               <p role="status">
-                <Pill tone={validation.valid ? "success" : "danger"}>{validation.valid ? "valid spec" : "invalid spec"}</Pill>{" "}
+                <Pill tone={validation.valid ? "success" : "danger"}>{validation.valid ? "Valid spec:" : "Invalid spec:"}</Pill>{" "}
                 {validation.valid
                   ? `${validation.summary?.board ?? "unnamed"}, ${validation.summary?.blocks ?? 0} blocks, ${validation.summary?.connections ?? 0} connections.`
                   : (validation.errors[0] ?? "unknown validation error").replace(/^spec:\s*/, "")}

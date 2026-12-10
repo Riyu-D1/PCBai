@@ -158,6 +158,7 @@ export interface Project {
   path: string;
   name: string;
   kicad_version: number | null;
+  git?: { present: boolean; branch: string | null; dirty: boolean | null };
   sch_path: string;
   pcb_path: string;
   pro_path: string;
@@ -168,7 +169,7 @@ export interface Command {
   id: string;
   type: string;
   params: Record<string, unknown>;
-  inverse: Record<string, unknown> | null;
+  inverse?: Record<string, unknown> | null;
   created_at: string;
   actor: string;
 }

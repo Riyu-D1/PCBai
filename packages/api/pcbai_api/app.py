@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import shlex
+import subprocess
 import threading
 from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict
@@ -103,12 +104,53 @@ def project_id_for(path: Path) -> str:
     return hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:16]
 
 
+def git_state_for(path: Path) -> dict[str, Any]:
+    try:
+        inside = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True,
+            text=True,
+            timeout=1,
+            check=False,
+        )
+        if inside.returncode != 0 or inside.stdout.strip() != "true":
+            return {"present": False, "branch": None, "dirty": None}
+        branch_result = subprocess.run(
+            ["git", "-C", str(path), "branch", "--show-current"],
+            capture_output=True,
+            text=True,
+            timeout=1,
+            check=False,
+        )
+        branch = branch_result.stdout.strip()
+        if not branch:
+            head_result = subprocess.run(
+                ["git", "-C", str(path), "rev-parse", "--short", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=1,
+                check=False,
+            )
+            branch = f"detached {head_result.stdout.strip()}" if head_result.returncode == 0 else "unknown"
+        status = subprocess.run(
+            ["git", "-C", str(path), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        return {"present": True, "branch": branch, "dirty": bool(status.stdout.strip()) if status.returncode == 0 else None}
+    except (OSError, subprocess.TimeoutExpired):
+        return {"present": False, "branch": None, "dirty": None}
+
+
 def payload_for_project(p: Project) -> dict[str, Any]:
     return {
         "id": project_id_for(p.sch_path),
         "path": p.path,
         "name": p.name,
         "kicad_version": p.kicad_version,
+        "git": git_state_for(p.path),
         "sch_path": p.sch_path,
         "pcb_path": p.pcb_path,
         "pro_path": p.pro_path,
@@ -871,6 +913,22 @@ def get_registered_plan(key: str) -> JSONResponse:
     return respond(work)
 
 
+def _public_journal_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """Strip undo snapshots from API responses while preserving their presence metadata."""
+    public = dict(entry)
+    raw_command = public.get("command")
+    command = dict(raw_command) if isinstance(raw_command, dict) else {}
+    inverse = command.pop("inverse", None)
+    if inverse is not None:
+        command["inverse_summary"] = {"present": True}
+    public["command"] = command
+    return public
+
+
+def _public_journal(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [_public_journal_entry(entry) for entry in entries]
+
+
 def _journal_summary(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: dict[str, dict[str, Any]] = {}
     for entry in entries:
@@ -961,13 +1019,16 @@ def get_registered_agents(key: str) -> JSONResponse:
         journal_path = project.path / ".pcbai" / "journal.jsonl"
         journal = [json.loads(line) for line in journal_path.read_text(encoding="utf-8").splitlines() if line.strip()] if journal_path.exists() else []
         questions = _pending_plan_questions(plan_markdown or "")
+        brief = _agent_brief(project, plan_markdown, questions, journal)
         return {
             "plan_path": plan_path if plan_path.exists() else None,
             "plan_markdown": plan_markdown,
-            "journal": journal,
+            "journal": _public_journal(journal[-20:]),
+            "journal_entry_count": len(journal),
             "actors": _journal_summary(journal),
             "pending_questions": questions,
-            "brief": _agent_brief(project, plan_markdown, questions, journal),
+            "brief": brief,
+            "display_brief": brief.replace(str(project.path), project.name),
         }
 
     return respond(work)
@@ -989,7 +1050,8 @@ def get_registered_journal(key: str) -> JSONResponse:
     def work() -> list[dict[str, Any]]:
         p = project_from_key(key)
         jp = p.path / ".pcbai" / "journal.jsonl"
-        return [json.loads(line) for line in jp.read_text(encoding="utf-8").splitlines() if line.strip()] if jp.exists() else []
+        entries = [json.loads(line) for line in jp.read_text(encoding="utf-8").splitlines() if line.strip()] if jp.exists() else []
+        return _public_journal(entries)
 
     return respond(work)
 
