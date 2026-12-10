@@ -469,3 +469,26 @@ def test_first_snapshot_download_is_announced_before_human_cli_download(tmp_path
     announce_first_snapshot_download(SimpleNamespace(pcbai_yaml={}), True)
 
     assert "downloading the public Bouni/z2amiller parts snapshot" in capsys.readouterr().err
+
+
+def test_parts_update_default_cache_honors_cache_environment(tmp_path: Path, monkeypatch) -> None:
+    runner = CliRunner()
+    source = tmp_path / "upstream.sqlite"
+    cache = tmp_path / "env-cache"
+    import importlib.util
+
+    fixture_path = Path(__file__).parents[1] / "parts_fab" / "test_release_pin1_snapshot.py"
+    spec = importlib.util.spec_from_file_location("snapshot_test_helpers", fixture_path)
+    assert spec and spec.loader
+    helpers = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helpers)
+    helpers.make_snapshot_db(source, 10_000)
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(cache))
+
+    result = runner.invoke(app, ["parts", "update", "--url", source.as_uri(), "--json"])
+
+    assert result.exit_code == 0, result.output
+    data = payload(result)["data"]
+    assert data["cache_dir"] == str(cache)
+    assert str(data["snapshot"]).startswith(str(cache))
+    assert (cache / "snapshot-provenance.json").exists()
