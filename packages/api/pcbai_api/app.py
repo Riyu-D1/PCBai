@@ -657,7 +657,18 @@ def get_registered_validation(key: str) -> JSONResponse:
             from pcbai_core.validators.kicad_reports import adapt_drc
 
             report_data = read_json_report(drc_report)
-            sources = [p.pcb_path, *schematic_hierarchy_files(p.sch_path)]
+            from pcbai_core.validators.kicad_reports import drc_metadata_path
+
+            schematic_parity_checked = True
+            metadata_path = drc_metadata_path(drc_report)
+            if metadata_path.exists():
+                try:
+                    schematic_parity_checked = bool(json.loads(metadata_path.read_text(encoding="utf-8")).get("schematic_parity", True))
+                except (OSError, json.JSONDecodeError):
+                    schematic_parity_checked = True
+            sources = [p.pcb_path]
+            if schematic_parity_checked:
+                sources.extend(schematic_hierarchy_files(p.sch_path))
             report_time = drc_report.stat().st_mtime_ns
             belongs_to_board = report_data.get("source") == p.pcb_path.name
             fresh_for_sources = all(source.exists() and report_time >= source.stat().st_mtime_ns for source in sources)
@@ -1644,6 +1655,10 @@ def kicad_report(path: str, kind: str) -> JSONResponse:
         outdir.mkdir(parents=True, exist_ok=True)
         report = outdir / f"{kind}.json"
         proc = cli.erc(p.sch_path, report) if kind == "erc" else cli.drc(p.pcb_path, report, schematic_parity=True)
+        if kind == "drc" and report.exists():
+            from pcbai_core.validators.kicad_reports import write_drc_metadata
+
+            write_drc_metadata(report, schematic_parity=True)
         return {"report": report, "exit_code": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr}
 
     return respond(work)
