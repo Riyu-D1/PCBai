@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from ..kicad.project import open_project
+from ..kicad.project import open_project, schematic_hierarchy_files
 from ..kicad.sexpr import (
     Node,
     SAtom,
@@ -90,6 +90,23 @@ def require_symbol(root_node: list[Node], ref: str) -> list[Node]:
     if symbol is None:
         raise CommandError(f"no schematic symbol with reference {ref}")
     return symbol
+
+
+def find_symbol_in_hierarchy(project: Any, ref: str) -> tuple[Path, list[Node], list[Node], list[Node]] | None:
+    """Find a symbol across a project's readable schematic hierarchy.
+
+    Returns the file path, parsed document, root node, and symbol so callers
+    can write the child sheet that actually owns the component.
+    """
+    for path in schematic_hierarchy_files(project.sch_path):
+        parsed = parse_file(path)
+        if not parsed or not isinstance(parsed[0], list):
+            continue
+        root_node = parsed[0]
+        symbol = find_symbol(root_node, ref)
+        if symbol is not None:
+            return path, parsed, root_node, symbol
+    return None
 
 
 def find_footprint(root_node: list[Node], ref: str) -> list[Node] | None:
@@ -247,20 +264,21 @@ class SetSymbolPropertyCommand(BaseCommand):
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
         project = open_project(root)
-        root_node = parse_file(project.sch_path)[0]
-        assert isinstance(root_node, list)
-        symbol = require_symbol(root_node, self.ref)
+        found = find_symbol_in_hierarchy(project, self.ref)
+        if found is None:
+            raise CommandError(f"no schematic symbol with reference {self.ref}")
+        _path, _parsed, _root_node, symbol = found
         existing = get_property(symbol, self.key)
         return {"ref": self.ref, "key": self.key, "value": existing, "had_property": existing is not None and existing != ""}
 
     def _set(self, root: Path, key: str, value: str | None) -> None:
         project = open_project(root)
-        parsed = parse_file(project.sch_path)
-        root_node = parsed[0]
-        assert isinstance(root_node, list)
-        symbol = require_symbol(root_node, self.ref)
+        found = find_symbol_in_hierarchy(project, self.ref)
+        if found is None:
+            raise CommandError(f"no schematic symbol with reference {self.ref}")
+        path, parsed, _root_node, symbol = found
         set_property(symbol, key, value)
-        write_file(project.sch_path, parsed)
+        write_file(path, parsed)
 
     def apply(self, root: Path) -> None:
         if self.inverse is None:
