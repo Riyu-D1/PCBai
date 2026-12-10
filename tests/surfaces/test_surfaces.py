@@ -44,6 +44,23 @@ def test_release_requires_signoff(tmp_path: Path) -> None:
     assert json.loads(result.output)["error"]["code"] == "signoff_required"
 
 
+def test_fastapi_serves_built_web_shell_without_api_token(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_api.app as api_app
+    from fastapi.testclient import TestClient
+
+    dist = tmp_path / "dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    (dist / "index.html").write_text("<html><body>pcbai web</body></html>", encoding="utf-8")
+    (assets / "index.js").write_text("console.log('pcbai')", encoding="utf-8")
+    monkeypatch.setattr(api_app, "web_dist_dir", lambda: dist)
+    client = TestClient(api_app.app)
+    assert client.get("/app/").status_code == 200
+    assert client.get("/assets/index.js").status_code == 200
+    assert client.get("/assets/../index.html").status_code in {401, 404}
+    assert client.get("/projects").status_code == 401
+
+
 def test_fastapi_health_importable() -> None:
     from fastapi.testclient import TestClient
     from pcbai_api.app import app as api_app

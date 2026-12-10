@@ -8,6 +8,14 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    const params = new URLSearchParams(window.location.search);
+    const urlToken = params.get("token");
+    if (urlToken) {
+      window.localStorage.setItem("pcbai-api-token", urlToken);
+      params.delete("token");
+      const suffix = params.size ? `?${params.toString()}` : "";
+      window.history.replaceState(null, "", `${window.location.pathname}${suffix}${window.location.hash}`);
+    }
     (async () => {
       if (await hasSession()) {
         if (!cancelled) setState("ready");
@@ -40,8 +48,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       <div className="ui-card auth-card">
         <h1>Sign in to PCBai</h1>
         <p className="muted">
-          Start the API with <code>pcbai serve</code> and paste the token it
-          prints. The token protects project files on this machine from other
+          Start the API with <code>pcbai serve</code> and open the one-click URL it
+          prints, or paste the token here. The token protects project files on this machine from other
           local processes and browser pages.
         </p>
         <form onSubmit={submit}>
