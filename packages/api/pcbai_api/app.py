@@ -652,11 +652,17 @@ def get_registered_validation(key: str) -> JSONResponse:
                     )
                 )
         drc_report = p.path / "build" / "pcbai" / "reports" / "drc.json"
-        if drc_report.exists() and p.pcb_path.exists() and drc_report.stat().st_mtime_ns >= p.pcb_path.stat().st_mtime_ns:
+        if drc_report.exists() and p.pcb_path.exists():
             from pcbai_core.kicad.cli import read_json_report
             from pcbai_core.validators.kicad_reports import adapt_drc
 
-            findings.extend(adapt_drc(read_json_report(drc_report)))
+            report_data = read_json_report(drc_report)
+            sources = [p.pcb_path, *schematic_hierarchy_files(p.sch_path)]
+            report_time = drc_report.stat().st_mtime_ns
+            belongs_to_board = report_data.get("source") == p.pcb_path.name
+            fresh_for_sources = all(source.exists() and report_time >= source.stat().st_mtime_ns for source in sources)
+            if belongs_to_board and fresh_for_sources:
+                findings.extend(adapt_drc(report_data))
         return {"project": str(p.path), "generated_at": datetime.now(timezone.utc), "findings": findings}
 
     return respond(work)
