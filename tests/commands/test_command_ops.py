@@ -498,7 +498,11 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, tm
         GenerateProjectCommand("spec_version: 1").apply(project_dir)
     assert pcb_text(project_dir) == original
     assert empty_dir.is_dir()
-    assert link.is_symlink() and link.readlink() == empty_dir
+    assert link.is_symlink()
+    link_target = link.readlink()
+    if os.name == "nt" and os.fspath(link_target).startswith("\\\\?\\"):
+        link_target = Path(os.fspath(link_target)[4:])
+    assert link_target == empty_dir
     assert readonly_file.read_text(encoding="utf-8") == "read only"
     if os.name != "nt":
         assert script.stat().st_mode & 0o111
