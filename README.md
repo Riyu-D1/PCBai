@@ -72,9 +72,11 @@ The React web app is local-first and uses bearer-token authentication for API an
 
 | Settings | Fab review | Guided flow |
 |---|---|---|
-| ![Settings](docs/screenshots/web-dark-10-settings.png) | ![Fab review](docs/screenshots/web-dark-11-fab-review.png) | Guided-flow video is generated locally by the capture script |
+| ![Settings](docs/screenshots/web-dark-10-settings.png) | ![Fab review](docs/screenshots/web-dark-11-fab-review.png) | Guided flow: New board → Generate → Board → Gate |
 
-`packages/web/scripts/capture.mjs` captures every screen in both light and dark themes at 1440×900. The light-theme PNGs are committed beside these dark-theme images.
+<video src="docs/screenshots/new-board-flow.webm" controls width="720"></video>
+
+The guided-flow recording is a 10-second playback-accelerated WebM derived from the real 26-second Playwright capture (120 KiB, committed as UI evidence). `packages/web/scripts/capture.mjs` captures every screen in both light and dark themes at 1440×900. The light-theme PNGs are committed beside these dark-theme images.
 
 ## Repository layout
 
