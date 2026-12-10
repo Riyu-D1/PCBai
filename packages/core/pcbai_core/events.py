@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from pcbai_core.kicad.project import read_pcbai_yaml, write_pcbai_yaml
+from pcbai_core.kicad.project import project_file_stems, read_pcbai_yaml, write_pcbai_yaml
 from pcbai_core.models import Project
 
 PROJECT_EVENT_TYPES = {"ordered", "received", "powered", "working", "dfm_preview_checked"}
@@ -19,6 +19,13 @@ def record_project_event(project: Project, event_type: str, note: str) -> dict[s
         raise ValueError(f"event type must be one of: {', '.join(sorted(PROJECT_EVENT_TYPES))}")
     if not note:
         raise ValueError("event note must not be empty")
+    stems = sorted(project_file_stems(project.path))
+    if len(stems) > 1:
+        names = ", ".join(stems)
+        raise ValueError(
+            f"events are disabled in a directory with multiple KiCad projects ({names}); "
+            "move each project into its own directory before recording board-specific evidence"
+        )
     event = {
         "type": event_type,
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

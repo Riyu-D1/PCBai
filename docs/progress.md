@@ -363,7 +363,7 @@ Observed output on this VM during run 1: **507 components**, **761 nets**, **507
 - Snapshot data is dated supplier data captured at snapshot time, not live stock/pricing.
 - Fixture data is tests-only and must never be presented to users as live supplier data.
 - Windows/macOS validation is Python-unit CI only; KiCad and GUI behavior are Linux-validated here.
-- Directories containing multiple independent KiCad projects are only partially supported: file-hinted reads/DRC select the requested board, but undo, command mutations, gate run/signoff, visual checks, and 3D export are explicitly refused there because journals/evidence/artifacts are directory-scoped. One KiCad project per directory remains the supported editing layout.
+- Directories containing multiple independent KiCad projects are only partially supported: file-hinted reads/DRC select the requested board, but undo, command mutations, gate run/signoff, visual checks, 3D export, and project-event records are explicitly refused there because journals/evidence/artifacts are directory-scoped. One KiCad project per directory remains the supported editing layout.
 - MCP `commands_apply` applies sequentially and can leave earlier commands journaled if a later command fails; unlike the API batch endpoint, it does not prevalidate the whole batch before mutation.
 - Incremental `add_component` is schematic-only; generated-project block additions should update the spec and regenerate as documented.
 - `spec_blocks` and the autorouter bridge are currently source-checkout/editable-install coupled in the ways documented in `docs/mcp-tools.md`.

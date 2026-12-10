@@ -252,6 +252,19 @@ def test_events_add_writes_yaml_and_project_readme(tmp_path: Path) -> None:
     assert payload(invalid)["error"]["code"] == "invalid_arguments"
 
 
+def test_events_add_refuses_shared_multi_project_directory(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro"):
+        shutil.copyfile(project / f"board.{suffix}", project / f"zeta.{suffix}")
+
+    result = runner.invoke(app, ["events", "add", "dfm_preview_checked", str(project / "zeta.kicad_sch"), "--note", "preview observed by human", "--json"])
+
+    assert result.exit_code == 1
+    assert "multiple KiCad projects" in payload(result)["error"]["message"]
+    assert "events" not in yaml.safe_load((project / "pcbai.yaml").read_text(encoding="utf-8"))
+
+
 def test_release_check_reports_invalid_upload_set(tmp_path: Path) -> None:
     runner = CliRunner()
     directory = tmp_path / "release"

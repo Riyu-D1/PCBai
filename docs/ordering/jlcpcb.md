@@ -34,6 +34,8 @@ pcbai events add dfm_preview_checked examples/esp32s3-usbc-breakout \
 
 If any file was actually ordered later, record that separate physical/commercial event with `ordered` only after it happened. A positive `dfm_preview_checked` note is not an order, not fabrication acceptance of production intent, and not hardware evidence; ADR 0021 records this event-type decision.
 
+Event records are board-specific evidence. They are refused in directories containing multiple independent KiCad projects because the project metadata file is directory-scoped; move each board into its own directory before recording preview/hardware events.
+
 In JLCPCB's own preview and assembly pages, compare these items before paying or ordering:
 
 - **Board dimensions and outline:** dimensions match the KiCad `Edge.Cuts` rectangle and any cutouts/slots are visible.
