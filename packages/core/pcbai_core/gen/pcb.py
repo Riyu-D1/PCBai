@@ -7,6 +7,7 @@ valid draft, a fake one is not.
 
 from __future__ import annotations
 
+import contextlib
 import math
 import uuid as uuidlib
 from copy import deepcopy
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from typing import cast
 
 from ..kicad.sexpr import Node, children, first_child, node_name
+from .blocks import GenComponent
 from .expand import ExpandedDesign
 from .schematic import B, Q
 from .symbols import FootprintInfo, load_footprint, load_library, rotate_kicad_point
@@ -48,15 +50,18 @@ def plan_placement(
 
     The heuristic is intentionally simple: mounting holes in corners,
     connectors/headers along requested edges, modules near the centre, and
-    everything else scan-packed on a coarse grid. Scan-packing tracks the
-    bounding boxes and footprint keepouts of parts already placed. If a dense
-    design cannot be packed without overlap, placement fails explicitly rather
-    than silently writing a board that violates the keepout.
+    everything else scan-packed near its electrical anchors. Scan-packing tracks
+    the physical body boxes and footprint keepouts of parts already placed; for
+    RF modules the module body and antenna keepout are separate obstacles so
+    scan-packing follows the real L-shaped exclusion rather than the oversized
+    rectangular bounding box. If a dense design cannot be packed without
+    overlap, placement fails explicitly rather than silently writing a board
+    that violates the keepout.
     """
     placements: dict[str, Placement] = {}
     margin = 5.0
 
-    def sort_key(comp: object) -> int:
+    def sort_key(comp: GenComponent) -> int:
         order = {"corner": 0, "edge_left": 1, "edge_right": 2, "edge_bottom": 3, "center": 4, "near_module": 5, "free": 6}
         return order.get(getattr(comp, "placement", "free"), 6)
 
@@ -93,14 +98,56 @@ def plan_placement(
 
     occupied: list[tuple[float, float, float, float]] = []
 
+    def body_geometry(fp: FootprintInfo) -> tuple[float, float, float, float]:
+        """Physical body width, height, and centre offset from the footprint bbox centre."""
+        if not fp.keepouts:
+            return fp.width_mm, fp.height_mm, 0.0, 0.0
+        fab_points: list[tuple[float, float]] = []
+        for shape in children(fp.node, "fp_line"):
+            layer = first_child(shape, "layer")
+            if not (layer and len(layer) > 1 and str(layer[1]) == "F.Fab"):
+                continue
+            for endpoint_name in ("start", "end"):
+                endpoint = first_child(shape, endpoint_name)
+                if endpoint and len(endpoint) >= 3:
+                    with contextlib.suppress(TypeError, ValueError):
+                        fab_points.append((float(str(endpoint[1])), float(str(endpoint[2]))))
+        if fab_points:
+            # Fab geometry is the physical component outline. Add the usual
+            # courtyard margin so scan-packing does not depend on zero-width
+            # fabrication lines or under-size the ESP32 module body.
+            margin_mm = 0.75
+            min_x = min(x for x, _y in fab_points) - margin_mm
+            max_x = max(x for x, _y in fab_points) + margin_mm
+            min_y = min(y for _x, y in fab_points) - margin_mm
+            max_y = max(y for _x, y in fab_points) + margin_mm
+        else:
+            numbered = [pad for pad in fp.pads if pad.number]
+            if not numbered:
+                return fp.width_mm, fp.height_mm, 0.0, 0.0
+            min_x = min(pad.x - pad.width / 2 for pad in numbered) - 0.25
+            max_x = max(pad.x + pad.width / 2 for pad in numbered) + 0.25
+            min_y = min(pad.y - pad.height / 2 for pad in numbered) - 0.25
+            max_y = max(pad.y + pad.height / 2 for pad in numbered) + 0.25
+        return (
+            max_x - min_x,
+            max_y - min_y,
+            (min_x + max_x) / 2 - fp.center_x,
+            (min_y + max_y) / 2 - fp.center_y,
+        )
+
     def placement_rects(ref: str, placement: Placement) -> list[tuple[float, float, float, float]]:
-        w, h = axis_size(ref, placement.rotation)
-        rects = [bbox(placement.x, placement.y, w, h)]
         fp = footprints[ref]
-        # Keepout zones are exclusion geometry in their own right. They often
-        # sit inside the module bbox (as on ESP32 antenna areas), but treating
-        # them separately means a foreign pad can never be placed there even
-        # when a denser board defeats the simple scan-packer.
+        bw, bh, body_cx, body_cy = body_geometry(fp)
+        rx, ry = rotate_kicad_point(body_cx, body_cy, placement.rotation)
+        if int(placement.rotation) % 180:
+            bw, bh = bh, bw
+        rects = [bbox(placement.x + rx, placement.y + ry, bw, bh)]
+        # RF keepout zones are exclusion geometry in their own right. For
+        # footprints without a large keepout the body geometry above is the
+        # full courtyard bbox; for RF modules body and antenna keepout stay
+        # separate so scan-packing follows the real L-shaped exclusion rather
+        # than the much larger rectangular bounding box.
         for keepout in fp.keepouts:
             local_cx = (keepout.min_x + keepout.max_x) / 2
             local_cy = (keepout.min_y + keepout.max_y) / 2
@@ -137,11 +184,11 @@ def plan_placement(
 
     # Edge components. Their stacking cursor uses the axis-aligned dimension,
     # not the unrotated footprint dimension.
-    edge_left_y = margin + 3.0
-    edge_right_y = margin + 3.0
+    edge_left_y = margin + 7.0
+    edge_right_y = margin + 7.0
     edge_comps = [c for c in comps if c.placement in {"edge_left", "edge_right", "edge_bottom"}]
     bottom_comps = [c for c in edge_comps if c.placement == "edge_bottom"]
-    deferred_bottom: list[object] = []
+    deferred_bottom: list[GenComponent] = []
 
     def measure_bottom_row() -> float:
         row_width = 0.0
@@ -254,7 +301,21 @@ def plan_placement(
     cy = center_y - total_center_h / 2
     for comp in center_comps:
         w, h = axis_size(comp.ref, 0.0)
-        placement = Placement(comp.ref, round(center_x, 3), round(cy + h / 2, 3), 0.0)
+        py = cy + h / 2
+        fp = footprints[comp.ref]
+        # RF modules with an asymmetric antenna keepout belong at a board
+        # edge, not buried in the middle of the copper area. The vendored
+        # ESP32 footprint stores the antenna keepout on negative Y, so align
+        # that keepout near the top edge and let the module body hang below
+        # it. The normal centred stack remains the fallback for non-RF or
+        # multi-module designs.
+        if len(center_comps) == 1 and fp.keepouts:
+            antenna_edge = min((keepout.min_y for keepout in fp.keepouts), default=0.0)
+            if antenna_edge < fp.center_y - 5.0:
+                edge_py = 1.0 - (antenna_edge - fp.center_y)
+                if edge_py + h / 2 <= height - margin:
+                    py = edge_py
+        placement = Placement(comp.ref, round(center_x, 3), round(py, 3), 0.0)
         placements[comp.ref] = placement
         remember(comp.ref, placement)
         cy += h + 2.0
@@ -263,8 +324,123 @@ def plan_placement(
         box = bbox(px, py, w, h)
         return any(overlaps(box, other) for other in occupied)
 
-    # Scan-pack free and near-module parts. A 1mm grid is coarse enough to be
-    # fast and fine enough for 0603 passives. The inflated boxes provide a
+    # Connectivity model used to seed scan-packing. Power nets are deliberately
+    # not treated as global affinity: everything connects to them, so naive
+    # averaging pulls decoupling parts toward headers and connectors instead of
+    # the powered module in their own block.
+    net_to_pins: dict[str, list[tuple[str, str]]] = {}
+    comp_pins: dict[str, list[tuple[str, str]]] = {}
+    for (pin_ref, pin_number), net_name in design.pin_net.items():
+        net_to_pins.setdefault(net_name, []).append((pin_ref, pin_number))
+        comp_pins.setdefault(pin_ref, []).append((pin_number, net_name))
+
+    comp_by_ref = {comp.ref: comp for comp in comps}
+
+    def board_pad_point(ref: str, pin_number: str) -> tuple[float, float] | None:
+        placement = placements.get(ref)
+        comp = comp_by_ref.get(ref)
+        if placement is None or comp is None:
+            return None
+        fp = footprints[ref]
+        pad = next((item for item in fp.pads if item.number == pin_number), None)
+        if pad is None:
+            return None
+        rx, ry = rotate_kicad_point(pad.x - fp.center_x, pad.y - fp.center_y, placement.rotation)
+        if placement.side != "Top":
+            rx = -rx
+        return placement.x + rx, placement.y + ry
+
+    def same_block_center(comp: GenComponent) -> GenComponent | None:
+        """Return the already-placed multi-pin anchor in this block.
+
+        MCU blocks use an explicit centre hint, but power blocks do not: the
+        regulator itself is still the component its input/output capacitors
+        must cluster around.
+        """
+        return next(
+            (
+                other
+                for other in comps
+                if other is not comp
+                and other.block_id == getattr(comp, "block_id", "")
+                and len(comp_pins.get(other.ref, [])) >= 3
+                and other.ref in placements
+            ),
+            None,
+        )
+
+    def is_power_decoupler(comp: GenComponent) -> bool:
+        pins = comp_pins.get(comp.ref, [])
+        if len(pins) != 2:
+            return False
+        nets = {net for _pin, net in pins}
+        return "GND" in nets and any(net in design.power_nets and net != "GND" for net in nets)
+
+    def is_power_chain(comp: GenComponent) -> bool:
+        pins = comp_pins.get(comp.ref, [])
+        return len(pins) >= 3 and all(net in design.power_nets for _pin, net in pins)
+
+    def anchor_target(comp: GenComponent) -> tuple[float, float] | None:
+        weighted: list[tuple[float, float, float]] = []
+        center = same_block_center(comp)
+        pins = comp_pins.get(comp.ref, [])
+        positive_power = {
+            net
+            for _pin, net in pins
+            if net in design.power_nets and net != "GND"
+        }
+        # A two-pin power decoupler targets the powered pin(s) on its own
+        # module. Its GND side is intentionally ignored because large ground
+        # pads/thermal vias would pull the body back under the module.
+        if center is not None and is_power_decoupler(comp) and positive_power:
+            for (other_ref, other_pin), net_name in design.pin_net.items():
+                if other_ref == center.ref and net_name in positive_power:
+                    point = board_pad_point(other_ref, other_pin)
+                    if point is not None:
+                        weighted.append((point[0], point[1], 12.0))
+        power_chain = is_power_chain(comp)
+        seen_power_anchors: set[tuple[str, str]] = set()
+        for _pin_number, net_name in pins:
+            for other_ref, other_pin in net_to_pins.get(net_name, []):
+                if other_ref == comp.ref or other_ref not in placements:
+                    continue
+                other = comp_by_ref.get(other_ref)
+                if other is None:
+                    continue
+                same_block = other.block_id == comp.block_id
+                if net_name in design.power_nets:
+                    if center is not None and is_power_decoupler(comp):
+                        continue
+                    if not same_block and not power_chain:
+                        continue
+                    # Connectors often expose four parallel power pads. Count
+                    # the connected part once so those duplicates do not pull
+                    # a regulator harder than the single MCU power pin.
+                    key = (other_ref, net_name)
+                    if power_chain and key in seen_power_anchors:
+                        continue
+                    seen_power_anchors.add(key)
+                    weight = 6.0 if other.placement == "center" else 3.0
+                else:
+                    weight = 5.0 if same_block else 3.0
+                    if other.placement in {"center", "edge_left", "edge_right", "edge_bottom"}:
+                        weight += 1.0
+                point = board_pad_point(other_ref, other_pin)
+                if point is not None:
+                    weighted.append((point[0], point[1], weight))
+        if not weighted and center is not None:
+            center_placement = placements[center.ref]
+            weighted.append((center_placement.x, center_placement.y, 4.0))
+        if not weighted:
+            return None
+        total = sum(weight for _x, _y, weight in weighted)
+        return (
+            sum(x * weight for x, _y, weight in weighted) / total,
+            sum(y * weight for _x, y, weight in weighted) / total,
+        )
+
+    # Scan-pack free and near-module parts. A 0.25 mm grid is fine enough for
+    # tight decoupling pad spacing. The inflated boxes provide a
     # minimum courtyard/copper working gap; exact spacing remains DRC's job.
     scan_comps = [
         c
@@ -272,23 +448,67 @@ def plan_placement(
         if c.placement not in {"corner", "edge_left", "edge_right", "edge_bottom", "center"} or c in deferred_bottom
     ]
     for comp in scan_comps:
-        w, h = sizes[comp.ref]
-        scan_rotation = horizontal_rotation(w, h) if comp in deferred_bottom else 0.0
+        base_w, base_h = sizes[comp.ref]
+        target = anchor_target(comp)
+        scan_rotation = horizontal_rotation(base_w, base_h) if comp in deferred_bottom else 0.0
         w, h = axis_size(comp.ref, scan_rotation)
-        scan_x0 = max(left_band + 0.8 + w / 2, margin + w / 2)
-        scan_x1 = min(right_band - 0.8 - w / 2, width - margin - w / 2)
-        scan_y0 = margin + 0.8 + h / 2
-        scan_y1 = height - margin - 0.8 - h / 2
+        scan_x0 = max(left_band + 0.2 + w / 2, margin + w / 2)
+        scan_x1 = min(right_band - 0.2 - w / 2, width - margin - w / 2)
+        scan_y0 = margin + 0.2 + h / 2
+        scan_y1 = height - margin - 0.2 - h / 2
         scan_placement: Placement | None = None
-        y = scan_y0
-        while scan_placement is None and y <= scan_y1 + 1e-6:
-            x = scan_x0
+        candidates: list[tuple[float, float, float]] = []
+        step = 0.25
+
+        def aligned_start(start: float, target_coord: float | None, grid_step: float = step) -> float:
+            if target_coord is None:
+                return start
+            count = math.ceil((start - target_coord) / grid_step - 1e-9)
+            return target_coord + count * grid_step
+
+        start_x = aligned_start(scan_x0, target[0] if target is not None else None)
+        start_y = aligned_start(scan_y0, target[1] if target is not None else None)
+        y = start_y
+        while y <= scan_y1 + 1e-6:
+            x = start_x
             while x <= scan_x1 + 1e-6:
-                if not collides(x, y, w + 0.8, h + 0.8):
-                    scan_placement = Placement(comp.ref, round(x, 3), round(y, 3), scan_rotation)
-                    break
-                x += 1.0
-            y += 1.0
+                if target is None:
+                    score = y * 100.0 + x
+                else:
+                    # Prefer pad proximity, with a small deterministic grid
+                    # tie-breaker so equal-distance positions are stable.
+                    score = math.hypot(x - target[0], y - target[1]) * 100.0 + y + x / 100.0
+                candidates.append((score, x, y))
+                x += step
+            y += step
+        for _score, x, y in sorted(candidates):
+            if not collides(x, y, w + 0.05, h + 0.05):
+                chosen_rotation = scan_rotation
+                positive_power = {
+                    net
+                    for _pin, net in comp_pins.get(comp.ref, [])
+                    if net in design.power_nets and net != "GND"
+                }
+                if target is not None and is_power_decoupler(comp) and positive_power:
+                    # A 0603 footprint's bbox is symmetric, but its electrical
+                    # terminals are not interchangeable in placement: the rail
+                    # terminal must be the one facing the module power pin.
+                    power_pad = next(
+                        (pin for pin, net in comp_pins.get(comp.ref, []) if net in positive_power),
+                        None,
+                    )
+                    fp = footprints[comp.ref]
+                    pad = next((item for item in fp.pads if item.number == power_pad), None)
+                    if pad is not None:
+                        normal_rx, normal_ry = rotate_kicad_point(pad.x - fp.center_x, pad.y - fp.center_y, scan_rotation)
+                        flipped = (scan_rotation + 180.0) % 360.0
+                        flipped_rx, flipped_ry = rotate_kicad_point(pad.x - fp.center_x, pad.y - fp.center_y, flipped)
+                        normal_distance = math.hypot(x + normal_rx - target[0], y + normal_ry - target[1])
+                        flipped_distance = math.hypot(x + flipped_rx - target[0], y + flipped_ry - target[1])
+                        if flipped_distance < normal_distance:
+                            chosen_rotation = flipped
+                scan_placement = Placement(comp.ref, round(x, 3), round(y, 3), chosen_rotation)
+                break
         if scan_placement is None:
             raise PlacementError(
                 f"cannot place {comp.ref} ({comp.footprint}) on a {width:g} × {height:g} mm board "
@@ -296,6 +516,18 @@ def plan_placement(
             )
         placements[comp.ref] = scan_placement
         remember(comp.ref, scan_placement)
+
+    refs = sorted(placements)
+    for index, left_ref in enumerate(refs):
+        for right_ref in refs[index + 1:]:
+            for left_rect in placement_rects(left_ref, placements[left_ref]):
+                for right_rect in placement_rects(right_ref, placements[right_ref]):
+                    if overlaps(left_rect, right_rect):
+                        raise PlacementError(
+                            f"cannot place components without overlapping another footprint or keepout: "
+                            f"{left_ref} overlaps {right_ref} on a {width:g} × {height:g} mm board; "
+                            "increase board.size_mm or remove blocks"
+                        )
 
     return placements
 
@@ -313,6 +545,178 @@ def auto_board_size(design: ExpandedDesign) -> tuple[float, float]:
     h = min(max(round(side * 0.75 / 5) * 5.0, 20.0), 100.0)
     return (w, h)
 
+
+
+def gnd_stitching_positions(
+    design: ExpandedDesign,
+    placements: dict[str, Placement],
+    width: float,
+    height: float,
+    spacing: float = 15.0,
+) -> list[tuple[float, float]]:
+    """Deterministic sparse GND stitching-via positions in free board area.
+
+    A small staggered grid is enough for the simple two-layer boards PCBai
+    generates. Candidates are rejected inside any footprint courtyard so they
+    do not interfere with assembly or antenna keepouts. The vias are inserted
+    after routing as plane copper; they are never autorouter endpoints.
+    """
+    if "GND" not in design.nets:
+        return []
+    edge = 7.5
+    keepout_margin = 0.8
+    comp_by_ref = {comp.ref: comp for comp in design.components}
+    positions: list[tuple[float, float]] = []
+    row = 0
+    y = edge
+    while y <= height - edge + 1e-9:
+        x = edge + (spacing / 2 if row % 2 else 0.0)
+        while x <= width - edge + 1e-9:
+            clear = True
+            for ref, placement in placements.items():
+                comp = comp_by_ref.get(ref)
+                if comp is None:
+                    continue
+                fp = load_footprint(comp.footprint.split(":")[-1])
+                fw, fh = (fp.height_mm, fp.width_mm) if int(placement.rotation) % 180 else (fp.width_mm, fp.height_mm)
+                if abs(x - placement.x) < fw / 2 + keepout_margin and abs(y - placement.y) < fh / 2 + keepout_margin:
+                    clear = False
+                    break
+            if clear:
+                positions.append((round(x, 4), round(y, 4)))
+            x += spacing
+        y += spacing
+        row += 1
+    return positions
+
+
+def stitching_via_nodes(positions: list[tuple[float, float]]) -> list[Node]:
+    """Create deterministic GND stitching via nodes for generated positions."""
+    nodes: list[Node] = []
+    for x, y in positions:
+        nodes.append([
+            "via",
+            ["at", _mm(x), _mm(y)],
+            ["size", "0.6"],
+            ["drill", "0.3"],
+            ["layers", Q("F.Cu"), Q("B.Cu")],
+            ["net", Q("GND")],
+            ["uuid", Q(_uuid())],
+        ])
+    return nodes
+
+
+def _point_segment_distance(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
+    dx = bx - ax
+    dy = by - ay
+    length_sq = dx * dx + dy * dy
+    if length_sq == 0:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_sq))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def copper_clear_stitching_positions(pcb: list[Node], positions: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Keep only stitching positions clear of existing non-GND routed copper.
+
+    Stitching vias are plane copper, not routing endpoints. They are inserted
+    after routing so they do not distort the autoroute; this conservative
+    geometry check rejects any grid point too close to a foreign track or via.
+    """
+    kept: list[tuple[float, float]] = []
+    via_radius = 0.3
+    clearance = 0.15
+    for x, y in positions:
+        clear = True
+        for segment in children(pcb, "segment"):
+            net_node = first_child(segment, "net")
+            if net_node and len(net_node) > 1 and str(net_node[1]) == "GND":
+                continue
+            start = first_child(segment, "start")
+            end = first_child(segment, "end")
+            width_node = first_child(segment, "width")
+            if not start or not end or len(start) < 3 or len(end) < 3:
+                continue
+            try:
+                width = float(str(width_node[1])) if width_node and len(width_node) > 1 else 0.25
+                distance = _point_segment_distance(
+                    x,
+                    y,
+                    float(str(start[1])),
+                    float(str(start[2])),
+                    float(str(end[1])),
+                    float(str(end[2])),
+                )
+            except (TypeError, ValueError):
+                continue
+            if distance < width / 2 + via_radius + clearance:
+                clear = False
+                break
+        if not clear:
+            continue
+        for via in children(pcb, "via"):
+            net_node = first_child(via, "net")
+            if net_node and len(net_node) > 1 and str(net_node[1]) == "GND":
+                continue
+            at = first_child(via, "at")
+            size_node = first_child(via, "size")
+            if not at or len(at) < 3:
+                continue
+            try:
+                size = float(str(size_node[1])) if size_node and len(size_node) > 1 else 0.6
+                distance = math.hypot(x - float(str(at[1])), y - float(str(at[2])))
+            except (TypeError, ValueError):
+                continue
+            if distance < size / 2 + via_radius + clearance:
+                clear = False
+                break
+        if clear:
+            kept.append((x, y))
+    return kept
+
+
+def add_stitching_vias(pcb: list[Node], positions: list[tuple[float, float]]) -> int:
+    """Insert post-route GND stitching vias before the first copper zone."""
+    kept = copper_clear_stitching_positions(pcb, positions)
+    nodes = stitching_via_nodes(kept)
+    insert_at = len(pcb)
+    for index, node in enumerate(pcb):
+        if isinstance(node, list) and node and node[0] == "zone":
+            insert_at = index
+            break
+    pcb[insert_at:insert_at] = nodes
+    return len(nodes)
+
+
+def fit_auto_board_size(design: ExpandedDesign) -> tuple[float, float]:
+    """Shrink the rough area estimate by test-placing progressively smaller boards.
+
+    Edge connectors and mounting holes are dimension-dependent, so a simple
+    content bounding box cannot prove that a smaller board is valid. Trial
+    placement can: the candidate is accepted only when the same deterministic
+    overlap-checked placer succeeds at that size.
+    """
+    initial_w, initial_h = auto_board_size(design)
+    best = (initial_w, initial_h)
+    for _grow_step in range(8):
+        try:
+            plan_placement(design, best[0], best[1])
+            break
+        except PlacementError:
+            best = (min(100.0, best[0] + 5.0), min(100.0, best[1] + 5.0))
+    else:
+        raise PlacementError(
+            f"cannot auto-size board up to {best[0]:g} × {best[1]:g} mm without overlapping footprints or keepouts"
+        )
+    for scale in (0.9, 0.8, 0.7, 0.6, 0.5):
+        width = max(25.0, round(initial_w * scale * 2) / 2)
+        height = max(20.0, round(initial_h * scale * 2) / 2)
+        try:
+            plan_placement(design, width, height)
+        except PlacementError:
+            break
+        best = (width, height)
+    return best
 
 def embed_footprint(
     comp_ref: str,

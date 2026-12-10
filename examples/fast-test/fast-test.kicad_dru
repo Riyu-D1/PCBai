@@ -1,0 +1,89 @@
+# JLCPCB 2-layer design rules for KiCad custom DRC.
+#
+# Source page re-fetched 2026-12-10:
+#   https://jlcpcb.com/capabilities/pcb-capabilities
+# Relevant published values used here: 1 oz outer copper minimum track/clearance
+# 0.10/0.10 mm for 1- and 2-layer boards; minimum plated round hole 0.15 mm;
+# plated slot width 0.5 mm on 2-layer boards; non-plated hole 0.50 mm;
+# non-plated slot width 1.0 mm; minimum via 0.15 mm hole / 0.25 mm diameter;
+# via-to-via hole spacing 0.2 mm; pad hole spacing 0.45 mm; 2-layer
+# 1 oz PTH annular-ring absolute minimum 0.18 mm; copper clearance from routed
+# board edges 0.2 mm; pad-to-silkscreen 0.15 mm; silkscreen line width 0.15 mm;
+# silkscreen text height 1.0 mm. JLC notes that 0.2 mm is the preferred minimum
+# via hole and that some smallest geometries can cost more; these rules encode
+# manufacturability minimums, not recommended design targets.
+#
+# Note: kicad-cli applies custom rules only when the board project has a
+# same-named .kicad_dru file; copy or rename this file for manual review.
+(version 1)
+
+(rule jlcpcb_min_clearance
+  (constraint clearance (min 0.10mm)))
+
+(rule jlcpcb_min_track_width
+  (constraint track_width (min 0.10mm)))
+
+(rule jlcpcb_plated_round_hole_size
+  (constraint hole_size (min 0.15mm))
+  (condition "A.Type == 'Via' || (A.Type == 'Pad' && A.Pad_Type == 'Through-hole' && A.Hole_Size_X == A.Hole_Size_Y)"))
+
+(rule jlcpcb_plated_slot_width
+  # JLC publishes 0.5 mm minimum plated-slot width for 2-layer boards.
+  (constraint hole_size (min 0.5mm))
+  (condition "A.Type == 'Pad' && A.Pad_Type == 'Through-hole' && A.Hole_Size_X != A.Hole_Size_Y"))
+
+(rule jlcpcb_npth_round_hole_size
+  (constraint hole_size (min 0.5mm))
+  (condition "A.Type == 'Pad' && A.Pad_Type == 'NPTH, mechanical' && A.Hole_Size_X == A.Hole_Size_Y"))
+
+(rule jlcpcb_npth_slot_width
+  (constraint hole_size (min 1.0mm))
+  (condition "A.Type == 'Pad' && A.Pad_Type == 'NPTH, mechanical' && A.Hole_Size_X != A.Hole_Size_Y"))
+
+(rule jlcpcb_min_via_diameter
+  (constraint via_diameter (min 0.25mm)))
+
+(rule jlcpcb_via_annular_width
+  # Derived from the published 0.15 mm minimum hole and 0.25 mm minimum via.
+  (constraint annular_width (min 0.05mm))
+  (condition "A.Type == 'Via'"))
+
+(rule jlcpcb_pth_annular_width
+  (constraint annular_width (min 0.18mm))
+  (condition "A.Type == 'Pad' && A.Pad_Type == 'Through-hole'"))
+
+(rule jlcpcb_pad_hole_to_hole
+  (constraint hole_to_hole (min 0.45mm))
+  (condition "A.Type == 'Pad' || B.Type == 'Pad'"))
+
+(rule jlcpcb_via_hole_to_hole
+  (constraint hole_to_hole (min 0.2mm))
+  (condition "A.Type == 'Via' && B.Type == 'Via'"))
+
+(rule jlcpcb_hole_to_copper
+  # Pads and mechanical holes inside one footprint are fixed component geometry
+  # (not independently placed copper); KiCad 10 can compare their parent refs.
+  (constraint hole_clearance (min 0.2mm))
+  (condition "A.Parent.Reference != B.Parent.Reference"))
+
+(rule jlcpcb_edge_clearance_copper
+  (constraint edge_clearance (min 0.2mm)))
+
+(rule jlcpcb_silk_clearance
+  (constraint silk_clearance (min 0.15mm)))
+
+(rule jlcpcb_silk_text_height_front
+  (layer F.Silkscreen)
+  (constraint text_height (min 1.0mm)))
+
+(rule jlcpcb_silk_text_height_back
+  (layer B.Silkscreen)
+  (constraint text_height (min 1.0mm)))
+
+(rule jlcpcb_silk_text_thickness_front
+  (layer F.Silkscreen)
+  (constraint text_thickness (min 0.15mm)))
+
+(rule jlcpcb_silk_text_thickness_back
+  (layer B.Silkscreen)
+  (constraint text_thickness (min 0.15mm)))
