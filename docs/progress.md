@@ -127,8 +127,9 @@ Open stack:
 8. [PR #10](https://github.com/Riyu-D1/PCBai/pull/10) — restricted truthfulness/README product-claims audit.
 9. [PR #12](https://github.com/Riyu-D1/PCBai/pull/12) — third-party KiCad import validation.
 10. [PR #13](https://github.com/Riyu-D1/PCBai/pull/13) — restricted describe-to-board gallery, README/licensing/provenance surface.
+11. [PR #14](https://github.com/Riyu-D1/PCBai/pull/14) — web component insertion, project-wide find, shortcuts, KiCad path reveal, and file-watch correction.
 
-None of A1-B2 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
+None of A1-B3 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
 ## Current verification rerun for A8
 
@@ -254,7 +255,7 @@ Observed output on this VM during run 1: **507 components**, **761 nets**, **507
 
 ## Next
 
-Part A implementation is green in the stack, but its restricted merge disposition is still unresolved. B1 and B2 implementations are validated in the stacked working tree, but their PR disposition and the earlier restricted merges remain unresolved. Continue B3/B4 host-agent and release-flow work next. Resolve the restricted-merge decisions in `docs/questions.md` before treating Part A/B as landed in `main`.
+Part A implementation is green in the stack, but its restricted merge disposition is still unresolved. B1 and B2 implementations are validated in the stacked working tree, but their PR disposition and the earlier restricted merges remain unresolved. Continue B4/B5 host-agent and release-flow work next. Resolve the restricted-merge decisions in `docs/questions.md` before treating Part A/B as landed in `main`.
 
 ## Open questions
 
