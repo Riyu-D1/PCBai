@@ -171,7 +171,7 @@ def test_api_missing_backend_is_not_implemented() -> None:
     assert response.body and b"not_implemented" in response.body
 
 
-def test_fastapi_gate_passes_project_object_and_supplier(tmp_path: Path, monkeypatch) -> None:
+def test_fastapi_gate_passes_project_object_and_configured_supplier(tmp_path: Path, monkeypatch) -> None:
     from pcbai_api import app as api_module
     from pcbai_core.parts import initialize_fixture_db
 
@@ -214,7 +214,8 @@ def test_fastapi_gate_passes_project_object_and_supplier(tmp_path: Path, monkeyp
     response = api_module.run_registered_gate("anything", {})
     assert response.status_code == 200
     assert seen["project"] is project_obj
-    assert seen["provider"] is None  # core run_gate selects the project-configured provider
+    assert seen["provider"] is not None
+    assert seen["provider"].name == "fixture-sqlite"
     assert seen["write_artifacts"] is True
 
 

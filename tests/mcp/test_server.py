@@ -441,6 +441,11 @@ def test_bom_groups_do_not_mix_dnp_and_fitted(monkeypatch, mcp_project_dir: Path
         },
     )
     monkeypatch.setattr(server_module, "build_design_graph", lambda project: graph)
+
+    def no_provider(project, auto_download_snapshot=False):
+        raise server_module.ToolFailure("backend_unavailable", "test has no parts provider")
+
+    monkeypatch.setattr(server_module, "provider_for_project", no_provider)
     lines, _ = server_module.bom_lines_for_project(server_module.open_project(mcp_project_dir))
     assert sorted(line.fit.status.value for line in lines) == ["dnp", "unfitted"]
     assert sorted(len(line.designators) for line in lines) == [1, 1]
@@ -484,8 +489,28 @@ def test_bom_group_stock_must_cover_all_references(monkeypatch, mcp_project_dir:
         },
     )
     monkeypatch.setattr(server_module, "build_design_graph", lambda project: graph)
-    monkeypatch.setattr(server_module, "provider_for_project", lambda project: OneLeft())
+    monkeypatch.setattr(server_module, "provider_for_project", lambda project, auto_download_snapshot=False: OneLeft())
     lines, _ = server_module.bom_lines_for_project(server_module.open_project(mcp_project_dir))
     assert lines[0].qty == 2
     assert lines[0].fit.status.value == "out_of_stock"
     assert "below required 2" in lines[0].fit.notes[-1]
+
+
+def test_mcp_explicit_environment_parts_provider_wins_without_snapshot_download(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from pcbai_mcp.server import provider_for_project
+
+    fixture_db = tmp_path / "fixture.sqlite"
+    fixture_db.write_bytes(b"sqlite")
+    monkeypatch.setenv("PCBAI_PARTS_FIXTURE", str(fixture_db))
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(tmp_path / "empty-cache"))
+    monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+
+    def fail_download(*args, **kwargs):
+        raise AssertionError("explicit environment provider must not trigger snapshot download")
+
+    monkeypatch.setattr("pcbai_core.parts.snapshot.download_bouni_snapshot", fail_download)
+    provider = provider_for_project(SimpleNamespace(path=tmp_path, pcbai_yaml={}), auto_download_snapshot=True)
+
+    assert provider.name == "fixture-sqlite"

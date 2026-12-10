@@ -277,16 +277,20 @@ def local_finding(rule: str, message: str, ref: str | None = None) -> Finding:
     )
 
 
-def provider_for_project(project: Project) -> PartsProvider:
-    try:
-        from pcbai_core.parts.select import provider_from_project
+def provider_for_project(project: Project, auto_download_snapshot: bool = False) -> PartsProvider:
+    from pcbai_core.parts.select import provider_from_environment, provider_from_project
 
-        return provider_from_project(project)
+    try:
+        return provider_from_environment()
+    except PartsProviderError:
+        pass
+    try:
+        return provider_from_project(project, auto_download_snapshot=auto_download_snapshot)
     except PartsProviderError as exc:
         raise ToolFailure("backend_unavailable", str(exc)) from exc
 
 
-def bom_lines_for_project(project: Project) -> tuple[list[BomLine], str | None]:
+def bom_lines_for_project(project: Project, auto_download_snapshot: bool = False) -> tuple[list[BomLine], str | None]:
     graph = build_design_graph(project)
     groups: dict[tuple[str, str, str | None, bool], list[Component]] = {}
     for component in graph.components.values():
@@ -305,7 +309,7 @@ def bom_lines_for_project(project: Project) -> tuple[list[BomLine], str | None]:
         if lcsc and not components[0].dnp:
             if provider is None and provider_error is None:
                 try:
-                    provider = provider_for_project(project)
+                    provider = provider_for_project(project, auto_download_snapshot=auto_download_snapshot)
                 except ToolFailure as exc:
                     provider_error = str(exc)
             if provider is not None:
@@ -682,11 +686,11 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="bom_fit", structured_output=True)
-    def bom_fit() -> ToolResponse:
-        """Fit the design BOM against configured supplier part data."""
+    def bom_fit(download_parts: bool = True) -> ToolResponse:
+        """Fit the design BOM against supplier data, optionally downloading the dated snapshot on first use."""
 
         def run() -> dict[str, Any]:
-            lines, provider_error = bom_lines_for_project(state.require_project())
+            lines, provider_error = bom_lines_for_project(state.require_project(), auto_download_snapshot=download_parts)
             unfitted = [
                 line
                 for line in lines
@@ -749,7 +753,7 @@ def create_server() -> MCPServer:
         return capture(run)
 
     @server.tool(name="gate_run", structured_output=True)
-    def gate_run(boards: int = 5, margin: float = 0.2) -> ToolResponse:
+    def gate_run(boards: int = 5, margin: float = 0.2, download_parts: bool = True) -> ToolResponse:
         """Run the full pre-order gate and write its canonical report."""
 
         def run() -> dict[str, Any]:
@@ -759,7 +763,7 @@ def create_server() -> MCPServer:
                 raise ToolFailure("invalid_arguments", "margin must not be negative", {"margin": margin})
             project = state.require_project()
             try:
-                provider = provider_for_project(project)
+                provider = provider_for_project(project, auto_download_snapshot=download_parts)
             except ToolFailure:
                 provider = None
             report = core_run_gate(project, boards=boards, margin=margin, provider=provider, write_artifacts=True)
