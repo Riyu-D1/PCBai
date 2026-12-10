@@ -494,11 +494,12 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, mo
         GenerateProjectCommand("spec_version: 1").apply(project_dir)
     assert pcb_text(project_dir) == original
     assert empty_dir.is_dir()
-    assert script.stat().st_mode & 0o111
-    assert not script.stat().st_mode & 0o4000
     assert link.is_symlink() and link.readlink() == empty_dir
     assert readonly_file.read_text(encoding="utf-8") == "read only"
-    assert readonly_dir.stat().st_mode & 0o7777 == 0o555
+    if os.name != "nt":
+        assert script.stat().st_mode & 0o111
+        assert not script.stat().st_mode & 0o4000
+        assert readonly_dir.stat().st_mode & 0o7777 == 0o555
     readonly_dir.chmod(0o755)
 
 
@@ -535,6 +536,7 @@ def test_generate_project_cancellation_in_current_directory(project_dir, monkeyp
     assert project_dir.is_dir()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows cannot preserve POSIX directory mode bits")
 def test_generate_project_cancellation_through_symlink_preserves_root_mode(project_dir, tmp_path, monkeypatch):
     import pcbai_core.gen.pipeline as pipeline
 

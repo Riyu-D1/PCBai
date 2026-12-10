@@ -1,5 +1,9 @@
+import os
 
+import pytest
 from pcbai_core.kicad.ipc import detect_ipc_adapter
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="shell-script kicad-cli stubs require POSIX")
 
 
 def test_ipc_detection_recognizes_api_server_subcommand(tmp_path):

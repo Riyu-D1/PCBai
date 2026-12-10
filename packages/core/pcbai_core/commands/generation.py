@@ -48,7 +48,13 @@ def _retry_remove_after_permission_error(func: Any, name: str, exc_info: Any) ->
     # Deleting a file requires write+execute on its parent directory. Only
     # adjust that parent after deletion actually fails; never chmod trees
     # pre-emptively, especially when they are writable through a group.
-    parent = Path(name).parent
+    target = Path(name)
+    try:
+        mode = stat.S_IMODE(target.stat().st_mode)
+        os.chmod(target, mode | (0o300 if target.is_dir() else 0o200))
+    except OSError:
+        pass
+    parent = target.parent
     try:
         mode = stat.S_IMODE(parent.stat().st_mode)
         os.chmod(parent, mode | 0o300)
@@ -61,6 +67,11 @@ def _unlink_allowing_readonly_parent(path: Path) -> None:
     try:
         path.unlink()
     except PermissionError:
+        try:
+            mode = stat.S_IMODE(path.stat().st_mode)
+            os.chmod(path, mode | 0o200)
+        except OSError:
+            pass
         parent = path.parent
         try:
             mode = stat.S_IMODE(parent.stat().st_mode)
