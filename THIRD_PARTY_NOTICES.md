@@ -6,6 +6,7 @@ PCBai is original MIT-licensed code. This file tracks external projects whose be
 
 - pydantic — MIT — data validation.
 - PyYAML — MIT — YAML parsing.
+- mistune — BSD-3-Clause — Markdown rendering for printable gate reports.
 - Typer — MIT — CLI framework.
 - Rich — MIT — terminal formatting.
 - FastAPI — MIT — local API framework.

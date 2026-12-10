@@ -3,7 +3,7 @@ name = "pcbai-core"
 version = "0.1.0"
 description = "PCBai deterministic KiCad/JLCPCB engine"
 requires-python = ">=3.10"
-dependencies = ["pydantic>=2.6,<3", "pyyaml>=6.0,<7"]
+dependencies = ["pydantic>=2.6,<3", "pyyaml>=6.0,<7", "mistune>=3.0,<4"]
 
 [build-system]
 requires = ["hatchling"]

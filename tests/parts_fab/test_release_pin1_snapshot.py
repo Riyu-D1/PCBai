@@ -442,7 +442,9 @@ def test_render_gate_report_v2_sections_and_printable_html():
     assert "not evidence that a board was ordered" in md
 
     page = render_gate_report_html(report)
-    assert "@page" in page and "Save as PDF" in page and "## Ordering readiness" in page
+    assert "@page" in page and "Save as PDF" in page and "<h2>Ordering readiness</h2>" in page
+    assert '<a href="pin1/pin1-U1.svg">U1</a>' in page
+    assert "<table>" in page
     assert "kicad-cli" not in page.lower()
 
 

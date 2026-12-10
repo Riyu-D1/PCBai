@@ -271,7 +271,10 @@ def test_gate_report_export_html(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     report = project / "build" / "pcbai" / "gate" / "gate-report.json"
     report.parent.mkdir(parents=True)
-    report.write_text(json.dumps({"project": "board", "boards": 5, "margin": 0.2}), encoding="utf-8")
+    pin1 = project / "build" / "pcbai" / "order" / "pin1"
+    pin1.mkdir(parents=True)
+    (pin1 / "pin1-U1.svg").write_text("<svg/>", encoding="utf-8")
+    report.write_text(json.dumps({"project": "board", "boards": 5, "margin": 0.2, "artifacts": {"gerbers_zip": str(project / "build" / "pcbai" / "order" / "board-gerbers.zip")}, "orientation_checks": [{"designators": ["U1"], "footprint": "SOT-23", "visual_check_required": True}]}), encoding="utf-8")
     output = tmp_path / "printable.html"
 
     result = runner.invoke(app, ["gate", "report", str(project), "--format", "html", "--output", str(output), "--json"])
@@ -280,8 +283,10 @@ def test_gate_report_export_html(tmp_path: Path) -> None:
     assert data["format"] == "html"
     text = output.read_text(encoding="utf-8")
     assert "Save as PDF" in text
-    assert "## Ordering readiness" in text
+    assert "<h2>Ordering readiness</h2>" in text
     assert "5 boards with 20% stock margin" in text
+    expected_href = (project / "build" / "pcbai" / "order" / "pin1").resolve().as_uri() + "/pin1-U1.svg"
+    assert f'<a href="{expected_href}">U1</a>' in text
 
 
 @pytest.mark.integration
