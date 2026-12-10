@@ -50,15 +50,21 @@ The React web app is local-first and uses bearer-token authentication for API an
 
 | Projects | Overview | Schematic |
 |---|---|---|
-| ![Projects](docs/screenshots/web-01-projects.png) | ![Overview](docs/screenshots/web-02-overview.png) | ![Schematic](docs/screenshots/web-03-schematic.png) |
+| ![Projects](docs/screenshots/web-dark-01-projects.png) | ![Overview](docs/screenshots/web-dark-02-overview.png) | ![Schematic](docs/screenshots/web-dark-03-schematic.png) |
 
-| Board | 3D | BOM and parts |
+| Board | 3D | Parts |
 |---|---|---|
-| ![Board](docs/screenshots/web-04-board.png) | ![3D](docs/screenshots/web-05-3d.png) | ![BOM and parts](docs/screenshots/web-06-bom-parts.png) |
+| ![Board](docs/screenshots/web-dark-04-board.png) | ![3D](docs/screenshots/web-dark-05-3d.png) | ![Parts](docs/screenshots/web-dark-06-parts.png) |
 
-| Order gate | Fab review | Journal |
+| Gate | Agents | Journal |
 |---|---|---|
-| ![Order gate](docs/screenshots/web-07-order-gate.png) | ![Fab review](docs/screenshots/web-08-fab-review.png) | ![Journal](docs/screenshots/web-09-journal.png) |
+| ![Gate](docs/screenshots/web-dark-07-gate.png) | ![Agents](docs/screenshots/web-dark-08-agents.png) | ![Journal](docs/screenshots/web-dark-09-journal.png) |
+
+| Settings | Fab review | Guided flow |
+|---|---|---|
+| ![Settings](docs/screenshots/web-dark-10-settings.png) | ![Fab review](docs/screenshots/web-dark-11-fab-review.png) | Guided-flow video is generated locally by the capture script |
+
+`packages/web/scripts/capture.mjs` captures every screen in both light and dark themes at 1440×900. The light-theme PNGs are committed beside these dark-theme images.
 
 ## Repository layout
 

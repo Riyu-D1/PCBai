@@ -42,3 +42,6 @@ cache.zip
 *.kicad_prl
 *-backups/
 fp-info-cache
+
+# Generated evidence video (kept local; PNG evidence is committed)
+docs/screenshots/new-board-flow.webm

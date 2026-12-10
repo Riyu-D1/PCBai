@@ -112,14 +112,14 @@ jobs:
               sys.exit(1)
           PY
 
-      - name: Capture all nine web screens with Playwright
+      - name: Capture all product web screens with Playwright
         env:
           PCBAI_API_TOKEN: screenshot-token
           PCBAI_API_URL: http://127.0.0.1:8765
           PCBAI_WEB_URL: http://127.0.0.1:5173
           PCBAI_SCREENSHOT_DIR: /tmp/pcbai-screenshots
         working-directory: packages/web
-        run: node scripts/capture-example-screenshots.mjs
+        run: node scripts/capture.mjs
 
       - name: Validate web Open project on third-party KiCad projects
         env:
