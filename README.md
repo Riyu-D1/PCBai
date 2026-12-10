@@ -21,6 +21,33 @@ PCBai is an orderability engine and agent toolkit for KiCad + JLCPCB. It reads a
 - It does not claim generated boards are correct or proven.
 - It does not vendor GPL/AGPL KiCad ecosystem code; external tools are invoked as separate processes where licensing requires that.
 
+## Host tools
+
+Ubuntu (official KiCad 10 PPA commands, checked 2026-12-10):
+
+```bash
+sudo add-apt-repository --yes ppa:kicad/kicad-10.0-releases
+sudo apt update
+sudo apt install --install-recommends kicad
+```
+
+macOS with Homebrew:
+
+```bash
+brew install --cask kicad
+brew install node pnpm
+```
+
+Windows PowerShell with winget:
+
+```powershell
+winget install -e --id KiCad.KiCad
+winget install -e --id OpenJS.NodeJS.LTS
+npm install -g pnpm
+```
+
+On Ubuntu, install a current Node.js LTS release from your preferred trusted source, then `npm install -g pnpm`. `kicad-cli` must be on `PATH`; Homebrew links it as `kicad-cli`, while Windows may require adding KiCad's `bin` directory or setting `PCBAI_KICAD_CLI`.
+
 ## Quickstart
 
 ```bash
@@ -34,6 +61,8 @@ pcbai check examples/my-board --json
 ```
 
 KiCad 10 is required for ERC/DRC/exports. Set `PCBAI_KICAD_CLI` if `kicad-cli` is not on `PATH`.
+
+The core quickstart commands above were executed in a clean `python:3.12` Docker container on 2026-12-10 through `pcbai doctor`, the real `pcbai parts update` snapshot download, `pcbai init`, and `pcbai check`; all returned `ok: true`. That validates installation and CLI flow in that container, not hardware or fabrication output.
 
 For the local web app:
 
