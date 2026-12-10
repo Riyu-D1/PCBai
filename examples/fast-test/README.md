@@ -4,11 +4,12 @@ Small generated USB-C → 3.3 V regulator → indicator LED board. It is the sec
 
 Status: software-generated draft only. It has not been ordered, assembled, or powered.
 
-Validated on 2026-12-09 with KiCad 10.0.8:
+Validated on 2026-12-10 with KiCad 10.0.8:
 
-- `kicad-cli sch erc fast-test.kicad_sch --output /tmp/fastcommit-erc.json --format json` — exit 0, 0 violations.
-- `kicad-cli pcb drc fast-test.kicad_pcb --output /tmp/fastcommit-drc.json --format json` — exit 0, 0 violations, 0 unconnected items, 0 schematic-parity items.
-- `pcbai gate run examples/fast-test --boards 5 --json` — `ready_for_signoff`, 0 unfitted lines, 0 blocking findings, estimated fixture parts cost $9.678 for qty 5.
+- ERC: 0 violations.
+- DRC: 0 violations and 0 unconnected items under the re-fetched JLC 2-layer custom rules.
+- Schematic parity: 12 `net_conflict` warnings remain because deliberately unlabelled point-to-point wires inside blocks get KiCad anonymous net names while the PCB carries PCBai design net names. This is visible rather than hidden.
+- PCBai routing metrics: 3 vias, 45 segments, 66.194 mm of track, 0 unrouted items.
 
 The parts database is a labelled fixture subset extracted from the public Bouni `kicad-jlcpcb-tools` snapshot; it is not live stock or pricing. `fixture-parts.sqlite` is intentionally not committed. Rebuild it with:
 
@@ -26,5 +27,6 @@ PY
 Regenerate the project with:
 
 ```bash
-pcbai generate examples/fast-test/spec.yaml --out examples/fast-test --route --overwrite
+pcbai generate examples/fast-test/spec.yaml --out examples/fast-test --overwrite --no-route
+pcbai route examples/fast-test --router freerouting
 ```
