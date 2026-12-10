@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,6 +32,17 @@ from .router_bridge import run_router
 from .schematic import build_schematic_files
 from .spec import FAB_PRESETS, safe_project_filename_stem, validate_spec_text
 from .symbols import FOOTPRINT_DIR, SYMBOL_LIB, load_footprint, transform_footprint_local_point
+
+
+def _write_text_atomically(path: Path, text: str) -> None:
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    temporary_path = Path(temporary)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(temporary_path, path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 @dataclass
@@ -410,6 +423,25 @@ def generate(
             ],
         )
 
+    normalized_spec_text = spec_text if spec_text.endswith("\n") else spec_text + "\n"
+    spec_path = out / "spec.yaml"
+    existing_spec_text: str | None = None
+    spec_exists = spec_path.exists() or spec_path.is_symlink()
+    if spec_exists:
+        if spec_path.exists() and not spec_path.is_file():
+            return GenerateResult(ok=False, project_dir=str(out), errors=["spec.yaml exists and is not a regular file"])
+        if spec_path.exists():
+            try:
+                existing_spec_text = spec_path.read_text(encoding="utf-8")
+            except OSError as exc:
+                return GenerateResult(ok=False, project_dir=str(out), errors=[f"cannot read existing spec.yaml: {exc}"])
+        if existing_spec_text is not None and existing_spec_text != normalized_spec_text and not overwrite:
+            return GenerateResult(
+                ok=False,
+                project_dir=str(out),
+                errors=["refusing to overwrite existing spec.yaml; choose an empty output directory or pass overwrite=True"],
+            )
+
     placement_error: PlacementError | None = None
     try:
         plan_placement(design, width, height)
@@ -459,8 +491,8 @@ def generate(
     if isinstance(raw_spec, dict) and isinstance(raw_spec.get("parts"), dict):
         pcbai_yaml["parts"] = raw_spec["parts"]
     (out / "pcbai.yaml").write_text(yaml.safe_dump(pcbai_yaml, sort_keys=False), encoding="utf-8")
-    spec_path = out / "spec.yaml"
-    spec_path.write_text(spec_text if spec_text.endswith("\n") else spec_text + "\n", encoding="utf-8")
+    if not spec_exists or existing_spec_text != normalized_spec_text:
+        _write_text_atomically(spec_path, normalized_spec_text)
     library_files = write_project_libraries(out, design)
     rule_file = write_design_rules(out, board_name, spec.board.get("stackup_preset"))
     generated_files = [
