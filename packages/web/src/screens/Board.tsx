@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useProject } from "../App";
 import { api } from "../api/client";
@@ -27,6 +27,17 @@ export default function Board() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    function onJournalUndo(event: Event) {
+      const detail = (event as CustomEvent<{ project?: string }>).detail;
+      if (detail?.project !== project) return;
+      void refreshPlacement(selectedRef);
+      setReload((value) => value + 1);
+    }
+    window.addEventListener("pcbai:journal-undo", onJournalUndo);
+    return () => window.removeEventListener("pcbai:journal-undo", onJournalUndo);
+  }, [project, selectedRef]);
 
   if (!project) return null;
 
