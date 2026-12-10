@@ -633,6 +633,7 @@ def get_registered_board(key: str) -> FileResponse:
 def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
     from pcbai_core.commands import (
         AssignLcscCommand,
+        ClearLcscCommand,
         FlipFootprintCommand,
         MoveFootprintCommand,
         RotateFootprintCommand,
@@ -656,6 +657,8 @@ def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
         return SetFieldCommand(ref=ref, key=key, value=str(params.get("value", "")))
     if command_type == "set_value":
         return SetValueCommand(ref=ref, value=str(params.get("value", "")))
+    if command_type == "clear_lcsc":
+        return ClearLcscCommand(ref=ref)
     if command_type in {"assign_lcsc", "swap_part"}:
         lcsc = str(params.get("lcsc", "")).strip()
         if not lcsc:

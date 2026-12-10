@@ -12,6 +12,7 @@ from .base import (
 from .component import (
     AddComponentCommand,
     AssignLcscCommand,
+    ClearLcscCommand,
     LabelCommand,
     RemoveComponentCommand,
     SetDnpCommand,
@@ -45,6 +46,7 @@ __all__ = [
     "AddViaCommand",
     "AddZoneCommand",
     "AssignLcscCommand",
+    "ClearLcscCommand",
     "BaseCommand",
     "CommandError",
     "FlipFootprintCommand",

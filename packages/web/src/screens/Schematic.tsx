@@ -109,10 +109,7 @@ export default function Schematic() {
       ...(lcsc.trim() !== originalLcsc
         ? lcsc.trim()
           ? [{ type: "assign_lcsc", params: { ref: selectedRef, lcsc: lcsc.trim() } }]
-          : [
-            { type: "set_field", params: { ref: selectedRef, key: "LCSC", value: "" } },
-            { type: "set_field", params: { ref: selectedRef, key: "LCSC Part #", value: "" } },
-          ]
+          : [{ type: "clear_lcsc", params: { ref: selectedRef } }]
         : []),
       ...(dnp !== originalDnp
         ? [{ type: "set_dnp", params: { ref: selectedRef, dnp } }]
