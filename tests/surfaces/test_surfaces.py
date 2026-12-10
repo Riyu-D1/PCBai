@@ -278,7 +278,7 @@ def test_fastapi_gate_passes_project_object_and_configured_supplier(tmp_path: Pa
         return {"status": "blocked"}
 
     monkeypatch.setattr("pcbai_core.fab.gate.run_gate", fake_run_gate)
-    monkeypatch.setattr(api_module, "project_from_key", lambda key: project_obj)
+    monkeypatch.setattr(api_module, "project_from_key", lambda key, **_kwargs: project_obj)
     response = api_module.run_registered_gate("anything", {})
     assert response.status_code == 200
     assert seen["project"] is project_obj
@@ -303,7 +303,7 @@ def test_fastapi_gate_reads_existing_signed_report_without_rerunning(tmp_path: P
         raise AssertionError("GET gate must not rerun and overwrite an existing report")
 
     monkeypatch.setattr("pcbai_core.fab.gate.run_gate", fail_run_gate)
-    monkeypatch.setattr(api_module, "project_from_key", lambda key: project_obj)
+    monkeypatch.setattr(api_module, "project_from_key", lambda key, **_kwargs: project_obj)
     response = api_module.get_registered_gate("anything")
     assert response.status_code == 200
     assert response.body and b"signed_off" in response.body
@@ -329,7 +329,7 @@ def test_fastapi_gate_still_returns_blocked_report_when_parts_unavailable(tmp_pa
 
     monkeypatch.setattr("pcbai_core.parts.snapshot.download_bouni_snapshot", fail_download)
     monkeypatch.setattr("pcbai_core.fab.gate.run_gate", fake_run_gate)
-    monkeypatch.setattr(api_module, "project_from_key", lambda key: project_obj)
+    monkeypatch.setattr(api_module, "project_from_key", lambda key, **_kwargs: project_obj)
     monkeypatch.setattr(api_module, "project", lambda path: project_obj)
 
     registered = api_module.run_registered_gate("anything", {"download_parts": False})
