@@ -1,0 +1,82 @@
+version: 1
+name: stm32g0-sensor-node
+spec:
+  spec_version: 1
+  board:
+    name: stm32g0-sensor-node
+    size_mm: auto
+    layers: 2
+    shape: rect
+    mounting_holes:
+      count: 4
+      diameter_mm: 3.2
+    stackup_preset: jlcpcb_2layer
+  power:
+    input: header
+    rails:
+    - name: 3V3
+      v: 3.3
+      i_max_a: 0.8
+      source: ldo
+  blocks:
+  - type: header_gpio
+    id: pwrin
+    params:
+      pins:
+      - 5V
+      - GND
+  - type: ldo_3v3
+    id: reg
+  - type: stm32g0_core
+    id: mcu
+  - type: qwiic_connector
+    id: qwiic
+  - type: i2c_pullups
+    id: i2c
+  - type: header_gpio
+    id: hdr
+    params:
+      pins:
+      - PA0
+      - PA1
+      - PA2
+      - PA3
+      - PA4
+      - PA5
+      - GND
+      - 3V3
+  - type: led_indicator
+    id: led
+  connections:
+  - from: pwrin.pin1
+    to: reg.VIN
+  - from: qwiic.SDA
+    to: mcu.PB7
+  - from: qwiic.SCL
+    to: mcu.PB6
+  - from: i2c.sda
+    to: mcu.PB7
+  - from: i2c.scl
+    to: mcu.PB6
+  - from: led.a
+    to: mcu.PA5
+  - from: led.k
+    to: pwrin.pin2
+  - from: hdr.PA0
+    to: mcu.PA0
+  - from: hdr.PA1
+    to: mcu.PA1
+  - from: hdr.PA2
+    to: mcu.PA2
+  - from: hdr.PA3
+    to: mcu.PA3
+  - from: hdr.PA4
+    to: mcu.PA4
+  - from: hdr.PA5
+    to: mcu.PA5
+  constraints:
+    fab: jlcpcb
+    assembly: economic
+    prefer_basic_parts: true
+generated: true
+generator: pcbai_core.gen

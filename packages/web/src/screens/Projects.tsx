@@ -161,12 +161,12 @@ export default function Projects() {
 
         <form onSubmit={initProject} style={{ marginTop: "1rem" }}>
           <label>Project folder<input value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="/path/to/new-board" style={{ width: "100%" }} /></label>
-          <label>Spec YAML<textarea value={spec} onChange={(e) => setSpec(e.target.value)} rows={14} style={{ width: "100%", fontFamily: "monospace" }} data-testid="spec-editor" placeholder={"spec_version: 1\nboard:\n  name: …\n  layers: 2"} /></label>
+          <label>Spec YAML<textarea value={spec} onChange={(e) => { setSpec(e.target.value); setInitMessage(null); }} rows={14} style={{ width: "100%", fontFamily: "monospace" }} data-testid="spec-editor" placeholder={"spec_version: 1\nboard:\n  name: …\n  layers: 2"} /></label>
           {validation && (
             <p role="status" style={{ color: validation.valid ? "#7ee787" : "#ff7b72" }}>
               {validation.valid
                 ? `Valid spec: ${validation.summary?.board ?? "unnamed"}, ${validation.summary?.blocks ?? 0} blocks, ${validation.summary?.connections ?? 0} connections.`
-                : `Invalid spec: ${validation.errors[0] ?? "unknown validation error"}`}
+                : `Invalid spec: ${(validation.errors[0] ?? "unknown validation error").replace(/^spec:\s*/, "")}`}
             </p>
           )}
           {validationError && <p role="alert">{validationError}</p>}

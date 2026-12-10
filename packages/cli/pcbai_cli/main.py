@@ -711,7 +711,7 @@ def validate(spec_file: Path = typer.Argument(...), json_output: bool = JsonOpt)
     def work() -> dict[str, Any]:
         from pcbai_core.gen.spec import validate_spec
 
-        spec, errors = validate_spec(read_spec_input(spec_file))
+        spec, errors = validate_spec(read_spec_input(spec_file), search_paths=[spec_file.parent / "blocks"])
         if errors or spec is None:
             raise SurfaceError("invalid_spec", "spec validation failed; no design was generated", {"errors": errors})
         return {
@@ -733,10 +733,10 @@ def expand(spec_file: Path = typer.Argument(...), json_output: bool = JsonOpt) -
         from pcbai_core.gen.expand import expand_spec
         from pcbai_core.gen.spec import validate_spec
 
-        spec, errors = validate_spec(read_spec_input(spec_file))
+        spec, errors = validate_spec(read_spec_input(spec_file), search_paths=[spec_file.parent / "blocks"])
         if errors or spec is None:
             raise SurfaceError("invalid_spec", "spec validation failed; expansion was not run", {"errors": errors})
-        design = expand_spec(spec)
+        design = expand_spec(spec, search_paths=[spec_file.parent / "blocks"])
         warnings = list(design.warnings)
         parts_fit: list[dict[str, Any]] = []
         try:

@@ -204,11 +204,11 @@ def _local_layout(comps: list[GenComponent]) -> dict[str, tuple[float, float, in
         for comp, (x, y) in zip(comps, coords, strict=False):
             put(comp, x, y)
     elif "pcbai:RP2040" in libs:
-        coords = [(0, 0), (58.42, -5.08), (-48.26, -30.48), (-38.1, 27.94), (-55.88, -45.72), (-38.1, -45.72), (-22.86, -35.56), (22.86, -35.56), (-22.86, 35.56), (22.86, 35.56), (0, 43.18)]
+        coords = [(0, 0), (58.42, -5.08), (-48.26, -30.48), (-38.1, 27.94), (-55.88, -45.72), (-38.1, -45.72), (-33.02, -50.8), (33.02, -50.8), (-33.02, 50.8), (33.02, 50.8), (0, 55.88)]
         for comp, (x, y) in zip(comps, coords, strict=False):
             put(comp, x, y)
     elif "pcbai:STM32G070CBTx" in libs:
-        coords = [(0, 0), (-35.56, 25.4), (-25.4, -30.48), (25.4, -30.48), (0, 40.64), (-25.4, 30.48), (25.4, 30.48)]
+        coords = [(0, 0), (-35.56, 25.4), (-30.48, -30.48), (30.48, -30.48), (0, 53.34), (-30.48, 30.48), (30.48, 30.48)]
         for comp, (x, y) in zip(comps, coords, strict=False):
             put(comp, x, y)
     elif "pcbai:THVD1451D" in libs or "pcbai:SN65HVD230" in libs:
@@ -675,14 +675,21 @@ def _emit_sheet(
     # symbols are both electrical connection points; letting one land on the
     # other silently merges two nets in KiCad even when the expanded design is
     # correct.
+    dense_blocks = {
+        comp.block_id
+        for comp in components
+        if comp.prefix == "U" and comp.lib_id != "pcbai:ESP32-S3-WROOM-1" and len(lib[comp.lib_id].pins) >= 8
+    }
+
     used_power_targets: dict[tuple[float, float], str] = {}
     power_targets: dict[tuple[str, str, str], tuple[float, float]] = {}
 
     def power_target(pp: PinPoint, net: str) -> tuple[float, float]:
         # Keep power stubs short, straight, and outside the pin. L-shaped power
         # runs across dense IC pins can merge otherwise-correct nets.
-        x = pp.x + pp.dx * 2 * GRID
-        y = pp.y + pp.dy * 2 * GRID
+        length = 0 if pp.block in dense_blocks else 2
+        x = pp.x + pp.dx * length * GRID
+        y = pp.y + pp.dy * length * GRID
         salt = 0
         while True:
             offset = salt * GRID
@@ -701,11 +708,6 @@ def _emit_sheet(
             power_targets[(ref, pin, power_net)] = target
             used_power_targets.setdefault(target, power_net)
 
-    dense_blocks = {
-        comp.block_id
-        for comp in components
-        if comp.prefix == "U" and comp.lib_id != "pcbai:ESP32-S3-WROOM-1" and len(lib[comp.lib_id].pins) >= 8
-    }
     used_label_endpoints: dict[tuple[float, float], str] = {}
     label_stub_info: dict[str, tuple[tuple[float, float], tuple[int, int]]] = {}
 
@@ -845,7 +847,8 @@ def _emit_sheet(
             if pp is None:
                 continue
             target = power_targets[(ref, pin, net)]
-            _route_pin_to_point(wires, pp, target)
+            if target != pp.xy:
+                _route_pin_to_point(wires, pp, target)
             power_key = (net, target[0], target[1])
             if power_key in power_seen:
                 continue

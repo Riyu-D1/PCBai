@@ -1,0 +1,64 @@
+version: 1
+name: lipo-3v3-power
+spec:
+  spec_version: 1
+  board:
+    name: lipo-3v3-power
+    size_mm: auto
+    layers: 2
+    shape: rect
+    mounting_holes:
+      count: 4
+      diameter_mm: 3.2
+    stackup_preset: jlcpcb_2layer
+  power:
+    input: usbc_5v
+    rails:
+    - name: 3V3
+      v: 3.3
+      i_max_a: 0.8
+      source: buck
+  blocks:
+  - type: usbc_sink_5v
+    id: usb
+  - type: tvs_input_protection
+    id: tvs
+  - type: lipo_charger_protect
+    id: chg
+  - type: buck_3v3
+    id: buck
+  - type: screw_terminal
+    id: batt
+    params:
+      pins:
+      - B+
+      - B-
+  - type: screw_terminal
+    id: out
+    params:
+      pins:
+      - OUT+
+      - OUT-
+  connections:
+  - from: usb.VBUS
+    to: tvs.in
+  - from: usb.VBUS
+    to: chg.VIN
+  - from: usb.GND
+    to: chg.CHG_GND
+  - from: batt.B+
+    to: chg.B+
+  - from: batt.B-
+    to: chg.B-
+  - from: out.OUT+
+    to: chg.OUT+
+  - from: out.OUT-
+    to: chg.OUT-
+  - from: chg.OUT+
+    to: buck.VIN
+  constraints:
+    fab: jlcpcb
+    assembly: economic
+    prefer_basic_parts: true
+generated: true
+generator: pcbai_core.gen
