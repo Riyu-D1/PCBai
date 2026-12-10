@@ -754,10 +754,15 @@ connections:
     assert '"LCSC" "C25804"' in schematic
     assert schematic.count('(pin "1"') >= 1
     assert '(reference "R91")' in schematic
+    assert (project / "pcbai.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+    fp_table_text = (project / "fp-lib-table").read_text(encoding="utf-8")
+    assert '(name "pcbai")' in fp_table_text
 
     undo = client.post(f"/projects/{key}/undo", json={"actor": "human", "n": 1}, headers=auth())
     assert undo.status_code == 200
     assert '"Reference" "R91"' not in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert not (project / "pcbai.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+    assert not (project / "fp-lib-table").exists()
 
 
 def test_add_component_from_lcsc_imports_external_library_and_adds_symbol(tmp_path: Path, monkeypatch) -> None:

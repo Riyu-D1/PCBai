@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import os
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,7 @@ from .base import (
     set_symbol_property_in_hierarchy,
     symbol_property_units_inverse,
 )
+from .library import _ensure_table_entry, _restore_file, _snapshot_file
 
 
 def _active_schematic_references(project: Any) -> set[str]:
@@ -788,7 +790,45 @@ class AddComponentCommand(BaseCommand):
             added_lib_symbol = True
         else:
             added_lib_symbol = False
-        return {"ref": self.ref, "sch_uuid": None, "added_lib_symbol": added_lib_symbol}
+        inverse: dict[str, Any] = {"ref": self.ref, "sch_uuid": None, "added_lib_symbol": added_lib_symbol}
+        footprint_inverse = self._footprint_inverse(project.path)
+        inverse.update(footprint_inverse)
+        return inverse
+
+    def _footprint_inverse(self, project_root: Path) -> dict[str, Any]:
+        if not self.footprint or (":" in self.footprint and not self.footprint.startswith("pcbai:")):
+            return {}
+        footprint_name = self.footprint.split(":")[-1]
+        source = Path(__file__).resolve().parents[1] / "gen" / "data" / "footprints" / f"{footprint_name}.kicad_mod"
+        target = project_root / "pcbai.pretty" / source.name
+        if not target.exists() and not source.exists():
+            raise CommandError(f"footprint {self.footprint!r} is not present in the project or the vendored pcbai footprint library")
+        table = project_root / "fp-lib-table"
+        inverse: dict[str, Any] = {
+            "fp_table": str(table),
+            "fp_table_snapshot": _snapshot_file(table),
+        }
+        if not target.exists():
+            inverse["added_footprint"] = str(target)
+            inverse["added_footprint_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+        return inverse
+
+    def _ensure_pcbai_footprint(self, project_root: Path) -> None:
+        if not self.inverse or not self.footprint or (":" in self.footprint and not self.footprint.startswith("pcbai:")):
+            return
+        footprint_name = self.footprint.split(":")[-1]
+        source = Path(__file__).resolve().parents[1] / "gen" / "data" / "footprints" / f"{footprint_name}.kicad_mod"
+        target = project_root / "pcbai.pretty" / source.name
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(source.read_bytes())
+        _ensure_table_entry(
+            project_root / "fp-lib-table",
+            "fp_lib_table",
+            "pcbai",
+            "${KIPRJMOD}/pcbai.pretty",
+            "PCBai vendored footprints",
+        )
 
     def _symbol_node(self, uuid: str, definition: list[Node], project_name: str, root_uuid: str) -> list[Node]:
         node: list[Node] = [
@@ -844,6 +884,7 @@ class AddComponentCommand(BaseCommand):
         assert isinstance(sch_root, list)
         if find_symbol(sch_root, self.ref) is not None:
             raise CommandError(f"component {self.ref} already exists in the schematic")
+        self._ensure_pcbai_footprint(project.path)
         added_lib_symbol = _ensure_symbol_definition(project.path, sch_root, self.lib_id)
         if "added_lib_symbol" not in self.inverse:
             self.inverse["added_lib_symbol"] = added_lib_symbol
@@ -871,6 +912,18 @@ class AddComponentCommand(BaseCommand):
         if self.inverse.get("added_lib_symbol"):
             _remove_symbol_definition(sch_root, self.lib_id)
         write_file(project.sch_path, parsed)
+        added_footprint = self.inverse.get("added_footprint")
+        if added_footprint:
+            footprint_path = Path(str(added_footprint))
+            expected_hash = str(self.inverse.get("added_footprint_sha256") or "")
+            if footprint_path.exists() and hashlib.sha256(footprint_path.read_bytes()).hexdigest() != expected_hash:
+                raise CommandError(f"cannot undo add_component: footprint file changed after insertion: {footprint_path}")
+            footprint_path.unlink(missing_ok=True)
+        fp_table = self.inverse.get("fp_table")
+        if fp_table:
+            snapshot = self.inverse.get("fp_table_snapshot")
+            _restore_file(Path(str(fp_table)), str(snapshot) if isinstance(snapshot, str) else None)
+
     @classmethod
     def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> AddComponentCommand:
         cmd = cls(
