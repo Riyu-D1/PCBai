@@ -7,6 +7,7 @@ a substitute for the fab's own DFM review; every finding says so.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from ..kicad.project import pcb_footprints, root_node
@@ -26,6 +27,12 @@ def _float(value: str) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _pad_label(pad: Sequence[object]) -> str:
+    if len(pad) > 1 and str(pad[1]):
+        return str(pad[1])
+    return "(unnumbered)"
 
 
 def check_dfm(pcb_path: Path, graph: DesignGraph | None = None) -> list[Finding]:
@@ -159,7 +166,7 @@ def check_dfm(pcb_path: Path, graph: DesignGraph | None = None) -> list[Finding]
                             severity=Severity.warning,
                             rule="dfm_small_drill",
                             message=(
-                                f"{ref} pad {pad[1] if len(pad) > 1 else '?'} drill {d}mm is below the "
+                                f"{ref} pad {_pad_label(pad)} drill {d}mm is below the "
                                 f"JLCPCB minimum of ~{MIN_DRILL_MM}mm"
                             ),
                             location=Location(ref=ref),
@@ -177,7 +184,7 @@ def check_dfm(pcb_path: Path, graph: DesignGraph | None = None) -> list[Finding]
                                 severity=Severity.warning,
                                 rule="dfm_small_annular_ring",
                                 message=(
-                                    f"{ref} pad {pad[1] if len(pad) > 1 else '?'} annular ring "
+                                    f"{ref} pad {_pad_label(pad)} annular ring "
                                     f"~{ring:.3f}mm is below ~{MIN_ANNULAR_RING_MM}mm"
                                 ),
                                 location=Location(ref=ref),

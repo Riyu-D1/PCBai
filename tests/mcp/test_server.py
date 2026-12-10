@@ -39,6 +39,7 @@ EXPECTED_TOOLS = {
     "gate_sign",
     "spec_validate",
     "spec_expand",
+    "spec_blocks",
     "generate",
     "route_run",
     "pinmap_export",
@@ -88,6 +89,20 @@ def test_exact_tool_and_resource_inventory() -> None:
         "pcbai://project/gate-report",
         "pcbai://project/findings",
     }
+
+
+def test_spec_blocks_lists_generation_catalog_without_project() -> None:
+    server = create_server()
+
+    result = call(server, "spec_blocks")
+
+    assert result["ok"] is True, result
+    blocks = {block["type"]: block for block in result["data"]["blocks"]}
+    assert result["data"]["count"] == len(blocks)
+    assert "header_gpio" in blocks
+    assert "i2c_pullups" in blocks
+    assert "pins" in blocks["header_gpio"]["params"]
+    assert "sda" in blocks["i2c_pullups"]["ports"]
 
 
 def test_project_state_graph_checks_plan_and_resources(mcp_project_dir: Path) -> None:
@@ -546,7 +561,12 @@ def test_journal_read_returns_project_journal_without_mutating(mcp_project_dir: 
 
     assert result["ok"] is True
     assert result["data"]["count"] == 1
-    assert result["data"]["entries"][0]["command"]["type"] == "set_field"
+    entry_command = result["data"]["entries"][0]["command"]
+    assert entry_command["type"] == "set_field"
+    assert "inverse" not in entry_command
+    assert entry_command["inverse_summary"]["present"] is True
+    full = call(server, "journal_read", {"limit": 1, "include_inverse": True})
+    assert "inverse" in full["data"]["entries"][0]["command"]
 
     invalid = call(server, "journal_read", {"limit": 0})
     assert invalid["ok"] is False

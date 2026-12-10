@@ -157,6 +157,24 @@ def test_dfm_small_drill(tmp_path):
     assert "dfm_small_drill" in rules
 
 
+def test_dfm_unnumbered_pad_has_readable_label(tmp_path):
+    pcb = tmp_path / "x.kicad_pcb"
+    pcb.write_text(
+        """(kicad_pcb (version 20260206) (generator "pcbnew") (general) (paper "A4") (layers) (setup)
+  (gr_rect (start 0 0) (end 10 10) (layer "Edge.Cuts"))
+  (footprint "X" (layer "F.Cu") (at 0 0)
+    (property "Reference" "H1")
+    (pad "" np_thru_hole circle (at 0 0) (size 1.0 1.0) (drill 0.95) (layers "*.Cu" "*.Mask"))
+  )
+)
+"""
+    )
+    findings = check_dfm(pcb)
+    annular = next(f for f in findings if f.rule == "dfm_small_annular_ring")
+    assert "(unnumbered)" in annular.message
+    assert "pad  annular" not in annular.message
+
+
 def test_review_missing_lcsc(project_dir):
     graph = build_design_graph(open_project(project_dir))
     findings = check_review(graph)

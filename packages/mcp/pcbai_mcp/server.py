@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import yaml
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 from pcbai_core.commands.base import COMMAND_TYPES
@@ -614,9 +615,50 @@ def create_server() -> MCPServer:
 
         return capture(run)
 
+    @server.tool(name="spec_blocks", structured_output=True)
+    def spec_blocks() -> ToolResponse:
+        """List the tested generation block catalog with parameters and ports."""
+
+        def run() -> dict[str, Any]:
+            root = None
+            for parent in Path(__file__).resolve().parents:
+                candidate = parent / "blocks"
+                if candidate.is_dir() and any(candidate.glob("*/block.yaml")):
+                    root = candidate
+                    break
+            if root is None:
+                raise ToolFailure(
+                    "dependency_missing",
+                    "generation block catalog not found; install PCBai editable from the repository checkout",
+                )
+            blocks = []
+            for path in sorted(root.glob("*/block.yaml")):
+                data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+                if not isinstance(data, dict):
+                    continue
+                blocks.append(
+                    {
+                        "type": data.get("block"),
+                        "spec_version": data.get("spec_version"),
+                        "description": data.get("description"),
+                        "params": data.get("params") or {},
+                        "ports": data.get("ports") or {},
+                        "layout_hints": data.get("layout_hints") or {},
+                        "rationale": data.get("rationale"),
+                        "catalog_file": str(path),
+                    }
+                )
+            return {"blocks": blocks, "count": len(blocks)}
+
+        return capture(run)
+
     @server.tool(name="journal_read", structured_output=True)
-    def journal_read(limit: int | None = None, actor: str | None = None) -> ToolResponse:
-        """Read journaled project mutations, newest last, without changing them."""
+    def journal_read(
+        limit: int | None = None,
+        actor: str | None = None,
+        include_inverse: bool = False,
+    ) -> ToolResponse:
+        """Read journaled project mutations; large inverse snapshots are summarized unless requested."""
 
         def run() -> dict[str, Any]:
             project = state.require_project()
@@ -627,7 +669,25 @@ def create_server() -> MCPServer:
                 entries = [entry for entry in entries if entry.command.actor == actor]
             if limit is not None:
                 entries = entries[-limit:]
-            return {"entries": entries, "count": len(entries)}
+            payload = []
+            for entry in entries:
+                item = entry.model_dump(mode="json")
+                command = item.get("command")
+                if isinstance(command, dict):
+                    inverse = command.pop("inverse", None)
+                    if include_inverse:
+                        if inverse is not None:
+                            command["inverse"] = inverse
+                    elif inverse is not None:
+                        summary: dict[str, Any] = {"present": True}
+                        if isinstance(inverse, dict):
+                            summary["keys"] = sorted(str(key) for key in inverse)
+                            snapshot = inverse.get("snapshot")
+                            if isinstance(snapshot, str):
+                                summary["snapshot_chars"] = len(snapshot)
+                        command["inverse_summary"] = summary
+                payload.append(item)
+            return {"entries": payload, "count": len(payload)}
 
         return capture(run)
 

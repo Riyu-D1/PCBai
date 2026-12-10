@@ -23,7 +23,7 @@ python -m pip install -e packages/core -e packages/mcp
 pcbai-mcp
 ```
 
-Autorouting and zone refill are external-tool dependent. Install the optional router bridge with `cd packages/router-bridge && npm install && node test/selftest.js`, or set `PCBAI_FREEROUTING` to a Freerouting executable. Zone refill uses KiCad's `pcbnew` Python module; when using a venv on Linux, create it with system site packages enabled or otherwise make KiCad's Python modules importable. Without one autorouter, `generate(route=true)` still writes the unrouted project honestly and `route_run` returns a journaled result whose nested `ok` is false rather than pretending routing succeeded.
+Autorouting and zone refill are external-tool dependent. The router bridge and block catalog currently resolve inside the source checkout, so use the documented editable installs rather than a non-editable wheel install. Install the optional router bridge with `cd packages/router-bridge && npm install && node test/selftest.js`, or set `PCBAI_FREEROUTING` to a Freerouting executable. Zone refill uses KiCad's `pcbnew` Python module; when using a venv on Linux, create it with system site packages enabled or otherwise make KiCad's Python modules importable. Without one autorouter, `generate(route=true)` still writes the unrouted project honestly and `route_run` returns a journaled result whose nested `ok` is false rather than pretending routing succeeded.
 
 Equivalent through the CLI:
 
@@ -100,6 +100,7 @@ The exact inventory returned by the running server on 2026-12-09 was:
   "refill_zones",
   "route_run",
   "spec_expand",
+  "spec_blocks",
   "spec_validate",
   "undo"
 ]
@@ -118,7 +119,7 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `drc_run` | optional `schematic_parity` | Runs external KiCad DRC and adapts findings. |
 | `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Registered mutation types include component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zones, tracks, vias, zone refill, automatic routing, LCSC library import, and whole-project generation. |
 | `refill_zones` | optional `actor` | Refills copper zones through KiCad as one journaled undoable command; use this after manual `add_track`/`add_via` edits instead of `route_run`, which strips and reroutes copper. |
-| `journal_read` | optional `limit`, `actor` | Reads journaled project mutations without changing them. |
+| `journal_read` | optional `limit`, `actor`, `include_inverse` | Reads journaled project mutations without changing them. Inverse snapshots are summarized by default; pass `include_inverse=true` only when the full inverse payload is needed. |
 | `undo` | optional `actor` | Undoes newest successful invertible command. |
 | `parts_search` | `query`, optional `limit` | Searches project-configured fixture/snapshot/JLC provider. |
 | `parts_get` | `lcsc`, optional `live` | Gets exact part or `not_found`; `live=true` uses the credential-gated JLC Open API client. |
@@ -132,6 +133,7 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `gate_sign` | `actor`, `name`, optional `report_path` | Requires exact `actor: "human"` and non-empty name; agents are forbidden. |
 | `spec_validate` | optional `spec`/`spec_file` | Validates the generation spec and returns `{ok, errors[]}`. |
 | `spec_expand` | optional `spec`/`spec_file` | Dry-run expansion to `{components, nets, power_nets, parts_fit, warnings}`. When the spec or environment configures a parts provider, `parts_fit` contains proposed-only supplier-fit rows; when no provider is available it stays empty with a warning rather than inventing data. |
+| `spec_blocks` | none | Lists tested generation block types with descriptions, params, ports, layout hints, and rationale so agents do not need to inspect `blocks/*/block.yaml` internals. |
 | `generate` | optional `spec`/`spec_file`, `out_dir`, `route`, `overwrite` | Generates a real KiCad project as one undoable `generate_project` journal command; `overwrite=true` replaces existing design files. |
 | `route_run` | optional `router` (`auto`, `tscircuit`, `freerouting`) | Runs the autorouter on a generated project, replacing existing copper before writing tracks/vias and refilling zones; journals one undoable `route_net` command. `auto` tries tscircuit first and then external Freerouting when present. |
 | `pinmap_export` | optional `output_dir`, `mcu_ref` | Writes `pinmap.json`, `pins.h`, `BOARD.md`. |
@@ -302,7 +304,7 @@ Successful commands are appended to `.pcbai/journal.jsonl` with inverse data. `u
 
 ## Fabrication outputs and gate
 
-`bom_export`, `cpl_export`, and `gerbers_export` write real files. `gate_run` runs ERC, DRC, parity, DFM, and BOM fitting, evaluates blockers, and writes `build/pcbai/gate-report.json` (note: the MCP server uses this path; the CLI writes under `build/pcbai/gate/gate-report.json`).
+`bom_export`, `cpl_export`, and `gerbers_export` write real files. `gate_run` runs ERC, DRC, parity, DFM, and BOM fitting, evaluates blockers, and writes `build/pcbai/gate/gate-report.json`.
 
 `gate_sign` is intentionally restricted:
 

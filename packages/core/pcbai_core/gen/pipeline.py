@@ -459,6 +459,8 @@ def generate(
     if isinstance(raw_spec, dict) and isinstance(raw_spec.get("parts"), dict):
         pcbai_yaml["parts"] = raw_spec["parts"]
     (out / "pcbai.yaml").write_text(yaml.safe_dump(pcbai_yaml, sort_keys=False), encoding="utf-8")
+    spec_path = out / "spec.yaml"
+    spec_path.write_text(spec_text if spec_text.endswith("\n") else spec_text + "\n", encoding="utf-8")
     library_files = write_project_libraries(out, design)
     rule_file = write_design_rules(out, board_name, spec.board.get("stackup_preset"))
     generated_files = [
@@ -467,6 +469,7 @@ def generate(
         str(pro_path),
         str(prl_path),
         str(yaml_path),
+        str(spec_path),
         *(str(path) for path in library_files),
     ]
     if rule_file is not None:
