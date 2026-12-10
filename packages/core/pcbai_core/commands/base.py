@@ -367,6 +367,15 @@ class SetSymbolPropertyCommand(BaseCommand):
             "units": units,
         }
 
+    def _set_first(self, root: Path, key: str, value: str | None) -> None:
+        project = open_project(root)
+        found = find_symbol_in_hierarchy(project, self.ref)
+        if found is None:
+            raise CommandError(f"no schematic symbol with reference {self.ref}")
+        path, parsed, _root_node, symbol = found
+        set_property(symbol, key, value)
+        write_file(path, parsed)
+
     def _set(self, root: Path, key: str, value: str | None) -> None:
         project = open_project(root)
         if set_symbol_property_in_hierarchy(project, self.ref, key, value) == 0:
@@ -384,9 +393,9 @@ class SetSymbolPropertyCommand(BaseCommand):
         if isinstance(units, list) and units:
             restore_symbol_property_units(units, self.ref, str(self.inverse["key"]), open_project(root).path)
         elif self.inverse.get("had_property"):
-            self._set(root, self.inverse["key"], self.inverse.get("value") or "")
+            self._set_first(root, self.inverse["key"], self.inverse.get("value") or "")
         else:
-            self._set(root, self.inverse["key"], None)
+            self._set_first(root, self.inverse["key"], None)
 
     @classmethod
     def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SetSymbolPropertyCommand:
