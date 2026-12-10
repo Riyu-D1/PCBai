@@ -33,6 +33,7 @@ from pcbai_core.fab.release import (
     build_release_package,
     render_gate_report_html,
     render_gate_report_md,
+    standalone_pin1_link_prefix,
     validate_jlc_release,
 )
 from pcbai_core.firmware.pinmap import build_pinmap, write_firmware_docs
@@ -711,7 +712,7 @@ def gate_report_export(path: Path = PathArg, output: Path | None = typer.Option(
         if not target.is_absolute():
             target = project.path / target
         target.parent.mkdir(parents=True, exist_ok=True)
-        text = render_gate_report_html(gate_report) if fmt == "html" else render_gate_report_md(gate_report)
+        text = render_gate_report_html(gate_report, pin1_link_prefix=standalone_pin1_link_prefix(gate_report)) if fmt == "html" else render_gate_report_md(gate_report)
         target.write_text(text, encoding="utf-8")
         return {"report": report_path, "output": target, "format": fmt, "bytes": target.stat().st_size}
 

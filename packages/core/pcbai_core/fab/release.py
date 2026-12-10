@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TypedDict
 
+import mistune
+
 from pcbai_core.kicad.cli import KiCadCli
 from pcbai_core.models import GateReport
 
@@ -247,9 +249,22 @@ def render_gate_report_md(report: GateReport) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_gate_report_html(report: GateReport) -> str:
+def standalone_pin1_link_prefix(report: GateReport) -> str:
+    """Return a file URI prefix for pin1 cards when exporting outside the release directory."""
+    if report.artifacts.gerbers_zip:
+        pin1_dir = Path(report.artifacts.gerbers_zip).parent / "pin1"
+        if pin1_dir.exists():
+            return pin1_dir.resolve().as_uri() + "/"
+    return "pin1/"
+
+
+def render_gate_report_html(report: GateReport, pin1_link_prefix: str = "pin1/") -> str:
     """Render a self-contained printable HTML gate report without kicad-cli."""
     markdown = render_gate_report_md(report)
+    if pin1_link_prefix != "pin1/":
+        markdown = markdown.replace("](pin1/", f"]({pin1_link_prefix}")
+    renderer = mistune.HTMLRenderer(escape=True, allow_harmful_protocols=["file"])
+    markdown_html = mistune.create_markdown(renderer=renderer, plugins=["table"])(markdown)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -258,14 +273,16 @@ def render_gate_report_html(report: GateReport) -> str:
 <style>
   @page {{ margin: 14mm; }}
   body {{ margin: 32px auto; max-width: 980px; padding: 0 20px; color: #17202a; font: 14px/1.45 system-ui, sans-serif; }}
-  pre {{ white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; }}
+  h1 {{ font-size: 26px; }} h2 {{ margin-top: 28px; border-bottom: 1px solid #d5dbdb; padding-bottom: 4px; font-size: 19px; }} h3 {{ font-size: 16px; }}
+  table {{ border-collapse: collapse; width: 100%; margin: 10px 0 16px; font-size: 12px; }} th, td {{ border: 1px solid #aeb6bf; padding: 4px 6px; text-align: left; vertical-align: top; }} th {{ background: #f2f4f4; }}
+  code {{ font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.92em; }} a {{ color: #1b618c; }}
   .print-note {{ border: 1px solid #aeb6bf; border-radius: 6px; padding: 10px 12px; margin-bottom: 18px; background: #f7f9f9; }}
-  @media print {{ body {{ margin: 0; max-width: none; padding: 0; }} .print-note {{ display: none; }} pre {{ font-size: 10.5px; }} }}
+  @media print {{ body {{ margin: 0; max-width: none; padding: 0; font-size: 10.5px; }} .print-note {{ display: none; }} table {{ font-size: 8.5px; }} h1 {{ font-size: 20px; }} h2 {{ font-size: 15px; break-after: avoid; }} tr {{ break-inside: avoid; }} }}
 </style>
 </head>
 <body>
 <div class="print-note">Use the browser print command and choose “Save as PDF”. Print controls are hidden in the exported PDF.</div>
-<pre>{html.escape(markdown)}</pre>
+{markdown_html}
 </body>
 </html>
 """
