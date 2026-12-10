@@ -1,0 +1,15 @@
+{
+  "name": "pcbai",
+  "version": "0.1.0",
+  "description": "Evidence-first PCBai workflow roles and command guidance",
+  "author": {
+    "name": "PCBai"
+  },
+  "license": "MIT",
+  "keywords": [
+    "kicad",
+    "pcb",
+    "jlcpcb",
+    "agents"
+  ]
+}
