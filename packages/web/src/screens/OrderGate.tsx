@@ -182,14 +182,23 @@ export default function OrderGate() {
                 <h2>Pin-1 / polarity visual checks</h2>
                 <p className="muted">These are generated PCB pad-outline orientation artifacts, not supplier preview images or image analysis. Compare them with the JLCPCB assembly preview before ordering; toggles persist a human inspection decision to pcbai.yaml.</p>
                 {(() => {
-                  const lines = gate.bom.filter(needsPinOneCheck);
+                  const orientationFor = (line: BomLine) =>
+                    gate.orientation_checks.find((check) => check.designators.some((ref) => line.designators.includes(ref)));
+                  const lines = gate.bom.filter((line) => {
+                    if (!needsPinOneCheck(line)) return false;
+                    const orientation = orientationFor(line);
+                    return !orientation || orientation.visual_check_required;
+                  });
                   if (lines.length === 0) {
-                    return <EmptyState title="No polarized or pin-1-sensitive BOM lines" hint="Nothing in the fitted BOM matched the conservative pin-1/polarity heuristic." />;
+                    return <EmptyState title="No visual pin-1 checks required" hint="Every polarized or pin-1-sensitive BOM line either has a human-verified rotation correction or did not match the conservative heuristic." />;
                   }
                   const checks = ((projectDetails.pcbai_yaml.gate as Record<string, unknown> | undefined)?.visual_checks ?? {}) as Record<string, { status?: string }>;
                   return lines.map((line) => (
                     <div className="card" key={line.designators.join(",")} data-testid="pin1-card">
                       <strong>{line.designators.join(", ")}</strong> — {line.value} · {line.footprint}
+                      <div className="muted">
+                        rotation correction: {orientationFor(line)?.correction_status === "community" ? "community (unverified)" : "none"}
+                      </div>
                       <div className="button-row">
                         {line.designators.map((ref) => (
                           <span key={ref}>

@@ -28,6 +28,7 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai parts search QUERY [--project PATH] [--limit N]` | Searches the configured provider. |
 | `pcbai parts get LCSC [--project PATH]` | Gets one provider row or `not_found`. |
 | `pcbai parts alternatives PATH --ref REF` | Proposes alternatives; never applies them. |
+| `pcbai parts verify-footprints PATH [--refresh]` | Compares project KiCad footprints with cached unofficial EasyEDA package geometry. |
 | `pcbai bom fit PATH [--boards N] [--margin X] [--variant NAME]` | Fits BOM lines against provider data, applying component-level KiCad 10 variant overrides when selected. |
 | `pcbai bom export PATH [--output CSV] [--variant NAME]` | Writes the JLCPCB BOM CSV, applying component-level KiCad 10 variant overrides when selected. |
 | `pcbai cpl export PATH [--output CSV]` | Writes the JLCPCB CPL CSV. |
@@ -49,6 +50,7 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai journal PATH` | Reads `.pcbai/journal.jsonl`. |
 | `pcbai diff REV PATH` | Compares components, KiCad-exported schematic netlists, PCB connectivity, and placements between a git revision and the worktree. |
 | `pcbai release PATH [--version NAME] --signoff NAME` | Packages existing signed gate artifacts; refuses unsigned/missing gates. |
+| `pcbai rotations verify FOOTPRINT --deg N --by NAME [--rules CSV]` | Records a named human-verified exact rotation correction. |
 | `pcbai doctor` | Reports Python, KiCad, git, node, provider environment, and versions. |
 | `pcbai mcp serve` | Starts the MCP stdio server; with `--json`, prints launch metadata without blocking. |
 | `pcbai serve [--host H] [--port P]` | Starts the local FastAPI server; with `--json`, prints launch metadata without blocking. |
@@ -289,6 +291,54 @@ pcbai parts search 10k --project /tmp/pcbai-evidence/demo --json
 ```
 
 `parts get C25804 --project ...` returns the same row or a structured `not_found`. `parts alternatives` requires `--ref` and a component present in the orderable BOM. This command was also run for `R1`; with only one compatible fixture row available it returned that same `C25804` row with `package_match: true`, `pin_count_match: true`, and fixture provenance. It did not apply anything.
+
+## EasyEDA package geometry verification
+
+`pcbai parts verify-footprints PATH` compares each unique fitted LCSC/footprint pair in the project with the package PAD geometry returned by the same keyless endpoint used by easyeda2kicad:
+
+```text
+https://easyeda.com/api/products/{lcsc}/components
+```
+
+This endpoint is unofficial and unauthenticated. PCBai rate-limits uncached requests to one per second, stores JSON responses under `~/.cache/pcbai/easyeda/`, and reuses them for 30 days unless `--refresh` is passed. Package CAD data is from the JLCEDA/EasyEDA Official Library; use requires prominent attribution to <https://lceda.cn/> and <https://easyeda.com>. The check reports evidence rather than silently rewriting footprints.
+
+Actual ESP32 example command on 2026-12-10:
+
+```bash
+pcbai parts verify-footprints examples/esp32s3-usbc-breakout --json
+```
+
+Summary after the uncached responses were cached:
+
+```json
+{"match": 17, "mismatch": 1, "review": 0, "total": 18, "unavailable": 0}
+```
+
+The one mismatch is intentional evidence, not hidden: `C99271` / `SW_Push_1P1T_NO_CK_KMR2` has two unique electrical numbers and four physical terminals in the KiCad footprint, while EasyEDA models five unique pads. USB-C combined pin names, duplicated ESP32 thermal pads, and passive pitch variation are why the result is a human-review signal rather than automatic proof.
+
+## Rotation corrections
+
+`rules/rotations.csv` contains Apache-2.0 Fabrication-Toolkit community regex rows with `Source` and `Verified` columns. Community rows are hints only and never remove the visual pin-1 card. Exact human-verified rules override broader community rows. Actual command:
+
+```bash
+pcbai rotations verify SOT-223-3_TabPin2 --deg 180 --by "Test Human" --rules /tmp/test-rot.csv --json
+```
+
+Actual output excerpt:
+
+```json
+{
+  "data": {
+    "footprint": "SOT-223-3_TabPin2",
+    "rotation": 180.0,
+    "verified": true,
+    "verified_by": "Test Human"
+  },
+  "ok": true
+}
+```
+
+The command appends an exact footprint regex with the verifier name and UTC timestamp. matthewlai/JLCKicadTools' GPL-3.0 CSV is deliberately not copied into this MIT repository; see ADR 0013.
 
 ## BOM and CPL
 

@@ -25,7 +25,7 @@ from pcbai_core.parts.provider import PartsProvider
 def evaluate_gate(report: GateReport) -> GateReport:
     blocking = [
         f
-        for f in report.erc.findings + report.drc.findings + report.parity.findings + report.dfm
+        for f in report.erc.findings + report.drc.findings + report.parity.findings + report.dfm + report.orderability
         if f.severity == Severity.error
     ]
     unfitted = [
@@ -268,7 +268,8 @@ def run_gate(
         provider_from_environment,
         provider_from_project,
     )
-    from pcbai_core.validators import check_dfm, check_parity, run_drc, run_erc
+    from pcbai_core.validators import check_dfm, check_orderability, check_parity, run_drc, run_erc
+    from pcbai_core.validators.orderability import orientation_checks_for_bom
 
     from .project import export_bom, export_cpl, export_gerbers
 
@@ -315,6 +316,27 @@ def run_gate(
     if total_cost == 0.0 and not any(line.part and line.part.price_tiers for line in bom):
         total_cost = None
 
+    from .project import correction_details_for_placements
+
+    footprints = {
+        ref: comp.footprint for ref, comp in graph.components.items() if comp.footprint
+    }
+    placements = list(graph.placements.values())
+    correction_details = correction_details_for_placements(placements, footprints)
+    corrections = {ref: rule.rotation for ref, rule in correction_details.items()}
+    rotation_states = {
+        ref: ("verified" if rule.verified else "community") for ref, rule in correction_details.items()
+    }
+    orientation_checks = orientation_checks_for_bom(graph, bom)
+    orderability = check_orderability(
+        graph,
+        bom,
+        boards=boards,
+        margin=margin,
+        rotation_corrections=corrections,
+        rotation_states=rotation_states,
+    )
+
     report = GateReport(
         project=str(project.path),
         kicad_version=str(project.kicad_version) if project.kicad_version else None,
@@ -323,6 +345,8 @@ def run_gate(
         parity=Summary.from_findings(parity),
         routing=routing_metrics_for_board(project.pcb_path, reports_dir / "drc.json"),
         dfm=dfm,
+        orderability=orderability,
+        orientation_checks=orientation_checks,
         bom=bom,
         stock_ok=all(
             line.fit.status in {FitStatus.fitted, FitStatus.dnp}
@@ -353,20 +377,15 @@ def run_gate(
 
         # Pin-1 visual-check artifacts and the versioned release package.
         from .pin1 import generate_pin1_artifacts
-        from .project import corrections_for_placements
         from .release import build_order_release
 
-        footprints = {
-            ref: comp.footprint for ref, comp in graph.components.items() if comp.footprint
-        }
-        placements = list(graph.placements.values())
-        corrections = corrections_for_placements(placements, footprints)
         pin1 = generate_pin1_artifacts(
             graph,
             project.pcb_path,
             bom,
             artifact_dir / "pin1",
             rotation_corrections=corrections,
+            rotation_states=rotation_states,
         )
         if version is None:
             version = datetime.now(timezone.utc).strftime("v%Y%m%d-%H%M%S")
