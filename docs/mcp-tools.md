@@ -112,7 +112,7 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `design_graph` | none | Complete derived graph; not paginated in v1. |
 | `component_get` | `ref` | Component or `not_found`. |
 | `net_get` | `name` | Net with pins/positions or `not_found`. |
-| `render` | `side`, `width`, optional `output` | Runs `kicad-cli` board render. |
+| `render` | optional `target` (`sch`, `pcb_top`, `pcb_bottom`, `pcb_3d`), `width`, `output` | Runs `kicad-cli` schematic/board renders. `crop` is declared but currently returns `not_implemented`; omit it. |
 | `check_run` | none | Runs deterministic parity/review/local checks and records findings. |
 | `erc_run` | none | Runs external KiCad ERC and adapts findings. |
 | `drc_run` | optional `schematic_parity` | Runs external KiCad DRC and adapts findings. |
