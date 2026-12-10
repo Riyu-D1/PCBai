@@ -411,6 +411,12 @@ def draft_spec_with_user_llm(payload: dict[str, Any] = Body(...)) -> JSONRespons
         api_key = os.environ.get("PCBAI_LLM_API_KEY", "")
         if not base_url or not api_key:
             raise ValueError("BYO LLM is disabled; set PCBAI_LLM_BASE_URL and PCBAI_LLM_API_KEY on the local API server")
+        from urllib.parse import urlparse
+
+        parsed_base = urlparse(base_url)
+        local_http_hosts = {"localhost", "127.0.0.1", "::1"}
+        if parsed_base.scheme != "https" and not (parsed_base.scheme == "http" and parsed_base.hostname in local_http_hosts):
+            raise ValueError("PCBAI_LLM_BASE_URL must use HTTPS; plain HTTP is allowed only for localhost endpoints")
         intent = str(payload.get("intent") or "")
         if not intent.strip():
             raise ValueError("intent is required")
