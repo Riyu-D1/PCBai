@@ -172,9 +172,11 @@ def _usbc_sink_5v(bid: str, params: dict[str, Any]) -> BlockExpansion:
         PinConn(j, "A7", ("net", "dm")),
         PinConn(j, "B7", ("net", "dm")),
         # USBLC6-4SC6 pinout (ST datasheet Doc ID 023199 Rev 2):
-        # pins 1/3/4/6 are I/O, pin 2 is GND, and pin 5 is VBUS.
-        PinConn(esd, "1", ("net", "dp")),
-        PinConn(esd, "3", ("net", "dm")),
+        # pins 1/3/4/6 are interchangeable I/O, pin 2 is GND, pin 5 is VBUS.
+        # Put D- on the upper I/O and D+ on the lower I/O so schematic wires
+        # follow the USB-C connector row order instead of crossing.
+        PinConn(esd, "1", ("net", "dm")),
+        PinConn(esd, "3", ("net", "dp")),
         PinConn(esd, "2", ("power", "GND")),
         PinConn(esd, "5", ("power", "+5V")),
     ]
