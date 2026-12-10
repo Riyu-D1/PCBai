@@ -345,3 +345,24 @@ def test_schematic_files_endpoint_returns_hierarchy_root_first(tmp_path: Path, m
     files = response.json()["data"]["files"]
     assert [item["name"] for item in files] == ["demo.kicad_sch", "demo-child.kicad_sch"]
     assert files[1]["content"] == child_text
+
+
+def test_schematic_files_endpoint_does_not_disclose_outside_sheet_paths(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    outside = tmp_path / "secret.kicad_sch"
+    outside.write_text('(kicad_sch (version 20260206) (generator pcbai) (uuid 44444444-4444-4444-4444-444444444444))\n', encoding="utf-8")
+    (project / "demo.kicad_sch").write_text("""(kicad_sch (version 20260206) (generator pcbai) (uuid 11111111-1111-1111-1111-111111111111)
+  (sheet (at 10 10) (size 20 20) (uuid 22222222-2222-2222-2222-222222222222)
+    (property "Sheetname" "outside" (at 10 10 0) (effects (font (size 1.27 1.27))))
+    (property "Sheetfile" "../secret.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27)))))
+)
+""", encoding="utf-8")
+
+    response = client.get(f"/projects/{key}/schematic/files", headers=auth())
+    assert response.status_code == 200, response.text
+    files = response.json()["data"]["files"]
+    assert [item["name"] for item in files] == ["demo.kicad_sch"]
+    assert "44444444-4444-4444-4444-444444444444" not in response.text
