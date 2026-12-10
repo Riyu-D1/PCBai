@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 import ssl
 import time
 import urllib.error
@@ -77,7 +78,10 @@ class GeometryComparison:
 
 
 def cache_path_for(lcsc: str, cache_dir: str | Path = DEFAULT_CACHE_DIR) -> Path:
-    return Path(cache_dir).expanduser() / f"{lcsc.upper()}.json"
+    code = lcsc.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]+", code):
+        raise ValueError(f"invalid LCSC code for cache lookup: {lcsc!r}")
+    return Path(cache_dir).expanduser() / f"{code}.json"
 
 
 def _http_get_json(url: str) -> dict[str, Any]:

@@ -68,3 +68,10 @@ def test_missing_package_geometry_is_unavailable_not_match(tmp_path, monkeypatch
 
     assert result.status == "unavailable"
     assert "no package PAD geometry" in result.notes[0]
+
+
+def test_cache_path_rejects_lcsc_path_traversal(tmp_path):
+    import pytest
+
+    with pytest.raises(ValueError, match="invalid LCSC"):
+        cache_path_for("../outside", tmp_path)
