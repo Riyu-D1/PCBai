@@ -487,6 +487,33 @@ def test_add_component_rejects_duplicate_reference_in_child_sheet(project_dir):
         apply_command(project_dir, AddComponentCommand("R99", "Device:R", "10k", 100, 100))
 
 
+def test_add_component_uses_instance_reference_in_shared_sheet(project_dir):
+    root_path = project_dir / "demo.kicad_sch"
+    root_text = root_path.read_text(encoding="utf-8")
+    sheet = '  (sheet (at 10 10) (size 20 20) (uuid 22222222-2222-2222-2222-222222222222)\n    (property "Sheetname" "child" (at 10 10 0) (effects (font (size 1.27 1.27))))\n    (property "Sheetfile" "demo-child.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27)))))\n'
+    root_path.write_text(root_text.rstrip()[:-1] + "\n" + sheet + ")\n", encoding="utf-8")
+    child_path = project_dir / "demo-child.kicad_sch"
+    child_path.write_text(
+        '(kicad_sch (version 20260206) (generator pcbai-test) (uuid 33333333-3333-3333-3333-333333333333)\n'
+        '  (symbol (lib_id "Device:R") (at 20 20 0) (unit 1)\n'
+        '    (property "Reference" "R1" (at 20 20 0))\n'
+        '    (property "Value" "5.1k" (at 20 21 0))\n'
+        '    (uuid 44444444-4444-4444-4444-444444444444)\n'
+        '    (instances\n'
+        '      (project "demo"\n'
+        '        (path "/00000000-0000-0000-0000-0000000000aa/22222222-2222-2222-2222-222222222222"\n'
+        '          (reference "R99")\n'
+        '          (unit 1)))))\n'
+        ')\n',
+        encoding="utf-8",
+    )
+
+    apply_command(project_dir, AddComponentCommand("R2", "Device:R", "10k", 100, 100))
+    undo_last(project_dir)
+    with pytest.raises(CommandError, match="already exists in the schematic hierarchy"):
+        apply_command(project_dir, AddComponentCommand("R99", "Device:R", "10k", 100, 100))
+
+
 def test_add_component_rejects_duplicate_reference_on_pcb(project_dir):
     pcb_path = project_dir / "demo.kicad_pcb"
     text = pcb_path.read_text(encoding="utf-8")

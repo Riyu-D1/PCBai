@@ -7,7 +7,13 @@ import os
 from pathlib import Path
 from typing import Any
 
-from ..kicad.project import footprint_reference, open_project, pcb_footprints
+from ..kicad.project import (
+    footprint_reference,
+    open_project,
+    pcb_footprints,
+    schematic_hierarchy_files,
+    symbol_reference,
+)
 from ..kicad.sexpr import Node, children, first_child, parse_file, write_file
 from .base import (
     BaseCommand,
@@ -31,6 +37,33 @@ from .base import (
     set_symbol_property_in_hierarchy,
     symbol_property_units_inverse,
 )
+
+
+def _active_schematic_references(project: Any) -> set[str]:
+    """Return references active in this project's schematic hierarchy."""
+    references: set[str] = set()
+    for path in schematic_hierarchy_files(project.sch_path):
+        parsed = parse_file(path)
+        if not parsed or not isinstance(parsed[0], list):
+            continue
+        for symbol in children(parsed[0], "symbol"):
+            instance_refs: set[str] = set()
+            instances = first_child(symbol, "instances")
+            if instances is not None:
+                for project_node in children(instances, "project"):
+                    if len(project_node) < 2 or str(project_node[1]) != project.name:
+                        continue
+                    for path_node in children(project_node, "path"):
+                        reference = first_child(path_node, "reference")
+                        if reference is not None and len(reference) > 1:
+                            instance_refs.add(str(reference[1]))
+            if instance_refs:
+                references.update(instance_refs)
+            else:
+                ref = symbol_reference(symbol)
+                if ref:
+                    references.add(ref)
+    return references
 
 
 def _embedded_symbol_definition(sch_root: list[Node], lib_id: str) -> list[Node] | None:
@@ -747,7 +780,7 @@ class AddComponentCommand(BaseCommand):
         project = open_project(root)
         sch_root = parse_file(project.sch_path)[0]
         assert isinstance(sch_root, list)
-        if find_symbol(sch_root, self.ref) is not None or find_symbol_in_hierarchy(project, self.ref) is not None:
+        if self.ref in _active_schematic_references(project):
             raise CommandError(f"component {self.ref} already exists in the schematic hierarchy")
         for footprint in pcb_footprints(project.pcb_path):
             if footprint_reference(footprint) == self.ref:
