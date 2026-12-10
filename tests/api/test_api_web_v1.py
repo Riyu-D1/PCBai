@@ -662,13 +662,13 @@ def test_spec_starters_blocks_validation_and_prompt_endpoints(tmp_path: Path, mo
     assert invalid.json()["data"]["errors"]
 
 
-def test_spec_draft_requires_byo_llm_and_uses_plain_openai_compatible_http(tmp_path: Path, monkeypatch) -> None:
+def test_spec_draft_requires_byo_llm_and_uses_openai_compatible_endpoint(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     disabled = client.post("/spec/draft", json={"intent": "relay board"}, headers=auth())
     assert disabled.status_code == 400
     assert "BYO LLM is disabled" in disabled.text
 
-    monkeypatch.setenv("PCBAI_LLM_BASE_URL", "http://llm.local/v1")
+    monkeypatch.setenv("PCBAI_LLM_BASE_URL", "https://llm.local/v1")
     monkeypatch.setenv("PCBAI_LLM_API_KEY", "test-key")
     monkeypatch.setenv("PCBAI_LLM_MODEL", "test-model")
     calls: list[dict[str, object]] = []
@@ -695,4 +695,9 @@ def test_spec_draft_requires_byo_llm_and_uses_plain_openai_compatible_http(tmp_p
     body = drafted.json()["data"]
     assert body["spec"] == "spec_version: 1"
     assert body["model"] == "test-model"
-    assert calls == [{"url": "http://llm.local/v1/chat/completions", "timeout": 45, "auth": "Bearer test-key"}]
+    assert calls == [{"url": "https://llm.local/v1/chat/completions", "timeout": 45, "auth": "Bearer test-key"}]
+
+    monkeypatch.setenv("PCBAI_LLM_BASE_URL", "http://llm.local/v1")
+    insecure = client.post("/spec/draft", json={"intent": "relay board"}, headers=auth())
+    assert insecure.status_code == 400
+    assert "must use HTTPS" in insecure.json()["error"]["message"]
