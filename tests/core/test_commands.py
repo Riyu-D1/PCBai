@@ -369,3 +369,8 @@ def test_undo_in_copied_project_does_not_write_original_schematic(project_dir, t
 
     assert '(property "Value" "10k"' in (copied / "demo.kicad_sch").read_text(encoding="utf-8")
     assert (project_dir / "demo.kicad_sch").read_text(encoding="utf-8") == original_text
+
+
+def test_unannotated_placeholder_reference_is_rejected(project_dir):
+    with pytest.raises(CommandError, match="unannotated reference"):
+        apply_command(project_dir, SetSymbolPropertyCommand("R?", "Value", "10k"))

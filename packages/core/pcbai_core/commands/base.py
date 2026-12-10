@@ -92,6 +92,11 @@ def require_symbol(root_node: list[Node], ref: str) -> list[Node]:
     return symbol
 
 
+def require_annotated_reference(ref: str) -> None:
+    if ref.endswith("?"):
+        raise CommandError(f"cannot edit unannotated reference {ref!r}; annotate the schematic so each component has a unique reference")
+
+
 def find_symbols_in_hierarchy(project: Any, ref: str) -> list[tuple[Path, list[Node], list[Node], list[Node]]]:
     """Find every unit/instance of a reference across a schematic hierarchy."""
     matches: list[tuple[Path, list[Node], list[Node], list[Node]]] = []
@@ -348,6 +353,7 @@ class SetSymbolPropertyCommand(BaseCommand):
         return {"ref": self.ref, "key": self.key, "value": self.value}
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
+        require_annotated_reference(self.ref)
         project = open_project(root)
         units = symbol_property_units_inverse(project, self.ref, self.key)
         if not units:
