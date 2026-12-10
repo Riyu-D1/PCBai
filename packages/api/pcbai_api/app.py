@@ -870,6 +870,8 @@ def _pending_plan_questions(markdown: str) -> list[str]:
             continue
         if not in_section or not stripped:
             continue
+        if re.fullmatch(r"[-*]|\d+[.)]", stripped):
+            continue
         text = re.sub(r"^(?:[-*]\s+|\d+[.)]\s+)", "", stripped)
         if text and text.lower() not in {"none", "none.", "n/a", "no open questions"}:
             questions.append(text)
