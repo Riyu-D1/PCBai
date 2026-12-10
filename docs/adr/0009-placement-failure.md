@@ -14,4 +14,7 @@ Placement reserves footprint bounding boxes and footprint keepout rectangles. If
 
 ## Consequences
 
+ADR 0011 refines the geometry model and auto-sizing implementation for run 2; this ADR remains the baseline decision that known overlap must fail explicitly.
+
+
 Impossible explicit-size specs fail honestly with an actionable error instead of producing a board that needs a human to discover the overlap. Auto sizing is more conservative and may produce larger boards than the initial area estimate. The scan-packer is still a simple heuristic, not a proof that a smaller manual layout is impossible.
