@@ -374,3 +374,19 @@ def test_undo_in_copied_project_does_not_write_original_schematic(project_dir, t
 def test_unannotated_placeholder_reference_is_rejected(project_dir):
     with pytest.raises(CommandError, match="unannotated reference"):
         apply_command(project_dir, SetSymbolPropertyCommand("R?", "Value", "10k"))
+
+
+def test_legacy_inverse_without_units_restores_only_first_symbol(project_dir):
+    root_path = project_dir / "demo.kicad_sch"
+    root_text = root_path.read_text(encoding="utf-8")
+    sheet = '  (sheet (at 10 10) (size 20 20) (uuid 22222222-2222-2222-2222-222222222222)\n    (property "Sheetname" "child" (at 10 10 0) (effects (font (size 1.27 1.27))))\n    (property "Sheetfile" "demo-child.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27)))))\n'
+    root_path.write_text(root_text.rstrip()[:-1] + "\n" + sheet + ")\n", encoding="utf-8")
+    child_path = project_dir / "demo-child.kicad_sch"
+    child_path.write_text('(kicad_sch (version 20260206) (generator pcbai-test) (uuid 33333333-3333-3333-3333-333333333333)\n  (symbol (lib_id "Device:R") (at 20 20 0) (unit 1)\n    (property "Reference" "R1" (at 20 20 0))\n    (property "Value" "5.1k" (at 20 21 0))\n    (uuid 44444444-4444-4444-4444-444444444444))\n)\n', encoding="utf-8")
+    cmd = SetSymbolPropertyCommand("R1", "Value", "4.7k")
+    cmd.inverse = {"ref": "R1", "key": "Value", "value": "10k", "had_property": True}
+
+    cmd.apply_inverse(project_dir)
+
+    assert '(property "Value" "10k"' in root_path.read_text(encoding="utf-8")
+    assert '(property "Value" "5.1k"' in child_path.read_text(encoding="utf-8")
