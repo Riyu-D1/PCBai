@@ -11,6 +11,7 @@ import pytest
 import yaml
 from pcbai_core.gen import expand_spec, generate, validate_spec
 from pcbai_core.gen.schematic_quality import analyze_schematic
+from pcbai_core.kicad.project import schematic_hierarchy_files, schematic_symbols
 from pcbai_core.kicad.sexpr import first_child, parse_file
 
 KICAD_CLI = shutil.which("kicad-cli")
@@ -143,3 +144,69 @@ parts: {provider: fixture, database: fixture-parts.sqlite}
     }
     assert pin_to_net[("J1", "1")] == "GND"
     assert pin_to_net[("J1", "3")] == "+3V3"
+
+@integration
+def test_large_design_uses_hierarchical_sheets(tmp_path: Path) -> None:
+    count = 41
+    spec = {
+        "spec_version": 1,
+        "board": {"name": "hiergpio", "size_mm": [100, 80], "layers": 2, "shape": "rect"},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "ldo"}]},
+        "blocks": [
+            {"type": "header_gpio", "id": f"h{i}", "params": {"pins": ["IO1", "IO2"]}}
+            for i in range(count)
+        ],
+        "connections": [
+            {"from": f"h{i}.IO1", "to": f"h{i + 1}.IO1"}
+            for i in range(count - 1)
+        ],
+        "constraints": {"fab": "jlcpcb"},
+        "parts": {"provider": "fixture", "database": "fixture-parts.sqlite"},
+    }
+    result = generate(yaml.safe_dump(spec, sort_keys=False), tmp_path / "hiergpio", route=False)
+    assert result.ok, result.errors
+    out = Path(result.project_dir)
+    root_path = out / "hiergpio.kicad_sch"
+    child_path = out / "hiergpio-h0.kicad_sch"
+    assert root_path.exists()
+    assert child_path.exists()
+    assert len(list(out.glob("*.kicad_sch"))) == count + 1
+
+    root = parse_file(root_path)[0]
+    sheets = [node for node in root if isinstance(node, list) and node and node[0] == "sheet"]
+    assert len(sheets) == count
+    assert not [node for node in root if isinstance(node, list) and node and node[0] == "symbol"]
+
+    child_report = analyze_schematic(child_path)
+    assert child_report.errors == []
+    assert child_report.labels == 1
+    assert child_report.wires > 0
+
+    hierarchy_files = schematic_hierarchy_files(root_path)
+    assert len(hierarchy_files) == count + 1
+    refs = {
+        str(prop[2])
+        for symbol in schematic_symbols(root_path)
+        for prop in symbol
+        if isinstance(prop, list) and len(prop) > 2 and prop[0] == "property" and prop[1] == "Reference"
+    }
+    assert {f"J{i}" for i in range(1, count + 1)} <= refs
+
+    erc_path = tmp_path / "hiergpio-erc.json"
+    subprocess.run(
+        [KICAD_CLI, "sch", "erc", "--format", "json", "--severity-error", "--exit-code-violations", "--output", str(erc_path), str(root_path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    xml_path = tmp_path / "hiergpio-netlist.xml"
+    subprocess.run(
+        [KICAD_CLI, "sch", "export", "netlist", "--format", "kicadxml", "-o", str(xml_path), str(root_path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    xml_root = ET.parse(xml_path).getroot()
+    signal = next(net for net in xml_root.findall(".//net") if net.get("name", "").lstrip("/") == "h0_IO1")
+    refs = {node.get("ref") for node in signal.findall("node")}
+    assert refs == {f"J{i}" for i in range(1, count + 1)}

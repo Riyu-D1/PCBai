@@ -10,6 +10,7 @@ from ..kicad.project import (
     footprint_reference,
     pcb_footprints,
     position,
+    schematic_hierarchy_files,
     schematic_symbols,
     symbol_reference,
 )
@@ -138,23 +139,24 @@ def pad_position(fp: list[Node], pad: list[Node]) -> tuple[float, float] | None:
 
 
 def schematic_pin_names(sch_path: str | Path) -> dict[tuple[str, str], str]:
-    """Read pin names embedded in a schematic's lib_symbols table."""
-    roots = parse_file(sch_path)
-    root = roots[0] if len(roots) == 1 and isinstance(roots[0], list) else roots
-    libs = first_child(root, "lib_symbols")
-    if libs is None:
-        return {}
+    """Read pin names embedded in lib_symbols tables across a sheet hierarchy."""
     names: dict[tuple[str, str], str] = {}
-    for symbol in children(libs, "symbol"):
-        if len(symbol) < 2:
+    for path in schematic_hierarchy_files(Path(sch_path)):
+        roots = parse_file(path)
+        root = roots[0] if len(roots) == 1 and isinstance(roots[0], list) else roots
+        libs = first_child(root, "lib_symbols")
+        if libs is None:
             continue
-        lib_id = str(symbol[1])
-        for unit in children(symbol, "symbol"):
-            for pin in children(unit, "pin"):
-                number_node = first_child(pin, "number")
-                name_node = first_child(pin, "name")
-                if number_node and len(number_node) > 1 and name_node and len(name_node) > 1:
-                    names[(lib_id, str(number_node[1]))] = str(name_node[1])
+        for symbol in children(libs, "symbol"):
+            if len(symbol) < 2:
+                continue
+            lib_id = str(symbol[1])
+            for unit in children(symbol, "symbol"):
+                for pin in children(unit, "pin"):
+                    number_node = first_child(pin, "number")
+                    name_node = first_child(pin, "name")
+                    if number_node and len(number_node) > 1 and name_node and len(name_node) > 1:
+                        names[(lib_id, str(number_node[1]))] = str(name_node[1])
     return names
 
 
