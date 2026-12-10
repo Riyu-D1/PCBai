@@ -23,8 +23,8 @@ from pcbai_core.models import (
 )
 
 _POLARIZED_PATTERNS = re.compile(
-    r"(LED|diode|schottky|zener|tantal|electrolytic|aluminum polymer|"
-    r"IC|microcontroller|mosfet|transistor|LDO|regulator|amplifier)",
+    r"\b(LED|diode|schottky|zener|tantal|electrolytic|aluminum polymer|"
+    r"IC|microcontroller|mosfet|transistor|LDO|regulator|amplifier)\b",
     re.I,
 )
 
