@@ -46,6 +46,7 @@ def test_tilde_parts_database_expands_to_user_home(tmp_path, monkeypatch):
     home = tmp_path / "home space"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     db = home / "fixture.sqlite"
     initialize_fixture_db(db, [])
     root = tmp_path / "project"

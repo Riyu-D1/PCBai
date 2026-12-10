@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -16,12 +17,12 @@ def project(tmp_path: Path) -> Project:
 
 
 def test_kikit_missing_executable_is_an_honest_error(tmp_path):
-    with pytest.raises(IntegrationError, match="kikit failed|No such file"):
+    with pytest.raises(IntegrationError, match="failed to start|No such file|system cannot find"):
         export_kikit_panel(project(tmp_path), tmp_path / "panel.kicad_pcb", executable=tmp_path / "missing-kikit")
 
 
 def test_interactive_bom_missing_executable_is_an_honest_error(tmp_path):
-    with pytest.raises(IntegrationError, match="generate_interactive_bom failed|No such file"):
+    with pytest.raises(IntegrationError, match="failed to start|No such file|system cannot find"):
         export_interactive_bom(project(tmp_path), tmp_path / "ibom", executable=tmp_path / "missing-ibom")
 
 
@@ -42,6 +43,7 @@ def ibom_stub(tmp_path: Path) -> Path:
     return script
 
 
+@pytest.mark.skipif(os.name == "nt", reason="shell-script InteractiveHtmlBom stubs require POSIX")
 def test_interactive_bom_relative_output_resolves_against_caller_cwd(tmp_path, monkeypatch):
     caller_cwd = tmp_path / "caller"
     caller_cwd.mkdir()
@@ -51,6 +53,7 @@ def test_interactive_bom_relative_output_resolves_against_caller_cwd(tmp_path, m
     assert result["html"].exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="shell-script InteractiveHtmlBom stubs require POSIX")
 def test_interactive_bom_returns_requested_board_when_other_html_exists(tmp_path):
     output_dir = tmp_path / "ibom-out"
     output_dir.mkdir()
@@ -59,6 +62,7 @@ def test_interactive_bom_returns_requested_board_when_other_html_exists(tmp_path
     assert result["html"] == output_dir / "demo.html"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="shell-script InteractiveHtmlBom stubs require POSIX")
 def test_interactive_bom_matches_tools_sanitized_filename(tmp_path):
     board_project = project(tmp_path).model_copy(
         update={"pcb_path": tmp_path / "Sensor 100%.kicad_pcb"}
@@ -68,6 +72,7 @@ def test_interactive_bom_matches_tools_sanitized_filename(tmp_path):
     assert result["html"] == output_dir / "Sensor 100_.html"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="shell-script InteractiveHtmlBom stubs require POSIX")
 def test_interactive_bom_overwrites_stale_percent_revision_output(tmp_path):
     board_project = project(tmp_path).model_copy(
         update={"pcb_path": tmp_path / "Sensor 100%r.kicad_pcb"}

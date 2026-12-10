@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -84,6 +85,7 @@ def test_fastapi_project_registry_and_nested_routes(tmp_path: Path, monkeypatch)
 
     monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     from pcbai_api.app import app as api_app
 
     client = TestClient(api_app)
@@ -109,12 +111,15 @@ def test_fastapi_project_registry_and_nested_routes(tmp_path: Path, monkeypatch)
 def test_generated_api_token_file_is_owner_only(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("PCBAI_API_TOKEN", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     from pcbai_api.app import api_token
 
     token = api_token()
     token_file = tmp_path / "home" / ".pcbai" / "api-token"
     assert token
-    assert token_file.stat().st_mode & 0o777 == 0o600
+    assert token_file.read_text(encoding="utf-8").strip() == token
+    if os.name != "nt":
+        assert token_file.stat().st_mode & 0o777 == 0o600
 
 
 def test_fastapi_registry_preserves_file_selected_sibling_board(tmp_path: Path, monkeypatch) -> None:
@@ -122,6 +127,7 @@ def test_fastapi_registry_preserves_file_selected_sibling_board(tmp_path: Path, 
 
     monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     from pcbai_api.app import app as api_app
 
     client = TestClient(api_app)
@@ -142,6 +148,7 @@ def test_fastapi_fab_review_requires_and_parses_message(tmp_path: Path, monkeypa
 
     monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     from pcbai_api.app import app as api_app
 
     client = TestClient(api_app)

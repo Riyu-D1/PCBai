@@ -21,6 +21,7 @@ def fixture_module():
 def make_client(tmp_path: Path, monkeypatch) -> TestClient:
     monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     from pcbai_api.app import app
 
     return TestClient(app)

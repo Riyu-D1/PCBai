@@ -1,5 +1,6 @@
 """Integration tests requiring kicad-cli: verify files we write are KiCad-readable."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,7 @@ def test_command_mutated_files_accepted_by_kicad(cli, project_dir):
     assert proc.returncode == 0, proc.stderr
 
 
+@pytest.mark.skipif(os.name == "nt", reason="shell-script kicad-cli stubs require POSIX")
 def test_failed_report_run_removes_stale_output(tmp_path):
     fake = tmp_path / "kicad-cli"
     fake.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
@@ -53,6 +55,7 @@ def test_failed_report_run_removes_stale_output(tmp_path):
     assert not out.exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="shell-script kicad-cli stubs require POSIX")
 def test_bottom_render_uses_kicad10_side_flag(tmp_path):
     fake = tmp_path / "kicad-cli"
     fake.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
