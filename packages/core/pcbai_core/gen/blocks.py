@@ -557,14 +557,14 @@ def _lipo_charger_protect(bid: str, params: dict[str, Any]) -> BlockExpansion:
         "VIN": [(tp, "4")],
         "CHG_GND": [(tp, "3")],
         "B+": [(tp, "5")],
-        "B-": [(fet, "6")],
+        "B-": [(fet, "3")],
         "OUT+": [(tp, "5")],
-        "OUT-": [(fet, "3")],
+        "OUT-": [(fet, "6")],
         "CHRG": [(tp, "6")],
         "STDBY": [(tp, "7")],
     }
     exp = BlockExpansion(bid, "lipo_charger_protect", comps, conns, ports)
-    exp.warnings.append("Li-ion charger/protection draft: verify cell chemistry, charge current, thermistor use, DW01A/FS8205A pinout, and protection wiring against the selected datasheets before use")
+    exp.warnings.append("Li-ion charger/protection draft: B- is the cell-side pack negative and OUT- is the protected system negative; verify cell chemistry, charge current, thermistor use, DW01A/FS8205A pinout, and protection wiring against the selected datasheets before use")
     return exp
 
 
