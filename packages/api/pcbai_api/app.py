@@ -617,7 +617,8 @@ def get_registered_graph(key: str) -> JSONResponse:
 
 @app.post("/projects/{key}/drc")
 def run_registered_drc(key: str) -> JSONResponse:
-    return kicad_report(str(project_from_key(key).sch_path), "drc")
+    selected = project_from_key(key)
+    return kicad_report(str(selected.sch_path), "drc", report_name=f"drc-{selected.name}.json")
 
 
 @app.get("/projects/{key}/validation")
@@ -651,29 +652,39 @@ def get_registered_validation(key: str) -> JSONResponse:
                         source=FindingSource.pcbai,
                     )
                 )
-        drc_report = p.path / "build" / "pcbai" / "reports" / "drc.json"
-        if drc_report.exists() and p.pcb_path.exists():
+        report_dir = p.path / "build" / "pcbai" / "reports"
+        if p.pcb_path.exists():
             from pcbai_core.kicad.cli import read_json_report
-            from pcbai_core.validators.kicad_reports import adapt_drc
+            from pcbai_core.validators.kicad_reports import adapt_drc, drc_metadata_path
 
-            report_data = read_json_report(drc_report)
-            from pcbai_core.validators.kicad_reports import drc_metadata_path
-
-            schematic_parity_checked = True
-            metadata_path = drc_metadata_path(drc_report)
-            if metadata_path.exists():
+            candidates = [report_dir / f"drc-{p.name}.json", report_dir / "drc.json"]
+            freshest_time = -1
+            freshest_data: dict[str, Any] | None = None
+            for drc_report in candidates:
+                if not drc_report.exists():
+                    continue
                 try:
-                    schematic_parity_checked = bool(json.loads(metadata_path.read_text(encoding="utf-8")).get("schematic_parity", True))
+                    report_data = read_json_report(drc_report)
                 except (OSError, json.JSONDecodeError):
-                    schematic_parity_checked = True
-            sources = [p.pcb_path]
-            if schematic_parity_checked:
-                sources.extend(schematic_hierarchy_files(p.sch_path))
-            report_time = drc_report.stat().st_mtime_ns
-            belongs_to_board = report_data.get("source") == p.pcb_path.name
-            fresh_for_sources = all(source.exists() and report_time >= source.stat().st_mtime_ns for source in sources)
-            if belongs_to_board and fresh_for_sources:
-                findings.extend(adapt_drc(report_data))
+                    continue
+                schematic_parity_checked = True
+                metadata_path = drc_metadata_path(drc_report)
+                if metadata_path.exists():
+                    try:
+                        schematic_parity_checked = bool(json.loads(metadata_path.read_text(encoding="utf-8")).get("schematic_parity", True))
+                    except (OSError, json.JSONDecodeError):
+                        schematic_parity_checked = True
+                sources = [p.pcb_path]
+                if schematic_parity_checked:
+                    sources.extend(schematic_hierarchy_files(p.sch_path))
+                report_time = drc_report.stat().st_mtime_ns
+                belongs_to_board = report_data.get("source") == p.pcb_path.name
+                fresh_for_sources = all(source.exists() and report_time >= source.stat().st_mtime_ns for source in sources)
+                if belongs_to_board and fresh_for_sources and report_time > freshest_time:
+                    freshest_time = report_time
+                    freshest_data = report_data
+            if freshest_data is not None:
+                findings.extend(adapt_drc(freshest_data))
         return {"project": str(p.path), "generated_at": datetime.now(timezone.utc), "findings": findings}
 
     return respond(work)
@@ -1567,6 +1578,7 @@ def _watch_signature(p: Project) -> str:
         p.path / "pcbai.yaml",
         p.path / ".pcbai" / "journal.jsonl",
         p.path / "build" / "pcbai" / "reports" / "drc.json",
+        p.path / "build" / "pcbai" / "reports" / f"drc-{p.name}.json",
         p.path / "build" / "pcbai" / "reports" / "erc.json",
         gate_report,
         gate_report.with_suffix(".signoff.json"),
@@ -1647,13 +1659,13 @@ def run_drc(path: str) -> JSONResponse:
     return kicad_report(path, "drc")
 
 
-def kicad_report(path: str, kind: str) -> JSONResponse:
+def kicad_report(path: str, kind: str, report_name: str | None = None) -> JSONResponse:
     def work() -> dict[str, Any]:
         p = project(path)
         cli = KiCadCli.discover()
         outdir = p.path / "build" / "pcbai" / "reports"
         outdir.mkdir(parents=True, exist_ok=True)
-        report = outdir / f"{kind}.json"
+        report = outdir / (report_name or f"{kind}.json")
         proc = cli.erc(p.sch_path, report) if kind == "erc" else cli.drc(p.pcb_path, report, schematic_parity=True)
         if kind == "drc" and report.exists():
             from pcbai_core.validators.kicad_reports import write_drc_metadata
