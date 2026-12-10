@@ -9,6 +9,7 @@ import BomParts from "./screens/BomParts";
 import OrderGate from "./screens/OrderGate";
 import FabReview from "./screens/FabReview";
 import Journal from "./screens/Journal";
+import Agents from "./screens/Agents";
 import AuthGate from "./components/AuthGate";
 import CommandPalette from "./components/CommandPalette";
 
@@ -27,6 +28,7 @@ const NAV = [
   { to: "gate", label: "Order gate" },
   { to: "fab-review", label: "Fab review" },
   { to: "journal", label: "Journal" },
+  { to: "agents", label: "Agents" },
 ];
 
 function ProjectLayout() {
@@ -59,6 +61,7 @@ function ProjectLayout() {
             <Route path="gate" element={<OrderGate />} />
             <Route path="fab-review" element={<FabReview />} />
             <Route path="journal" element={<Journal />} />
+            <Route path="agents" element={<Agents />} />
             <Route path="*" element={<Navigate to="overview" replace />} />
           </Routes>
         </main>
