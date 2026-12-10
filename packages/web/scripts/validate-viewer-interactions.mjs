@@ -128,6 +128,7 @@ async function main() {
     check("schematic DNP journaled", dnpText.includes("(dnp yes)"));
     await page.getByRole("button", { name: "Undo" }).click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
+    check("schematic undo refreshes inputs", !(await page.getByLabel("Do not populate").isChecked()));
 
     await page.getByLabel("Part search").fill("resistor");
     await page.getByRole("button", { name: "Search" }).click();

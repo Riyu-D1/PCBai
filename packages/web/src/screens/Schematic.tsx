@@ -42,11 +42,8 @@ export default function Schematic() {
 
   if (!project) return null;
 
-  function selectComponent(ref: string | null) {
-    setSelectedRef(ref);
-    setAlternatives(null);
-    setSearchResults(null);
-    const comp = ref ? graphRef.current?.components[ref] : undefined;
+  function populateComponent(ref: string | null, graph: DesignGraph | null) {
+    const comp = ref ? graph?.components[ref] : undefined;
     const nextValue = comp?.value ?? "";
     const nextFootprint = comp?.schematic_footprint ?? comp?.footprint ?? "";
     const nextLcsc = comp ? componentLcsc(comp) : "";
@@ -59,6 +56,20 @@ export default function Schematic() {
     setOriginalFootprint(nextFootprint);
     setOriginalLcsc(nextLcsc);
     setOriginalDnp(nextDnp);
+  }
+
+  function selectComponent(ref: string | null) {
+    setSelectedRef(ref);
+    setAlternatives(null);
+    setSearchResults(null);
+    populateComponent(ref, graphRef.current);
+  }
+
+  async function refreshComponent(ref: string | null) {
+    if (!project || !ref) return;
+    const graph = await api.getGraph(project);
+    graphRef.current = graph;
+    populateComponent(ref, graph);
   }
 
   async function applyCommands(commands: EditCommand[], success: string) {
@@ -160,6 +171,7 @@ export default function Schematic() {
     setNotice(null);
     try {
       await api.undo(project);
+      await refreshComponent(selectedRef);
       setReload((value) => value + 1);
       setNotice("Last journal command undone.");
     } catch (exc) {
