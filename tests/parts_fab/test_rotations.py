@@ -114,3 +114,24 @@ def test_orientation_check_statuses_require_visual_until_human_verified(tmp_path
     assert by_ref["U2"].visual_check_required is False
     assert by_ref["D1"].correction_status == "none"
     assert by_ref["D1"].visual_check_required is True
+
+
+def test_orientation_check_includes_nonpolarized_connector_with_rotation_correction(tmp_path: Path):
+    from pcbai_core.models import BomLine, Component, DesignGraph, FitResult, FitStatus
+    from pcbai_core.validators.orderability import orientation_checks_for_bom
+
+    path = tmp_path / "rotations.csv"
+    path.write_text(
+        "Pattern,Rotation,Offset X,Offset Y,Source,Verified,Verified By,Verified At\n"
+        "^JST_PH_S,180,0,0,fabrication-toolkit:transformations.csv (Apache-2.0),no,,\n",
+        encoding="utf-8",
+    )
+    graph = DesignGraph(components={"J1": Component(ref="J1", value="Conn_01x02", footprint="pcbai:JST_PH_S2B-PH-K")})
+    line = BomLine(designators=["J1"], value="Conn_01x02", footprint="pcbai:JST_PH_S2B-PH-K", lcsc="C1", qty=1, fit=FitResult(status=FitStatus.fitted))
+
+    checks = orientation_checks_for_bom(graph, [line], path)
+
+    assert len(checks) == 1
+    assert checks[0].correction_status == "community"
+    assert checks[0].correction_degrees == 180.0
+    assert checks[0].visual_check_required is True

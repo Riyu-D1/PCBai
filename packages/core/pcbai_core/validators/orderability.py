@@ -61,12 +61,12 @@ def orientation_checks_for_bom(
 
     checks: list[OrientationCheck] = []
     for line in bom:
-        if not is_polarized(line):
-            continue
         ref0 = line.designators[0] if line.designators else ""
         comp = graph.components.get(ref0)
         footprint = (comp.footprint if comp and comp.footprint else line.footprint).split(":")[-1]
         rule = correction_for_footprint(footprint, rules_path) if footprint else None
+        if not is_polarized(line) and rule is None:
+            continue
         status = "none" if rule is None else ("verified" if rule.verified else "community")
         checks.append(
             OrientationCheck(
