@@ -593,6 +593,28 @@ def test_registered_drc_uses_selected_sibling_project(tmp_path: Path, monkeypatc
     assert any(item["source"] == "kicad_drc" and "zeta.kicad_pcb" in item["message"] for item in zeta_findings)
 
 
+def test_registered_project_payload_preserves_selected_sibling_board(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "shared"
+    target.mkdir()
+    for stem in ("alpha", "zeta"):
+        for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro", "kicad_prl"):
+            src_file = source / f"fast-test.{suffix}"
+            if src_file.exists():
+                shutil.copyfile(src_file, target / f"{stem}.{suffix}")
+        opened = client.post("/projects/open", params={"path": str(target / f"{stem}.kicad_sch")}, headers=auth())
+        assert opened.status_code == 200, opened.text
+
+    projects = client.get("/projects", headers=auth()).json()["data"]
+    zeta_id = {item["name"]: item["id"] for item in projects}["zeta"]
+    response = client.get(f"/projects/{zeta_id}", headers=auth())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["name"] == "zeta"
+    assert response.json()["data"]["id"] == zeta_id
+
+
 def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     project = tmp_path / "demo"

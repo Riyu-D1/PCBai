@@ -639,7 +639,7 @@ def create_project_from_spec(payload: dict[str, Any] = Body(...)) -> JSONRespons
 
 @app.get("/projects/{key}")
 def get_registered_project(key: str) -> JSONResponse:
-    return respond(lambda: project_payload(str(project_from_key(key).path)))
+    return respond(lambda: project_payload(str(project_from_key(key).sch_path)))
 
 
 @app.get("/projects/{key}/graph")
