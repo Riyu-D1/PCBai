@@ -17,6 +17,7 @@ from .base import (
     find_footprint,
     find_symbol,
     find_symbol_in_hierarchy,
+    find_symbols_in_hierarchy,
     get_property,
     insert_at,
     new_uuid,
@@ -292,6 +293,117 @@ class SetFootprintPropCommand(SetFieldCommand):
         return cmd
 
 
+def _schematic_symbol_uuid(symbol: list[Node]) -> str | None:
+    uuid_node = first_child(symbol, "uuid")
+    return str(uuid_node[1]) if uuid_node is not None and len(uuid_node) > 1 else None
+
+
+def _dnp_state(symbol: list[Node]) -> dict[str, Any]:
+    node = first_child(symbol, "dnp")
+    if node is None:
+        return {"existed": False, "value": None}
+    value = str(node[1]) if len(node) > 1 else "yes"
+    return {"existed": True, "value": value}
+
+
+def _set_symbol_dnp(symbol: list[Node], state: dict[str, Any] | None, dnp: bool | None = None) -> None:
+    for node in list(children(symbol, "dnp")):
+        symbol.remove(node)
+    if state is not None:
+        if state.get("existed"):
+            symbol.append([b("dnp"), b(str(state.get("value") or "yes"))])
+    elif dnp is not None:
+        symbol.append([b("dnp"), b("yes" if dnp else "no")])
+
+
+def _dnp_units_inverse(project: Any, ref: str) -> list[dict[str, Any]]:
+    units: list[dict[str, Any]] = []
+    per_file_index: dict[Path, int] = {}
+    project_root = Path(project.path).resolve()
+    for path, _parsed, _root, symbol in find_symbols_in_hierarchy(project, ref):
+        index = per_file_index.get(path, 0)
+        per_file_index[path] = index + 1
+        try:
+            stored_path = path.resolve().relative_to(project_root).as_posix()
+        except ValueError:
+            stored_path = str(path)
+        state = _dnp_state(symbol)
+        units.append({
+            "path": stored_path,
+            "uuid": _schematic_symbol_uuid(symbol),
+            "index": index,
+            "existed": state["existed"],
+            "value": state["value"],
+        })
+    return units
+
+
+def _preflight_schematic_writes(paths: list[Path]) -> None:
+    for path in paths:
+        try:
+            with open(path, "r+b"):
+                pass
+        except OSError as exc:
+            raise CommandError(f"cannot write schematic sheet {path}: {exc}") from exc
+
+
+def _set_dnp_in_hierarchy(project: Any, ref: str, dnp: bool) -> int:
+    matches = find_symbols_in_hierarchy(project, ref)
+    parsed_by_path: dict[Path, list[Node]] = {}
+    for path, parsed, _root, _symbol in matches:
+        parsed_by_path[path] = parsed
+    _preflight_schematic_writes(list(parsed_by_path))
+    for _path, _parsed, _root, symbol in matches:
+        _set_symbol_dnp(symbol, None, dnp)
+    for path, parsed in parsed_by_path.items():
+        write_file(path, parsed)
+    return len(matches)
+
+
+def _restore_dnp_units(units: list[dict[str, Any]], ref: str, project_root: Path) -> int:
+    parsed_by_path: dict[Path, list[Node]] = {}
+    paths: list[Path] = []
+    for unit in units:
+        path = Path(str(unit["path"]))
+        if not path.is_absolute():
+            path = project_root / path
+        if path not in paths:
+            paths.append(path)
+        if path not in parsed_by_path:
+            parsed_by_path[path] = parse_file(path)
+    _preflight_schematic_writes(paths)
+    changed: set[Path] = set()
+    restored = 0
+    for unit in units:
+        path = Path(str(unit["path"]))
+        if not path.is_absolute():
+            path = project_root / path
+        parsed = parsed_by_path[path]
+        if not parsed or not isinstance(parsed[0], list):
+            continue
+        root_node = parsed[0]
+        from ..kicad.project import symbol_reference
+
+        all_symbols = list(children(root_node, "symbol"))
+        units_in_file = [symbol for symbol in all_symbols if symbol_reference(symbol) == ref]
+        target = None
+        uuid = unit.get("uuid")
+        if uuid:
+            target = next((item for item in all_symbols if _schematic_symbol_uuid(item) == uuid), None)
+        if target is None:
+            index = int(unit.get("index", 0))
+            if 0 <= index < len(units_in_file):
+                target = units_in_file[index]
+        if target is None:
+            continue
+        _set_symbol_dnp(target, {"existed": unit.get("existed"), "value": unit.get("value")})
+        changed.add(path)
+        restored += 1
+    for path in changed:
+        write_file(path, parsed_by_path[path])
+    return restored
+
+
 class SetDnpCommand(BaseCommand):
     """Mark a component do-not-populate in schematic and pcb."""
 
@@ -323,41 +435,45 @@ class SetDnpCommand(BaseCommand):
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
         project = open_project(root)
-        sch_root = parse_file(project.sch_path)[0]
         pcb_root = parse_file(project.pcb_path)[0]
-        assert isinstance(sch_root, list) and isinstance(pcb_root, list)
-        symbol = find_symbol(sch_root, self.ref)
+        assert isinstance(pcb_root, list)
         fp = find_footprint(pcb_root, self.ref)
-        if symbol is None and fp is None:
+        units = _dnp_units_inverse(project, self.ref)
+        if not units and fp is None:
             raise CommandError(f"no component with reference {self.ref}")
+        first = units[0] if units else None
         return {
             "ref": self.ref,
-            "sch": self._sch_state(symbol),
+            "sch": {"existed": bool(first["existed"]), "value": first["value"]} if first is not None else None,
+            "sch_units": units,
             "pcb": self._pcb_state(fp),
         }
 
     def _write(self, root: Path, dnp: bool | None, inverse: dict[str, Any] | None) -> None:
         project = open_project(root)
-        sch_parsed = parse_file(project.sch_path)
         pcb_parsed = parse_file(project.pcb_path)
-        sch_root = sch_parsed[0]
         pcb_root = pcb_parsed[0]
-        assert isinstance(sch_root, list) and isinstance(pcb_root, list)
-        symbol = find_symbol(sch_root, self.ref)
+        assert isinstance(pcb_root, list)
         fp = find_footprint(pcb_root, self.ref)
-        if symbol is None and fp is None:
-            raise CommandError(f"no component with reference {self.ref}")
 
-        if symbol is not None:
-            for node in children(symbol, "dnp"):
-                symbol.remove(node)
-            if inverse is not None:
-                state = inverse.get("sch")
-                if state and state.get("existed"):
-                    symbol.append([b("dnp"), b(str(state["value"]))])
-            else:
-                symbol.append([b("dnp"), b("yes" if dnp else "no")])
-            write_file(project.sch_path, sch_parsed)
+        schematic_matches = 0
+        if inverse is not None and inverse.get("sch_units") is not None:
+            schematic_matches = _restore_dnp_units(inverse.get("sch_units", []), self.ref, project.path)
+        elif inverse is None and dnp is not None:
+            schematic_matches = _set_dnp_in_hierarchy(project, self.ref, dnp)
+        elif inverse is not None:
+            # Backwards compatibility for journals written before DNP tracked
+            # split/hierarchical units. Those journals only knew the root sheet.
+            sch_parsed = parse_file(project.sch_path)
+            sch_root = sch_parsed[0]
+            assert isinstance(sch_root, list)
+            symbol = find_symbol(sch_root, self.ref)
+            if symbol is not None:
+                _set_symbol_dnp(symbol, inverse.get("sch"))
+                write_file(project.sch_path, sch_parsed)
+                schematic_matches = 1
+        if schematic_matches == 0 and fp is None:
+            raise CommandError(f"no component with reference {self.ref}")
 
         if fp is not None:
             attr = first_child(fp, "attr")
@@ -435,7 +551,8 @@ class SwapPartCommand(BaseCommand):
         assert isinstance(sch_root, list) and isinstance(pcb_root, list)
         symbol = find_symbol(sch_root, self.ref)
         fp = find_footprint(pcb_root, self.ref)
-        if symbol is None and fp is None:
+        units_by_key = {key: symbol_property_units_inverse(project, self.ref, key) for key in self._writes()}
+        if not any(units_by_key.values()) and fp is None:
             raise CommandError(f"no component with reference {self.ref}")
         prior: dict[str, Any] = {}
         for key in self._writes():
@@ -443,34 +560,49 @@ class SwapPartCommand(BaseCommand):
                 "sch": _property_inverse(symbol, key),
                 "pcb": _property_inverse(fp, key) if key not in SCH_ONLY_KEYS else None,
             }
-        return {"ref": self.ref, "prior": prior}
+        return {"ref": self.ref, "prior": prior, "sch_units": units_by_key}
 
     def _run(self, root: Path, forward: bool) -> None:
         project = open_project(root)
-        sch_parsed = parse_file(project.sch_path)
         pcb_parsed = parse_file(project.pcb_path)
-        sch_root = sch_parsed[0]
         pcb_root = pcb_parsed[0]
-        assert isinstance(sch_root, list) and isinstance(pcb_root, list)
-        symbol = find_symbol(sch_root, self.ref)
+        assert isinstance(pcb_root, list)
         fp = find_footprint(pcb_root, self.ref)
-        if symbol is None and fp is None:
-            raise CommandError(f"no component with reference {self.ref}")
         writes = self._writes()
+        inverse = self.inverse or {}
+        units_by_key = inverse.get("sch_units", {}) if isinstance(inverse, dict) else {}
+        legacy_root_writes: dict[str, dict[str, Any]] = {}
+
         for key, new_value in writes.items():
             if forward:
-                if symbol is not None:
-                    set_property(symbol, key, new_value)
+                matches = set_symbol_property_in_hierarchy(project, self.ref, key, new_value)
+                if matches == 0 and fp is None:
+                    raise CommandError(f"no component with reference {self.ref}")
                 if key not in SCH_ONLY_KEYS and fp is not None:
                     set_property(fp, key, new_value)
             else:
-                prior = self.inverse["prior"][key]  # type: ignore[index]
-                if symbol is not None and prior.get("sch") is not None:
-                    _restore_property(symbol, key, prior["sch"])
+                prior = inverse["prior"][key]
+                units = units_by_key.get(key)
+                if units is not None:
+                    restore_symbol_property_units(units, self.ref, key, project.path)
+                else:
+                    # Backwards compatibility for pre-hierarchy journals.
+                    legacy_root_writes[key] = prior
                 if key not in SCH_ONLY_KEYS and fp is not None and prior.get("pcb") is not None:
                     _restore_property(fp, key, prior["pcb"])
-        write_file(project.sch_path, sch_parsed)
-        write_file(project.pcb_path, pcb_parsed)
+
+        if legacy_root_writes:
+            sch_parsed = parse_file(project.sch_path)
+            sch_root = sch_parsed[0]
+            assert isinstance(sch_root, list)
+            symbol = find_symbol(sch_root, self.ref)
+            if symbol is not None:
+                for key, prior in legacy_root_writes.items():
+                    if prior.get("sch") is not None:
+                        _restore_property(symbol, key, prior["sch"])
+                write_file(project.sch_path, sch_parsed)
+        if fp is not None:
+            write_file(project.pcb_path, pcb_parsed)
 
     def apply(self, root: Path) -> None:
         if self.inverse is None:

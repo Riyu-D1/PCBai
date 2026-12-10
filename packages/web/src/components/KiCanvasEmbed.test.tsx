@@ -1,0 +1,81 @@
+import { render, waitFor } from "@testing-library/react";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import KiCanvasEmbed from "./KiCanvasEmbed";
+
+const fakeViewers: Record<string, any> = {};
+
+class FakeKiCanvasEmbed extends HTMLElement {
+  connectedCallback() {
+    const shadow = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+    window.setTimeout(() => {
+      shadow.innerHTML = "";
+      for (const [kind, tag] of [["board", "kc-board-app"], ["schematic", "kc-schematic-app"]]) {
+        const app = document.createElement(tag) as any;
+        app.viewer = fakeViewers[kind];
+        shadow.appendChild(app);
+      }
+    }, 0);
+  }
+}
+
+function makeViewer(kind: "board" | "schematic") {
+  const listeners: Record<string, EventListener> = {};
+  const grown = { w: 100, h: 50, grow: vi.fn((amount: number) => ({ w: 100, h: 50, amount })) };
+  return {
+    kind,
+    listeners,
+    document: {},
+    viewport: { camera: { bbox: null as unknown } },
+    layers: { by_name: vi.fn(() => ({ bbox: grown })) },
+    grown,
+    select: vi.fn(),
+    draw: vi.fn(),
+    zoom_to_board: vi.fn(),
+    addEventListener: vi.fn((type: string, listener: EventListener) => {
+      listeners[type] = listener;
+    }),
+    removeEventListener: vi.fn(),
+  };
+}
+
+beforeAll(() => {
+  if (!customElements.get("kicanvas-embed")) {
+    customElements.define("kicanvas-embed", FakeKiCanvasEmbed);
+  }
+  if (!document.querySelector('script[src="/kicanvas/kicanvas.js"]')) {
+    const script = document.createElement("script");
+    script.setAttribute("src", "/kicanvas/kicanvas.js");
+    document.head.appendChild(script);
+  }
+});
+
+beforeEach(() => {
+  fakeViewers.board = makeViewer("board");
+  fakeViewers.schematic = makeViewer("schematic");
+  vi.stubGlobal("fetch", vi.fn(async () => ({
+    ok: true,
+    text: async () => "(kicad_pcb)",
+  })));
+});
+
+describe("KiCanvasEmbed viewer bridge", () => {
+  it("fits board objects, forwards clicked footprint refs, and applies external selection", async () => {
+    const onSelectRef = vi.fn();
+    render(<KiCanvasEmbed kind="board" src="/board" selectedRef="R1" onSelectRef={onSelectRef} />);
+
+    await waitFor(() => expect(fakeViewers.board.zoom_to_board).toHaveBeenCalled(), { timeout: 1000 });
+    expect(fakeViewers.board.draw).toHaveBeenCalled();
+    await waitFor(() => expect(fakeViewers.board.select).toHaveBeenCalledWith("R1"));
+
+    fakeViewers.board.listeners["kicanvas:select"]?.({ detail: { item: { reference: "U1" } } } as CustomEvent);
+    expect(onSelectRef).toHaveBeenCalledWith("U1");
+  });
+
+  it("fits schematic object bounds rather than the worksheet", async () => {
+    render(<KiCanvasEmbed kind="schematic" src="/schematic" selectedRef={null} />);
+
+    await waitFor(() => expect(fakeViewers.schematic.viewport.camera.bbox).toEqual({ w: 100, h: 50, amount: 8 }), { timeout: 1000 });
+    expect(fakeViewers.schematic.zoom_to_board).not.toHaveBeenCalled();
+    expect(fakeViewers.schematic.select).toHaveBeenCalledWith(null);
+  });
+});
