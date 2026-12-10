@@ -123,12 +123,17 @@ def symbol_property_units_inverse(project: Any, ref: str, key: str) -> list[dict
     """Record per-unit property state for schematic symbols in a hierarchy."""
     units: list[dict[str, Any]] = []
     per_file_index: dict[Path, int] = {}
+    project_root = Path(project.path).resolve()
     for path, _parsed, _root, symbol in find_symbols_in_hierarchy(project, ref):
         index = per_file_index.get(path, 0)
         per_file_index[path] = index + 1
         existing = get_property(symbol, key)
+        try:
+            stored_path = path.resolve().relative_to(project_root).as_posix()
+        except ValueError:
+            stored_path = str(path)
         units.append({
-            "path": str(path),
+            "path": stored_path,
             "uuid": _symbol_uuid(symbol),
             "index": index,
             "existed": existing is not None,
@@ -149,13 +154,15 @@ def set_symbol_property_in_hierarchy(project: Any, ref: str, key: str, value: st
     return len(matches)
 
 
-def restore_symbol_property_units(units: list[dict[str, Any]], ref: str, key: str) -> int:
+def restore_symbol_property_units(units: list[dict[str, Any]], ref: str, key: str, project_root: Path | None = None) -> int:
     """Restore per-unit property states recorded by symbol_property_units_inverse."""
     parsed_by_path: dict[Path, list[Node]] = {}
     changed: set[Path] = set()
     restored = 0
     for unit in units:
         path = Path(str(unit["path"]))
+        if not path.is_absolute() and project_root is not None:
+            path = project_root / path
         parsed = parsed_by_path.get(path)
         if parsed is None:
             parsed = parse_file(path)
@@ -369,7 +376,7 @@ class SetSymbolPropertyCommand(BaseCommand):
             raise CommandError("command has no recorded inverse")
         units = self.inverse.get("units")
         if isinstance(units, list) and units:
-            restore_symbol_property_units(units, self.ref, str(self.inverse["key"]))
+            restore_symbol_property_units(units, self.ref, str(self.inverse["key"]), open_project(root).path)
         elif self.inverse.get("had_property"):
             self._set(root, self.inverse["key"], self.inverse.get("value") or "")
         else:
