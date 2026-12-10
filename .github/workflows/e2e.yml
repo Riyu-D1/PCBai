@@ -65,6 +65,16 @@ jobs:
           assert body['data']['status'] == 'ready_for_signoff', body['data']['status']
           PY
 
+      - name: Cache pinned third-party KiCad projects
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pcbai/third-party
+          key: ${{ runner.os }}-third-party-kicad-${{ hashFiles('tests/fixtures/third-party-projects.json') }}
+
+      - name: Prepare third-party projects for web open validation
+        run: |
+          python scripts/validate-third-party.py --prepare-only --work /tmp/pcbai-third-party-web
+
       - name: Start local API and web servers
         shell: bash
         env:
@@ -110,6 +120,15 @@ jobs:
           PCBAI_SCREENSHOT_DIR: /tmp/pcbai-screenshots
         working-directory: packages/web
         run: node scripts/capture-example-screenshots.mjs
+
+      - name: Validate web Open project on third-party KiCad projects
+        env:
+          PCBAI_API_TOKEN: screenshot-token
+          PCBAI_API_URL: http://127.0.0.1:8765
+          PCBAI_WEB_URL: http://127.0.0.1:5173
+          PCBAI_SCREENSHOT_DIR: /tmp/pcbai-screenshots
+        working-directory: packages/web
+        run: node scripts/validate-third-party-open.mjs /tmp/pcbai-third-party-web/prepared-projects.json
 
       - name: Upload web screenshots
         uses: actions/upload-artifact@v4

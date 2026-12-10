@@ -43,6 +43,7 @@ app = FastAPI(title="PCBai local API", version="0.1.0")
 
 _MUTATION_LOCKS: dict[str, threading.Lock] = {}
 _MUTATION_LOCKS_GUARD = threading.Lock()
+_REGISTRY_LOCK = threading.RLock()
 
 
 def mutation_lock_for(path: Path) -> threading.Lock:
@@ -100,9 +101,7 @@ def project_id_for(path: Path) -> str:
     return hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:16]
 
 
-def project_payload(path: str) -> dict[str, Any]:
-    p = project(path)
-    register_project(p)
+def payload_for_project(p: Project) -> dict[str, Any]:
     return {
         "id": project_id_for(p.sch_path),
         "path": p.path,
@@ -113,6 +112,16 @@ def project_payload(path: str) -> dict[str, Any]:
         "pro_path": p.pro_path,
         "pcbai_yaml": p.pcbai_yaml,
     }
+
+
+def project_payload(path: str) -> dict[str, Any]:
+    return payload_for_project(project(path))
+
+
+def register_project_payload(path: str) -> dict[str, Any]:
+    p = project(path)
+    register_project(p)
+    return payload_for_project(p)
 
 
 def registry_file() -> Path:
@@ -131,37 +140,40 @@ def load_registry() -> list[dict[str, Any]]:
 
 
 def write_registry(entries: list[dict[str, Any]]) -> None:
-    path = registry_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(entries, indent=2), encoding="utf-8")
+    with _REGISTRY_LOCK:
+        path = registry_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        try:
+            temporary.write_text(json.dumps(entries, indent=2), encoding="utf-8")
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def register_project(p: Project) -> None:
-    project_id = project_id_for(p.sch_path)
-    entries = [entry for entry in load_registry() if entry.get("id") != project_id]
-    entries.append(
-        {
-            "id": project_id,
-            "path": str(p.path),
-            "open_path": str(p.sch_path),
-            "name": p.name,
-            "opened_at": datetime.now(timezone.utc).isoformat(),
-        }
-    )
-    write_registry(entries)
+    with _REGISTRY_LOCK:
+        project_id = project_id_for(p.sch_path)
+        entries = [entry for entry in load_registry() if entry.get("id") != project_id]
+        entries.append(
+            {
+                "id": project_id,
+                "path": str(p.path),
+                "open_path": str(p.sch_path),
+                "name": p.name,
+                "opened_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        write_registry(entries)
 
 
 def list_registered_projects() -> list[dict[str, Any]]:
     payloads = []
-    kept = []
     for entry in load_registry():
         try:
             payloads.append(project_payload(str(entry.get("open_path") or entry["path"])))
-            kept.append(entry)
         except Exception:
             continue
-    if len(kept) != len(load_registry()):
-        write_registry(kept)
     return payloads
 
 
@@ -253,7 +265,12 @@ def health() -> dict[str, Any]:
 
 @app.post("/projects")
 def create_project(path: str, name: str | None = None, overwrite: bool = False) -> JSONResponse:
-    return respond(lambda: project_payload(str(init_project(path, name, overwrite).path)))
+    def work() -> dict[str, Any]:
+        p = init_project(path, name, overwrite)
+        register_project(p)
+        return payload_for_project(p)
+
+    return respond(work)
 
 
 @app.get("/projects")
@@ -263,7 +280,7 @@ def list_projects() -> JSONResponse:
 
 @app.post("/projects/open")
 def open_existing_project(path: str) -> JSONResponse:
-    return respond(lambda: project_payload(path))
+    return respond(lambda: register_project_payload(path))
 
 
 @app.post("/projects/init-spec")
@@ -293,6 +310,7 @@ def create_project_from_spec(payload: dict[str, Any] = Body(...)) -> JSONRespons
                 raise ValueError(f"generation failed: {exc}") from exc
             generated = dict(command.result or {})
             p = project(path)
+            register_project(p)
             data = dict(p.pcbai_yaml)
             data["intent"] = str(payload.get("intent") or data.get("intent") or "")
             write_pcbai_yaml(p.path, data)
@@ -312,7 +330,8 @@ def create_project_from_spec(payload: dict[str, Any] = Body(...)) -> JSONRespons
         from pcbai_core.kicad.project import write_pcbai_yaml
 
         write_pcbai_yaml(p.path, data)
-        return project_payload(str(p.path))
+        register_project(p)
+        return payload_for_project(p)
 
     return respond(work)
 
