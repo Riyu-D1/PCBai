@@ -829,7 +829,7 @@ def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Pa
     pcbai_dir = project / ".pcbai"
     pcbai_dir.mkdir(exist_ok=True)
     (pcbai_dir / "PLAN.md").write_text(
-        "# Goal\n\nAdd a sensor.\n\n# Open questions for human\n\n- Which sensor footprint is acceptable?\n\n# Decisions\n\n- none\n",
+        "# Goal\n\nAdd a sensor.\n\n# Open questions for human\n\n- 3.3 V or 5 V sensor footprint?\n\n# Decisions\n\n- none\n",
         encoding="utf-8",
     )
     (pcbai_dir / "journal.jsonl").write_text(
@@ -843,10 +843,10 @@ def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Pa
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["plan_markdown"].startswith("# Goal")
-    assert data["pending_questions"] == ["Which sensor footprint is acceptable?"]
+    assert data["pending_questions"] == ["3.3 V or 5 V sensor footprint?"]
     coder = next(row for row in data["actors"] if row["actor"] == "agent:coder")
     assert coder["count"] == 2
     assert coder["commands"] == {"set_value": 2}
-    assert "Which sensor footprint is acceptable?" in data["brief"]
+    assert "3.3 V or 5 V sensor footprint?" in data["brief"]
     assert "move_footprint by human" in data["brief"]
     assert "do not sign the gate" in data["brief"]

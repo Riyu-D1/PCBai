@@ -869,7 +869,7 @@ def _pending_plan_questions(markdown: str) -> list[str]:
             continue
         if not in_section or not stripped:
             continue
-        text = stripped.lstrip("-*0123456789. ")
+        text = re.sub(r"^(?:[-*]\s+|\d+[.)]\s+)", "", stripped)
         if text and text.lower() not in {"none", "none.", "n/a", "no open questions"}:
             questions.append(text)
     return questions
@@ -895,8 +895,8 @@ def _agent_brief(project: Project, plan_markdown: str | None, questions: list[st
         f"Path: {project.path}",
         "",
         "Required first evidence:",
-        f"- pcbai status {project.path} --json",
-        f"- pcbai check {project.path} --json",
+        f"- pcbai status {str(project.path)} --json",
+        f"- pcbai check {str(project.path)} --json",
         "- MCP hosts: project_open, project_status, check_run, journal_read",
         "",
         "Current PLAN.md excerpt:",
