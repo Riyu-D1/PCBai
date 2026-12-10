@@ -23,7 +23,7 @@ python -m pip install -e packages/core -e packages/mcp
 pcbai-mcp
 ```
 
-Autorouting and zone refill are external-tool dependent. Install the optional router bridge with `cd packages/router-bridge && npm install && node test/selftest.js`, or set `PCBAI_FREEROUTING` to a Freerouting executable. Zone refill uses KiCad's `pcbnew` Python module; when using a venv on Linux, create it with system site packages enabled or otherwise make KiCad's Python modules importable. Without one autorouter, `generate(route=true)` still writes the unrouted project honestly and `route_run` returns a structured failure.
+Autorouting and zone refill are external-tool dependent. Install the optional router bridge with `cd packages/router-bridge && npm install && node test/selftest.js`, or set `PCBAI_FREEROUTING` to a Freerouting executable. Zone refill uses KiCad's `pcbnew` Python module; when using a venv on Linux, create it with system site packages enabled or otherwise make KiCad's Python modules importable. Without one autorouter, `generate(route=true)` still writes the unrouted project honestly and `route_run` returns a journaled result whose nested `ok` is false rather than pretending routing succeeded.
 
 Equivalent through the CLI:
 
@@ -132,8 +132,8 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `gate_sign` | `actor`, `name`, optional `report_path` | Requires exact `actor: "human"` and non-empty name; agents are forbidden. |
 | `spec_validate` | optional `spec`/`spec_file` | Validates the generation spec and returns `{ok, errors[]}`. |
 | `spec_expand` | optional `spec`/`spec_file` | Dry-run expansion to `{components, nets, power_nets, parts_fit, warnings}`. When the spec or environment configures a parts provider, `parts_fit` contains proposed-only supplier-fit rows; when no provider is available it stays empty with a warning rather than inventing data. |
-| `generate` | optional `spec`/`spec_file`, `out_dir`, `route`, `overwrite` | Generates a real KiCad project as one undoable `generate_project` journal command. |
-| `route_run` | optional `router` (`auto`, `tscircuit`, `freerouting`) | Runs the autorouter on a generated project, writes tracks/vias, refills zones, and journals one undoable `route_net` command. `auto` tries tscircuit first and then external Freerouting when present. |
+| `generate` | optional `spec`/`spec_file`, `out_dir`, `route`, `overwrite` | Generates a real KiCad project as one undoable `generate_project` journal command; `overwrite=true` replaces existing design files. |
+| `route_run` | optional `router` (`auto`, `tscircuit`, `freerouting`) | Runs the autorouter on a generated project, replacing existing copper before writing tracks/vias and refilling zones; journals one undoable `route_net` command. `auto` tries tscircuit first and then external Freerouting when present. |
 | `pinmap_export` | optional `output_dir`, `mcu_ref` | Writes `pinmap.json`, `pins.h`, `BOARD.md`. |
 | `fab_review` | `text` or `path`, optional `output` | Deterministic fab-message findings plus human-review draft. |
 | `library_import_lcsc` | `lcsc`, optional `output_dir`, `overwrite` | Runs external `easyeda2kicad` as a separate executable and journals one undoable `import_lcsc_library` command. |

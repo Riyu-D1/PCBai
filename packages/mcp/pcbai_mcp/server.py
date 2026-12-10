@@ -620,6 +620,8 @@ def create_server() -> MCPServer:
 
         def run() -> dict[str, Any]:
             project = state.require_project()
+            if limit is not None and limit < 1:
+                raise ToolFailure("invalid_arguments", "limit must be positive when provided")
             entries = list(read_journal(project.path))
             if actor is not None:
                 entries = [entry for entry in entries if entry.command.actor == actor]
