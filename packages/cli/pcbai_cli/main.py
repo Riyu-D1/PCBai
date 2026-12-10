@@ -13,6 +13,7 @@ import platform
 import shlex
 import shutil
 import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -1076,8 +1077,14 @@ def mcp_doctor(
                     await session.initialize()
                     tools_result = await session.list_tools()
                     tool_names = sorted(tool.name for tool in tools_result.tools)
-                    read_only = await session.call_tool("project_status", {})
+                    with tempfile.TemporaryDirectory(prefix="pcbai-mcp-doctor-") as temp:
+                        from pcbai_core.kicad.project import init_project
+
+                        project = init_project(Path(temp) / "doctor", name="pcbai-mcp-doctor")
+                        await session.call_tool("project_open", {"path": str(project.path)})
+                        read_only = await session.call_tool("project_status", {})
                     structured = getattr(read_only, "structured_content", None) or getattr(read_only, "structuredContent", None) or {}
+                    succeeded = not bool(getattr(read_only, "isError", False)) and bool(structured.get("ok", False))
                     return {
                         "command": argv,
                         "server_started": True,
@@ -1086,7 +1093,7 @@ def mcp_doctor(
                         "tool_count": len(tool_names),
                         "read_only_call": {
                             "tool": "project_status",
-                            "succeeded": not bool(getattr(read_only, "isError", False)),
+                            "succeeded": succeeded,
                             "result": structured,
                         },
                     }

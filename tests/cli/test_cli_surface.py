@@ -516,3 +516,4 @@ def test_mcp_doctor_starts_stdio_server_and_calls_read_only_tool() -> None:
     assert "project_status" in data["tools"]
     assert data["read_only_call"]["tool"] == "project_status"
     assert data["read_only_call"]["succeeded"] is True
+    assert data["read_only_call"]["result"]["ok"] is True
