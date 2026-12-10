@@ -344,6 +344,17 @@ def generate(
         return GenerateResult(ok=False, project_dir=str(out), errors=[str(placement_error)])
 
     schematic_files = build_schematic_files(design, project=board_name)
+    existing_sheets = [out / filename for filename in schematic_files if (out / filename).exists()]
+    if existing_sheets and not overwrite:
+        return GenerateResult(
+            ok=False,
+            project_dir=str(out),
+            errors=[
+                "refusing to overwrite existing generated schematic files: "
+                + ", ".join(path.name for path in existing_sheets)
+                + "; choose an empty output directory or pass overwrite=True"
+            ],
+        )
     sch = schematic_files[sch_path.name]
     sheet_uuid = child_value(sch, "uuid")
     schematic_paths: list[Path] = []

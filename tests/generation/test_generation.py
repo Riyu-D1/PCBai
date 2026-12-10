@@ -787,3 +787,27 @@ def test_too_dense_board_fails_instead_of_placing_parts_in_keepout(tmp_path):
     assert not result.ok
     assert any("without overlapping another footprint or keepout" in error for error in result.errors)
     assert not list((tmp_path / "out").glob("*.kicad_pcb"))
+
+
+def test_hierarchical_child_sheets_are_not_overwritten(tmp_path: Path):
+    count = 41
+    spec = {
+        "spec_version": 1,
+        "board": {"name": "hiergpio", "size_mm": [100, 80], "layers": 2, "shape": "rect"},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "ldo"}]},
+        "blocks": [
+            {"type": "header_gpio", "id": f"h{i}", "params": {"pins": ["IO1", "IO2"]}}
+            for i in range(count)
+        ],
+        "connections": [],
+        "constraints": {"fab": "jlcpcb"},
+        "parts": {"provider": "fixture", "database": "fixture-parts.sqlite"},
+    }
+    out = tmp_path / "hiergpio"
+    out.mkdir()
+    child = out / "hiergpio-h0.kicad_sch"
+    child.write_text("sentinel\n", encoding="utf-8")
+    result = generate(yaml.safe_dump(spec, sort_keys=False), out, route=False)
+    assert not result.ok
+    assert "hiergpio-h0.kicad_sch" in ";".join(result.errors)
+    assert child.read_text(encoding="utf-8") == "sentinel\n"
