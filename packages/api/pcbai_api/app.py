@@ -839,6 +839,100 @@ def get_registered_plan(key: str) -> JSONResponse:
     return respond(work)
 
 
+def _journal_summary(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[str, dict[str, Any]] = {}
+    for entry in entries:
+        raw_command = entry.get("command")
+        command = raw_command if isinstance(raw_command, dict) else {}
+        actor = str(command.get("actor") or entry.get("actor") or "unknown")
+        row = grouped.setdefault(actor, {"actor": actor, "count": 0, "commands": {}, "latest_at": None})
+        row["count"] += 1
+        command_type = str(command.get("type") or "unknown")
+        row["commands"][command_type] = row["commands"].get(command_type, 0) + 1
+        applied_at = entry.get("applied_at")
+        if applied_at and (row["latest_at"] is None or str(applied_at) > str(row["latest_at"])):
+            row["latest_at"] = applied_at
+    return sorted(grouped.values(), key=lambda row: str(row["actor"]))
+
+
+def _pending_plan_questions(markdown: str) -> list[str]:
+    lines = markdown.splitlines()
+    in_section = False
+    questions: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            title = stripped.lstrip("#").strip().lower()
+            if in_section and title != "open questions for human":
+                break
+            in_section = title == "open questions for human"
+            continue
+        if not in_section or not stripped:
+            continue
+        text = stripped.lstrip("-*0123456789. ")
+        if text and text.lower() not in {"none", "none.", "n/a", "no open questions"}:
+            questions.append(text)
+    return questions
+
+
+def _agent_brief(project: Project, plan_markdown: str | None, questions: list[str], journal: list[dict[str, Any]]) -> str:
+    recent = journal[-5:]
+    recent_lines = []
+    for entry in recent:
+        raw_command = entry.get("command")
+        command = raw_command if isinstance(raw_command, dict) else {}
+        recent_lines.append(
+            f"- {entry.get('applied_at', 'unknown time')}: {command.get('type', 'unknown')} by {command.get('actor', 'unknown')}"
+        )
+    question_lines = [f"- {question}" for question in questions] or ["- none recorded"]
+    plan_excerpt = (plan_markdown or "No .pcbai/PLAN.md exists yet.").strip()
+    if len(plan_excerpt) > 3000:
+        plan_excerpt = plan_excerpt[:3000].rstrip() + "\n…"
+    return "\n".join([
+        "# PCBai specialist brief",
+        "",
+        f"Project: {project.name}",
+        f"Path: {project.path}",
+        "",
+        "Required first evidence:",
+        f"- pcbai status {project.path} --json",
+        f"- pcbai check {project.path} --json",
+        "- MCP hosts: project_open, project_status, check_run, journal_read",
+        "",
+        "Current PLAN.md excerpt:",
+        plan_excerpt,
+        "",
+        "Pending human questions:",
+        *question_lines,
+        "",
+        "Recent journal activity:",
+        *(recent_lines or ["- no journal entries"]),
+        "",
+        "Mutation constraints: use journalable PCBai commands only; do not sign the gate; do not claim hardware, supplier-live data, or fab acceptance without human-recorded evidence.",
+    ])
+
+
+@app.get("/projects/{key}/agents")
+def get_registered_agents(key: str) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        project = project_from_key(key)
+        plan_path = project.path / ".pcbai" / "PLAN.md"
+        plan_markdown = plan_path.read_text(encoding="utf-8") if plan_path.exists() else None
+        journal_path = project.path / ".pcbai" / "journal.jsonl"
+        journal = [json.loads(line) for line in journal_path.read_text(encoding="utf-8").splitlines() if line.strip()] if journal_path.exists() else []
+        questions = _pending_plan_questions(plan_markdown or "")
+        return {
+            "plan_path": plan_path if plan_path.exists() else None,
+            "plan_markdown": plan_markdown,
+            "journal": journal,
+            "actors": _journal_summary(journal),
+            "pending_questions": questions,
+            "brief": _agent_brief(project, plan_markdown, questions, journal),
+        }
+
+    return respond(work)
+
+
 @app.get("/projects/{key}/fab-review/draft")
 def get_registered_fab_review_draft(key: str, notes: str) -> JSONResponse:
     def work() -> dict[str, Any]:
