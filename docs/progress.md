@@ -197,8 +197,9 @@ Open stack:
 11. [PR #14](https://github.com/Riyu-D1/PCBai/pull/14) — web component insertion, project-wide find, shortcuts, KiCad path reveal, and file-watch correction.
 12. [PR #15](https://github.com/Riyu-D1/PCBai/pull/15) — restricted agent host setup/README surface, role plugin packaging, and Agents coordination screen.
 13. [PR #16](https://github.com/Riyu-D1/PCBai/pull/16) — restricted licence/dependency surface for printable gate reports plus JLC release validation and human-recorded hardware events.
+14. [PR #17](https://github.com/Riyu-D1/PCBai/pull/17) — restricted README/licensing surface for the product web design system and one-command local web serving.
 
-None of A1-B5 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
+None of A1-C1 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
 ## Current verification rerun for A8
 
