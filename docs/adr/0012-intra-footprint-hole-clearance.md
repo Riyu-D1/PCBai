@@ -10,7 +10,7 @@ The vendored USB-C receptacle footprint (`USB_C_Receptacle_GCT_USB4105-xx-A_16P_
 
 ## Decision
 
-The 2-layer custom hole-to-copper rule applies when the two compared items have different parent footprint references. Fixed geometry inside one footprint is therefore not re-adjudicated as a board-placement decision. This uses KiCad 10's `A.Parent.Reference` / `B.Parent.Reference` custom-rule support. The published 0.2 mm minimum still applies to holes relative to independently placed board copper, other footprints, tracks, vias, and zones.
+The 2-layer custom hole-to-copper rule applies when the two compared items have different parent footprints. Fixed geometry inside one footprint is therefore not re-adjudicated as a board-placement decision. This uses KiCad 10's `A.Parent` / `B.Parent` object comparison support. The published 0.2 mm minimum still applies to holes relative to independently placed board copper, other footprints, tracks, vias, and zones.
 
 ## Consequences
 
