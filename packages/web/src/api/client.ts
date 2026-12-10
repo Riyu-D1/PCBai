@@ -166,6 +166,15 @@ export const api = {
     request<{ path: string; markdown: string }>(
       `/projects/${encodeURIComponent(name)}/plan`,
     ),
+  getAgents: (name: string) =>
+    request<{
+      plan_path: string | null;
+      plan_markdown: string | null;
+      journal: JournalEntry[];
+      actors: Array<{ actor: string; count: number; commands: Record<string, number>; latest_at: string | null }>;
+      pending_questions: string[];
+      brief: string;
+    }>(`/projects/${encodeURIComponent(name)}/agents`),
   applyCommands: (
     name: string,
     commands: Array<{ type: string; params: Record<string, unknown> }>,
