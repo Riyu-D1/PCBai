@@ -65,14 +65,16 @@
   (condition "A.Type == 'Via' && B.Type == 'Via'"))
 
 (rule jlcpcb_via_hole_to_copper
-  # Board-owned holes and copper both use the board as their parent, so compare
-  # object types before comparing parent refs; same-footprint geometry is fixed.
+  # Vias are board-owned, so they must be checked against board copper as well
+  # as footprint copper. KiCad 10 rule expressions cannot chain through Parent.
   (constraint hole_clearance (min 0.2mm))
-  (condition "A.Type == 'Via' && (A.Parent.Type != 'Footprint' || B.Parent.Type != 'Footprint' || A.Parent != B.Parent)"))
+  (condition "A.Type == 'Via'"))
 
 (rule jlcpcb_pth_hole_to_copper
+  # Parent is a reference inside footprints, so this skips same-footprint pairs
+  # without relying on property chaining unsupported by KiCad 10.
   (constraint hole_clearance (min 0.3mm))
-  (condition "A.Type == 'Pad' && A.Pad_Type == 'Through-hole' && (A.Parent.Type != 'Footprint' || B.Parent.Type != 'Footprint' || A.Parent != B.Parent)"))
+  (condition "A.Type == 'Pad' && A.Pad_Type == 'Through-hole' && A.Parent != B.Parent"))
 
 (rule jlcpcb_edge_clearance_copper
   (constraint edge_clearance (min 0.2mm)))
