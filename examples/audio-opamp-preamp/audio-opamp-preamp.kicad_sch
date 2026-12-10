@@ -2,7 +2,7 @@
   (version 20250114)
   (generator "eeschema")
   (generator_version "10.0")
-  (uuid "28f90682-e3b5-4968-8584-b6dc35174462")
+  (uuid "81ffc81c-9721-4b74-900f-1c8263c4adbb")
   (paper "A3")
   (title_block
     (title "audio-opamp-preamp")
@@ -13517,6 +13517,119 @@
             (effects
               (font
                 (size 1.27 1.27))))))
+      (embedded_fonts no))
+    (symbol "pcbai:SY8088"
+      (pin_names
+        (offset 1.016))
+      (exclude_from_sim no)
+      (in_bom yes)
+      (on_board yes)
+      (in_pos_files yes)
+      (duplicate_pin_numbers_are_jumpers no)
+      (property "Reference" "U"
+        (at 0 -10.16 0)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Value" "SY8088"
+        (at 0 10.16 0)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Footprint" "Package_TO_SOT_SMD:SOT-23-5"
+        (at 0 0 0)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Datasheet" "https://datasheet.lcsc.com/lcsc/silergy-corp-sy8088aac_c79313.pdf"
+        (at 0 0 0)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "Description" "1A synchronous step-down regulator, 2.5-5.5V input, SOT-23-5"
+        (at 0 0 0)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_keywords" "buck dc-dc regulator"
+        (at 0 0 0)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (property "ki_fp_filters" "SOT?23?5*"
+        (at 0 0 0)
+        (hide yes)
+        (effects
+          (font
+            (size 1.27 1.27))))
+      (symbol "SY8088_1_1"
+        (rectangle
+          (start -7.62 -7.62)
+          (end 7.62 7.62)
+          (stroke
+            (width 0.254)
+            (type default))
+          (fill
+            (type background)))
+        (pin input line
+          (at -10.16 0 0)
+          (length 2.54)
+          (name "EN"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "1"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_in line
+          (at 0 10.16 270)
+          (length 2.54)
+          (name "GND"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "2"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin output line
+          (at 10.16 2.54 180)
+          (length 2.54)
+          (name "LX"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "3"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin power_in line
+          (at 0 -10.16 90)
+          (length 2.54)
+          (name "IN"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "4"
+            (effects
+              (font
+                (size 1.27 1.27)))))
+        (pin input line
+          (at 10.16 -5.08 180)
+          (length 2.54)
+          (name "FB"
+            (effects
+              (font
+                (size 1.27 1.27))))
+          (number "5"
+            (effects
+              (font
+                (size 1.27 1.27))))))
       (embedded_fonts no)))
   (symbol
     (lib_id "pcbai:Dual_OpAmp_8")
@@ -13528,7 +13641,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "7904ba36-6269-4eb7-901a-0286964af7e5")
+    (uuid "f937de09-55b0-409f-8119-9e33353b2a1e")
     (property "Reference" "U1"
       (at 93.98 77.07 0)
       (effects
@@ -13564,24 +13677,24 @@
         (font
           (size 1.27 1.27))))
     (pin "3"
-      (uuid "4c1e0ea1-f672-4eeb-bfbc-1e54209bc29a"))
+      (uuid "8e170e9c-f560-4bce-acf6-bdfed4ff3273"))
     (pin "2"
-      (uuid "f55099f2-0566-4685-a40b-c1f91ffdd97a"))
+      (uuid "b3812008-2417-4981-9bdf-c991103d3214"))
     (pin "5"
-      (uuid "5b3fdb6f-79bd-45d1-b6c9-5f437c0e18cf"))
+      (uuid "69dc4e51-4333-422f-8935-e61e7d96d6ad"))
     (pin "6"
-      (uuid "fbaf0269-0e37-43b9-9d3c-f6d9013d803f"))
+      (uuid "a890f8d8-ccd8-41a9-a7fc-53dbc29d288e"))
     (pin "1"
-      (uuid "98f0818e-f54a-49f7-bfe4-c9e91346672c"))
+      (uuid "b6dd716e-09aa-4ddb-892d-3488fdce41fc"))
     (pin "7"
-      (uuid "257e6328-d54f-4c06-9424-4a6786b62e14"))
+      (uuid "ffbbc626-de35-4557-8cc6-ecb11067655f"))
     (pin "8"
-      (uuid "a4ff9da5-e5bb-4182-8936-e6050f459cf4"))
+      (uuid "29f8d2d2-8119-4754-88fa-49ac2d8d68de"))
     (pin "4"
-      (uuid "3980073b-c8c0-4600-ba2d-2794a85adc1b"))
+      (uuid "4afe3bc9-8dc2-4b59-bf3b-b987cd1d8b8d"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "U1")
           (unit 1)))))
   (symbol
@@ -13594,7 +13707,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "1386b2ae-247f-478d-a5e1-d56ffcd80a11")
+    (uuid "425696af-b415-4705-b965-2a3078c4b1b3")
     (property "Reference" "C1"
       (at 45.72 77.578 0)
       (effects
@@ -13630,12 +13743,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "f1a8e45e-fc0b-4295-a77f-38bf70c283dd"))
+      (uuid "67ea76e4-2e5a-4376-9508-fb3d28c68fe6"))
     (pin "2"
-      (uuid "efc5ccf9-0bda-4c14-80cc-624c7c287c0c"))
+      (uuid "f2237304-3758-458c-a649-ea24fb7d8d21"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "C1")
           (unit 1)))))
   (symbol
@@ -13648,7 +13761,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "4c1a8812-3fae-454a-b430-845edf403a5b")
+    (uuid "69446d53-9f16-4ef5-b958-c004a8c64b98")
     (property "Reference" "R1"
       (at 53.34 58.274 0)
       (effects
@@ -13684,12 +13797,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "a5a507fd-066e-4395-8fe1-9e0c40ab23bd"))
+      (uuid "edbc8ada-586f-435f-a1e0-2565ac1b8e38"))
     (pin "2"
-      (uuid "2c1607b8-59d2-4358-8ee1-4b8c726c925e"))
+      (uuid "3655abbe-79a7-4c1f-acd1-3caff2354500"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "R1")
           (unit 1)))))
   (symbol
@@ -13702,7 +13815,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "6dac2880-a901-497d-9a9c-9613d69107e2")
+    (uuid "c8f17695-3be8-42bc-b277-06c9f138cfd3")
     (property "Reference" "R2"
       (at 83.82 43.034 0)
       (effects
@@ -13738,12 +13851,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "02cbc00d-aff7-4be2-ba2e-553a3b4cd1b3"))
+      (uuid "f19ef7c8-11cf-48e9-9e12-c037cc824656"))
     (pin "2"
-      (uuid "66a46182-3ff2-4913-80a5-47870211aa7b"))
+      (uuid "98373b7d-dc1d-4404-8997-66e55f0d7dd3"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "R2")
           (unit 1)))))
   (symbol
@@ -13756,7 +13869,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "f1158cdf-ceb9-4762-949f-a12fb829bbfa")
+    (uuid "d35e756e-5b84-4a88-8996-8edc3d6d1fa3")
     (property "Reference" "R3"
       (at 114.3 58.274 0)
       (effects
@@ -13792,12 +13905,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "02dedf59-0578-4175-8a09-000470fc09af"))
+      (uuid "d11e303c-8982-44f3-9a8a-82ea5c9b6528"))
     (pin "2"
-      (uuid "feaef8f0-d74d-495f-b0b9-66f880131975"))
+      (uuid "3b02472f-c919-40f9-ba89-d62bda5a092e"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "R3")
           (unit 1)))))
   (symbol
@@ -13810,7 +13923,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "89a0fdb2-89db-4a7b-a28b-5e57f9454837")
+    (uuid "dfa232e4-a89a-4626-b7c8-f48340ab5a00")
     (property "Reference" "C2"
       (at 38.1 95.358 0)
       (effects
@@ -13846,12 +13959,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "868bbb0a-1d44-4572-8963-9171636e25e6"))
+      (uuid "5c3675cd-64d5-4243-bdd9-53c8f29fca2d"))
     (pin "2"
-      (uuid "58a6fe01-1a11-4c48-9eca-fbbf4e20d819"))
+      (uuid "ebe4369a-1f9b-401d-b73b-8a90d28837c1"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "C2")
           (unit 1)))))
   (symbol
@@ -13864,7 +13977,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "38fc06a6-a09b-42e6-96f1-1ea50512753c")
+    (uuid "ad99175e-b3f6-4a7d-a437-131f2b67538e")
     (property "Reference" "R4"
       (at 109.22 109.074 0)
       (effects
@@ -13900,12 +14013,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "e64d3924-c4b9-4b44-8da0-e2d78517d052"))
+      (uuid "4e4c9318-0edb-4903-ab27-76e1d5080978"))
     (pin "2"
-      (uuid "24d0f483-2b8b-4b0d-951b-e0636320c74d"))
+      (uuid "32acaf73-1b83-4ae1-a51d-113d7fb01bdf"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "R4")
           (unit 1)))))
   (symbol
@@ -13918,7 +14031,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "c788f18d-e9d8-43e2-8086-9d5bbb156527")
+    (uuid "aa9ed040-5c07-4b62-8861-26e9cc0f98c6")
     (property "Reference" "R5"
       (at 109.22 121.774 0)
       (effects
@@ -13954,12 +14067,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "b0fc440f-317a-4c27-a82d-39656a4c9a55"))
+      (uuid "c0f96f5d-3fdf-4a6d-82c2-638fe3fcd970"))
     (pin "2"
-      (uuid "0c22389e-7361-4262-8a69-3dbca61dc749"))
+      (uuid "f7707585-de54-4cd4-9042-751c4921c265"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "R5")
           (unit 1)))))
   (symbol
@@ -13972,7 +14085,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "e40a5053-e318-4a63-ad4c-8d5e14944fad")
+    (uuid "9a7ba92a-df89-4a96-9fa8-e2533e289657")
     (property "Reference" "C3"
       (at 137.16 82.658 0)
       (effects
@@ -14008,12 +14121,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "09eec4b6-7dff-4788-a5f7-b2e1beb86d84"))
+      (uuid "8159a15c-6885-423a-9924-53bcb74c5d13"))
     (pin "2"
-      (uuid "f3f045b5-71f3-49c1-8019-1b089479eca2"))
+      (uuid "a973716d-cc1f-4939-ae8a-43f13f9decaa"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "C3")
           (unit 1)))))
   (symbol
@@ -14026,7 +14139,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "79524381-2177-4b6a-938d-e79d4b37bf0c")
+    (uuid "44585e97-b606-4464-a05f-fe9c5f5b5740")
     (property "Reference" "C4"
       (at 99.06 44.558 0)
       (effects
@@ -14062,12 +14175,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "f40e751a-6d7a-413a-9ef0-1b47ed3721fe"))
+      (uuid "0ca771b1-0b36-4705-9743-c5ef9e6be442"))
     (pin "2"
-      (uuid "37624b06-bdb0-41ea-8233-336bc301ff31"))
+      (uuid "eb16ba9e-fa1f-4384-9f5f-714a0188fd34"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "C4")
           (unit 1)))))
   (symbol
@@ -14080,7 +14193,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp no)
-    (uuid "20d20e2d-95a6-4a92-ad7f-7cb126c79535")
+    (uuid "befeb959-3bfd-4c53-8bea-8953c2537093")
     (property "Reference" "C5"
       (at 149.86 95.358 0)
       (effects
@@ -14116,12 +14229,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "235344d0-b741-40e5-b0fd-af376cdbb672"))
+      (uuid "26a80aee-fe66-4238-a44f-7a8153ae2398"))
     (pin "2"
-      (uuid "2d554501-7380-4660-819e-6a5aa68adf8a"))
+      (uuid "8cf83a79-c4d2-4375-961f-9303b265461a"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "C5")
           (unit 1)))))
   (symbol
@@ -14134,7 +14247,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp yes)
-    (uuid "c079d611-a3a7-4682-bcdb-22d22bcafd5d")
+    (uuid "54233f2b-fdfe-420f-ba1f-ef2c84f36952")
     (property "Reference" "J1"
       (at 185.42 43.923 0)
       (effects
@@ -14158,12 +14271,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "0e897a4c-6a1a-4e66-997c-76d95a41adf8"))
+      (uuid "def04ae9-f06a-4190-a6db-409992bb3b21"))
     (pin "2"
-      (uuid "29797158-258d-4a3d-92dc-79b55c4efd74"))
+      (uuid "5ade54fb-5ad8-4e35-b6ce-df16e349b607"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "J1")
           (unit 1)))))
   (symbol
@@ -14176,7 +14289,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp yes)
-    (uuid "e6925496-384e-492e-adaa-c82c49be6f32")
+    (uuid "b0350c3f-c59a-4769-b865-26620b4a6a90")
     (property "Reference" "J2"
       (at 220.98 43.923 0)
       (effects
@@ -14212,12 +14325,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "ba5c029a-c65b-40ec-ad54-cb761295041c"))
+      (uuid "e4de0f3c-b82c-4b35-aca1-3a0690aed585"))
     (pin "2"
-      (uuid "cb3e6a57-d4d5-4996-8a25-2305edb75897"))
+      (uuid "70ba0274-8f7b-4d79-8069-24fda99ac86d"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "J2")
           (unit 1)))))
   (symbol
@@ -14230,7 +14343,7 @@
     (on_board yes)
     (in_pos_files yes)
     (dnp yes)
-    (uuid "0a7419e2-1982-4ed3-9176-fd7d531ab886")
+    (uuid "0141312c-2fc9-4fd1-bcbc-3cfb18eed6bc")
     (property "Reference" "J3"
       (at 256.54 43.923 0)
       (effects
@@ -14266,12 +14379,12 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "a08a30dd-2269-4768-af54-6cd20a1f5e6e"))
+      (uuid "8f8e53a6-2b32-44c1-b279-c2e8bdb41265"))
     (pin "2"
-      (uuid "a34992dc-01b0-4a57-b2e8-f2f2b3eeab42"))
+      (uuid "98b5a93e-faf4-4d36-a802-251fae3e255f"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "J3")
           (unit 1)))))
   (label "amp_fb_a"
@@ -14280,140 +14393,147 @@
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "d333b87d-38fc-4425-bb24-5882d386c5c9"))
+    (uuid "5b182e82-5435-4643-a1af-089f29f83c5c"))
   (label "amp_fb_a"
     (at 102.87 124.46 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "da05cac0-1dcc-4a60-8672-aa1dc9f5bd29"))
+    (uuid "3f769f50-e7c8-4244-adf7-63faf9644d80"))
   (label "amp_fb_a"
     (at 81.28 88.9 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "83436378-54d1-45fd-bff2-c87c3394bef6"))
+    (uuid "542d03ae-680d-4cf9-a736-e65cfc698340"))
   (label "amp_in"
     (at 39.37 81.28 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "5936c585-7c8b-458f-8cce-669b433f7258"))
+    (uuid "9cbe6e46-274c-4112-91ef-a64b4c08c264"))
   (label "amp_in"
     (at 233.68 45.72 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "7b1321a9-4e78-4feb-9123-da846184211d"))
+    (uuid "4167ca41-20bb-414b-85da-26b4506f76b6"))
   (label "amp_in_a"
     (at 52.07 81.28 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "31c73f81-89fe-41b9-ba7c-8343f633e564"))
+    (uuid "820bcb61-6584-429e-9132-a46f93b244a8"))
   (label "amp_in_a"
     (at 46.99 60.96 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "7835fbb0-e8d5-4215-b473-4436173987c5"))
+    (uuid "dd6461f6-0ae5-4aa8-a151-85a73c8468f8"))
   (label "amp_in_a"
     (at 81.28 91.44 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "efaf5f60-77c8-486f-8593-187cdb4d44cf"))
+    (uuid "5d9d210f-04d5-4d51-b715-f9587ab5ee97"))
   (label "amp_out"
     (at 143.51 86.36 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "645e9e14-7361-4a7e-9e19-d1c37bbea33d"))
+    (uuid "053ec9d8-28c5-4163-85a9-1601ebba5d78"))
   (label "amp_out"
     (at 269.24 45.72 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "9e969115-b82f-4139-b589-77729cc6bfec"))
+    (uuid "c2c1e84c-b292-4519-86d1-f4b213b363ab"))
   (label "amp_out_a"
     (at 102.87 111.76 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "507f4a75-1469-4e4a-a9de-4bce3681840f"))
+    (uuid "ba980396-ee3e-481d-b9e9-f07be923ea30"))
   (label "amp_out_a"
     (at 106.68 91.44 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "fe356bbb-879d-4dd9-bc1c-0b56c8ef7468"))
+    (uuid "2dcbedd9-cf5a-49d9-a6aa-494a07a5c390"))
   (label "amp_out_a"
     (at 81.28 83.82 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "26370719-3b86-43f0-8250-461e556f8029"))
+    (uuid "90ec2e77-1dea-42fb-9d9c-cba2f26533a7"))
   (label "amp_out_b"
     (at 130.81 86.36 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "c884536e-cee8-49cb-8144-a3e987e4e1a8"))
+    (uuid "5d004969-db00-4ae6-a3ec-27711338a39e"))
   (label "amp_out_b"
     (at 81.28 81.28 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "5be0017f-ba39-4943-b76a-016758402af6"))
+    (uuid "c62203ee-432b-4371-b655-5b9861874e47"))
   (label "amp_out_b"
     (at 106.68 81.28 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "f9bca6c9-7809-44c2-87be-7977caa79953"))
+    (uuid "38aede67-aee7-4b47-bb1e-b09895289c1e"))
   (label "amp_vref"
     (at 31.75 99.06 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "b691ebb3-c2ca-4291-9579-9b33f52c9daf"))
+    (uuid "4713df50-5699-4540-b36a-65657458f1a3"))
   (label "amp_vref"
     (at 59.69 60.96 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "37df94e1-3903-49ec-8b7d-e65175bfe0c0"))
+    (uuid "4a7b462a-13d3-4b3a-af73-74a860a6a6bf"))
   (label "amp_vref"
     (at 90.17 45.72 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify left))
-    (uuid "fe788b78-d056-40a4-9ef5-791114c38766"))
+    (uuid "5c10a11c-a323-4413-a7ef-df7882fde783"))
   (label "amp_vref"
     (at 107.95 60.96 0)
     (effects
       (font
         (size 1.27 1.27))
       (justify right))
-    (uuid "0730b178-e501-484a-afdd-d9a1c69a0952"))
+    (uuid "3e879973-8246-413f-b978-a5099098ec65"))
+  (label "amp_vref"
+    (at 115.57 124.46 0)
+    (effects
+      (font
+        (size 1.27 1.27))
+      (justify left))
+    (uuid "10348ada-5016-4b73-bab0-9b9ac8e20f64"))
   (symbol
     (lib_id "pcbai:+5V")
     (at 95.25 48.26 0)
@@ -14424,7 +14544,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "ae6d0192-2dcb-4197-b0a0-f706d66f96cd")
+    (uuid "86fcd04a-8c0d-4dae-9893-bf50f0af0890")
     (property "Reference" "#PWR0001"
       (at 95.25 41.91 0)
       (hide yes)
@@ -14449,10 +14569,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "80714e47-f1eb-40d4-a7cb-085f59647cf3"))
+      (uuid "6194c81a-6f48-406b-8996-2fa0f47535eb"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0001")
           (unit 1)))))
   (symbol
@@ -14465,7 +14585,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "634e7dd1-dbdc-437a-a9bc-de06bbafbfdf")
+    (uuid "91c75d38-94f1-47cf-9650-4fefb0b3bd18")
     (property "Reference" "#PWR0002"
       (at 146.05 92.71 0)
       (hide yes)
@@ -14490,10 +14610,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "4691c764-7688-4fc3-b179-31fec05e3158"))
+      (uuid "ab59bb91-af1e-4d41-8f87-492ee29643b8"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0002")
           (unit 1)))))
   (symbol
@@ -14506,7 +14626,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "7f8e689a-5991-4b8a-9db0-7b542188495f")
+    (uuid "82af6422-010f-4664-b9f7-506da135adb8")
     (property "Reference" "#PWR0003"
       (at 195.58 39.37 0)
       (hide yes)
@@ -14531,10 +14651,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "cde22b88-015f-4d66-aa99-dd7ef97bbcbf"))
+      (uuid "e68ef4d6-3a24-477e-9903-4c5385201291"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0003")
           (unit 1)))))
   (symbol
@@ -14547,7 +14667,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "f78947ea-8083-451e-b92f-bb446e32a51e")
+    (uuid "aa091b97-90c1-433a-8be4-2fa012805da4")
     (property "Reference" "#PWR0004"
       (at 80.01 39.37 0)
       (hide yes)
@@ -14572,10 +14692,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "5e801a80-5ab2-4a65-8b5b-b90e1f675f8a"))
+      (uuid "f4affbaa-73df-40fb-8d57-4be639d0addc"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0004")
           (unit 1)))))
   (symbol
@@ -14588,7 +14708,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "a8db1c3a-faee-4dcf-ba0b-f69fd82f6afc")
+    (uuid "dec99d1f-9a21-4e92-999e-5fdd02b00c07")
     (property "Reference" "#PWR0005"
       (at 96.52 69.85 0)
       (hide yes)
@@ -14613,10 +14733,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "e40768d2-9a4e-4286-8c41-c85cd3fd9a1f"))
+      (uuid "4fbc6409-64e6-4a5e-8f24-d67861ec4b46"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0005")
           (unit 1)))))
   (symbol
@@ -14629,7 +14749,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "35a9dab9-1db4-4c1b-99e8-002e85a750b8")
+    (uuid "c7bf8a40-7acd-4dc4-81d4-ff1898d96557")
     (property "Reference" "#FLG0006"
       (at 87.63 41.91 0)
       (hide yes)
@@ -14655,10 +14775,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "aa356869-a1e5-41c4-b4e8-d51967e5b2cd"))
+      (uuid "b0b63beb-5b44-4396-8508-eb7e0154dae1"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#FLG0006")
           (unit 1)))))
   (symbol
@@ -14671,7 +14791,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "680bd0fa-6432-4dee-8574-d999139e9430")
+    (uuid "049ae31a-a18d-4476-a816-cdb05f713e8e")
     (property "Reference" "#PWR0007"
       (at 41.91 92.71 0)
       (hide yes)
@@ -14696,10 +14816,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "590c578b-5996-4146-b7fe-c06478a4e985"))
+      (uuid "00106f32-577c-4181-99db-0202b21948c3"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0007")
           (unit 1)))))
   (symbol
@@ -14712,7 +14832,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "f93ef6fe-a4d9-44f7-8ee8-e6c7bbae30ac")
+    (uuid "f2103769-7a1b-4df8-9bfd-661703a522e5")
     (property "Reference" "#PWR0008"
       (at 102.87 41.91 0)
       (hide yes)
@@ -14737,10 +14857,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "132f8a96-1795-493d-b233-13caa7f50023"))
+      (uuid "56ca936e-79ba-47af-98d3-85607c4063db"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0008")
           (unit 1)))))
   (symbol
@@ -14753,7 +14873,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "397cdb13-67d8-42eb-8269-c30b36e6fdcc")
+    (uuid "7bb7e09f-b2e2-4fbf-be84-f7b8b551141d")
     (property "Reference" "#PWR0009"
       (at 153.67 92.71 0)
       (hide yes)
@@ -14778,10 +14898,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "e75bd408-091c-462f-a925-ea947a56457f"))
+      (uuid "190c4d66-f635-4c0c-af94-7b3a10eb135f"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0009")
           (unit 1)))))
   (symbol
@@ -14794,7 +14914,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "8d1e43f4-f037-4e41-b647-f686dcde975d")
+    (uuid "d91edb5a-2d35-4593-837a-e16992f53664")
     (property "Reference" "#PWR0010"
       (at 195.58 41.91 0)
       (hide yes)
@@ -14819,10 +14939,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "cebcaa02-2bfe-4f48-ad2b-10018fb1ff91"))
+      (uuid "e9102df8-7c2a-449f-a000-d67d9e390558"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0010")
           (unit 1)))))
   (symbol
@@ -14835,7 +14955,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "9c6fa250-eb77-440c-9df3-41bfc8c6c491")
+    (uuid "b0898b9f-1ab6-4de0-bb8d-f3ac3edd51f4")
     (property "Reference" "#PWR0011"
       (at 231.14 41.91 0)
       (hide yes)
@@ -14860,10 +14980,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "99e03357-8364-4dd2-9498-da3621ecd637"))
+      (uuid "70618c51-7dfc-4b42-babb-1c4a04625bb5"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0011")
           (unit 1)))))
   (symbol
@@ -14876,7 +14996,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "1a26b68b-0580-42a5-8059-936ad97956e5")
+    (uuid "660d2033-e799-4ec4-8bcb-e969a29bd429")
     (property "Reference" "#PWR0012"
       (at 266.7 41.91 0)
       (hide yes)
@@ -14901,10 +15021,10 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "81f71f62-ba26-48b0-ad8d-d6593f2ff558"))
+      (uuid "2ccf68fb-a286-443e-aafa-bec590b25040"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0012")
           (unit 1)))))
   (symbol
@@ -14917,7 +15037,7 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "2dbd8004-467b-4ea3-b312-769ecd1bc435")
+    (uuid "65a9bfe8-354f-4984-ae2a-b1a21a0ae284")
     (property "Reference" "#PWR0013"
       (at 118.11 54.61 0)
       (hide yes)
@@ -14942,52 +15062,11 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "df331ffc-2800-4a38-b2c6-2ef7ad5388fb"))
+      (uuid "678f91a3-38ad-45a6-bf93-bf835133e0cc"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
           (reference "#PWR0013")
-          (unit 1)))))
-  (symbol
-    (lib_id "pcbai:GND")
-    (at 113.03 124.46 0)
-    (unit 1)
-    (body_style 1)
-    (exclude_from_sim no)
-    (in_bom no)
-    (on_board no)
-    (in_pos_files yes)
-    (dnp no)
-    (uuid "212c471c-4775-41a1-ba23-bddc80f2b313")
-    (property "Reference" "#PWR0014"
-      (at 113.03 118.11 0)
-      (hide yes)
-      (effects
-        (font
-          (size 1.27 1.27))))
-    (property "Value" "GND"
-      (at 113.03 128.27 0)
-      (effects
-        (font
-          (size 1.27 1.27))))
-    (property "Footprint" ""
-      (at 113.03 124.46 0)
-      (hide yes)
-      (effects
-        (font
-          (size 1.27 1.27))))
-    (property "Datasheet" ""
-      (at 113.03 124.46 0)
-      (hide yes)
-      (effects
-        (font
-          (size 1.27 1.27))))
-    (pin "1"
-      (uuid "87029bcf-14aa-4082-ab43-59ae80e99715"))
-    (instances
-      (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
-          (reference "#PWR0014")
           (unit 1)))))
   (symbol
     (lib_id "pcbai:GND")
@@ -14999,8 +15078,8 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "6fba5c80-3cf8-4094-9dbd-692a90f66636")
-    (property "Reference" "#PWR0015"
+    (uuid "3d15af30-dab2-4617-904a-733185a22944")
+    (property "Reference" "#PWR0014"
       (at 96.52 90.17 0)
       (hide yes)
       (effects
@@ -15024,11 +15103,11 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "6581808c-fbe8-4d69-ad15-9ed67f4fbfdc"))
+      (uuid "f3539a03-bdad-4735-ab2e-08d2dac2c800"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
-          (reference "#PWR0015")
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
+          (reference "#PWR0014")
           (unit 1)))))
   (symbol
     (lib_id "pcbai:PWR_FLAG")
@@ -15040,8 +15119,8 @@
     (on_board no)
     (in_pos_files yes)
     (dnp no)
-    (uuid "3285442c-32c7-4891-83be-962c3049c410")
-    (property "Reference" "#FLG0016"
+    (uuid "6f924b97-5ea1-4e63-b49f-e6da55282105")
+    (property "Reference" "#FLG0015"
       (at 49.53 92.71 0)
       (hide yes)
       (effects
@@ -15066,11 +15145,11 @@
         (font
           (size 1.27 1.27))))
     (pin "1"
-      (uuid "77a676a3-fc25-4c8f-ad79-36ba878cdfcd"))
+      (uuid "97407a37-062d-4dcc-9104-a73ee4d75048"))
     (instances
       (project "audio-opamp-preamp"
-        (path "/28f90682-e3b5-4968-8584-b6dc35174462"
-          (reference "#FLG0016")
+        (path "/81ffc81c-9721-4b74-900f-1c8263c4adbb"
+          (reference "#FLG0015")
           (unit 1)))))
   (wire
     (pts
@@ -15079,7 +15158,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "6170129c-4da5-4b4c-a4ea-1521e9d1a21f"))
+    (uuid "59a5562d-d853-4f0c-aad2-5e5decdfe0c4"))
   (wire
     (pts
       (xy 39.37 81.28)
@@ -15087,7 +15166,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "a69ded28-6132-42b5-92e4-20fbfd57f43f"))
+    (uuid "90a920fe-b84f-492b-9e45-4688ef824456"))
   (wire
     (pts
       (xy 41.91 99.06)
@@ -15095,7 +15174,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "848aa664-23db-4ee0-81a3-636b57a37568"))
+    (uuid "279e33d8-4db5-492e-8d92-46a922354a1b"))
   (wire
     (pts
       (xy 46.99 60.96)
@@ -15103,7 +15182,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "a2c993be-972e-41f7-bbcb-38e2f787d17a"))
+    (uuid "a9b91565-6f71-4bba-b69a-c5e6a20bc7ee"))
   (wire
     (pts
       (xy 49.53 81.28)
@@ -15111,7 +15190,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "fdb4880b-ff1e-4156-a764-9211b238a15b"))
+    (uuid "c960fe89-2d41-4528-ac1a-36a483c39afd"))
   (wire
     (pts
       (xy 57.15 60.96)
@@ -15119,7 +15198,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "48c9197b-8e91-4301-9d18-a81fedafcb34"))
+    (uuid "a288022f-f950-495a-bfa4-ed3b6eb55dcf"))
   (wire
     (pts
       (xy 81.28 81.28)
@@ -15127,7 +15206,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "5ba26045-451f-45e9-bb22-a88f3cc46a1d"))
+    (uuid "7a85b555-198c-466e-bc6f-0f3bff00ba50"))
   (wire
     (pts
       (xy 81.28 83.82)
@@ -15135,7 +15214,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "20170d66-cf65-4d04-b1ed-f2b08601fd74"))
+    (uuid "2d79bbce-8eda-4af1-9904-101270180659"))
   (wire
     (pts
       (xy 81.28 88.9)
@@ -15143,7 +15222,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "14171b35-0799-43a7-a047-20775b781bc4"))
+    (uuid "0fa2a89a-bf4f-4cdd-9bb8-7db1948d7b30"))
   (wire
     (pts
       (xy 81.28 91.44)
@@ -15151,7 +15230,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "c79b928e-56a0-44b0-905a-11e2903fa11b"))
+    (uuid "1f26cd1b-123c-4b4b-b8d5-d033f109b2a6"))
   (wire
     (pts
       (xy 87.63 45.72)
@@ -15159,7 +15238,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "376f3a43-d0fc-42ad-aac1-15122cdaeafc"))
+    (uuid "4dc0be21-7a7c-4090-85bf-4005c12894c1"))
   (wire
     (pts
       (xy 87.63 48.26)
@@ -15167,7 +15246,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "359d625f-b06d-4c3a-b02e-d44e8cd89374"))
+    (uuid "d165ba0e-95c0-4f3d-a954-ef97d2791ecb"))
   (wire
     (pts
       (xy 102.87 111.76)
@@ -15175,7 +15254,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "1b316b7c-02e2-4941-a5cf-7f70a76cacd5"))
+    (uuid "ba65f7b9-eeb9-4eb8-a7fc-47049e8e7566"))
   (wire
     (pts
       (xy 102.87 124.46)
@@ -15183,7 +15262,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "0d8e505d-ef15-41b1-a7ba-65a3d0ff4154"))
+    (uuid "6a03bd83-9cdd-4017-90a1-abf03513f8d0"))
   (wire
     (pts
       (xy 104.14 81.28)
@@ -15191,7 +15270,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "d84c3a75-825c-4672-ab69-fc5fe5f033ec"))
+    (uuid "613f6bf8-c953-4510-a890-f015529f742f"))
   (wire
     (pts
       (xy 104.14 91.44)
@@ -15199,7 +15278,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "93c94093-699c-4430-b567-4e9410ba821f"))
+    (uuid "0d0c6018-5b6d-4a10-947a-9be9f7629781"))
   (wire
     (pts
       (xy 107.95 60.96)
@@ -15207,7 +15286,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "0380e566-80c2-44db-b2b5-f9f98a1663df"))
+    (uuid "5fd634bc-33d6-464e-9964-ededa90a6306"))
   (wire
     (pts
       (xy 113.03 111.76)
@@ -15215,7 +15294,15 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "25016db5-5f30-40ee-85a7-7ebe16a7e2f6"))
+    (uuid "21eb51b0-b3cf-4b1b-a8db-448ea8ff8330"))
+  (wire
+    (pts
+      (xy 113.03 124.46)
+      (xy 115.57 124.46))
+    (stroke
+      (width 0)
+      (type default))
+    (uuid "bbee3f94-a5bf-4e8a-9b9f-55b62e686011"))
   (wire
     (pts
       (xy 130.81 86.36)
@@ -15223,7 +15310,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "4198c7e8-a8e9-4c77-9f13-4fe7746e4894"))
+    (uuid "9aeb4559-3742-4d67-889c-85b68cfc73e2"))
   (wire
     (pts
       (xy 140.97 86.36)
@@ -15231,7 +15318,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "d547207b-1882-4604-bbbe-3475b4fc0d1d"))
+    (uuid "b3e4ada6-b3d5-4b75-9f35-bc892eebb8a7"))
   (wire
     (pts
       (xy 190.5 45.72)
@@ -15239,7 +15326,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "4620be07-b203-4b74-90a2-f1745e8be048"))
+    (uuid "8c5acb3b-d6ce-4376-84ed-f17369ae998e"))
   (wire
     (pts
       (xy 190.5 48.26)
@@ -15247,7 +15334,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "916a6449-efdf-4e36-8010-e128df67b3aa"))
+    (uuid "d47abe56-f4b2-4e62-9e85-d55403126454"))
   (wire
     (pts
       (xy 226.06 45.72)
@@ -15255,7 +15342,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "6aa63f4c-ac6b-4d68-93da-cef2627f8c9a"))
+    (uuid "8b00181e-0d8c-4f5f-b770-5ad3415b73eb"))
   (wire
     (pts
       (xy 226.06 48.26)
@@ -15263,7 +15350,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "1ccc0f5f-9103-44ce-94f3-d0d589aae667"))
+    (uuid "1cef9ae9-4444-4c90-9116-a2ab6943533c"))
   (wire
     (pts
       (xy 261.62 45.72)
@@ -15271,7 +15358,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "9b69310f-a476-4760-82d8-9a0cfca61283"))
+    (uuid "ea00a6b7-40ee-41a4-bada-bd76f0406332"))
   (wire
     (pts
       (xy 261.62 48.26)
@@ -15279,7 +15366,7 @@
     (stroke
       (width 0)
       (type default))
-    (uuid "7d30183d-c4ef-4865-9acb-ae60d6364cf3"))
+    (uuid "b5fe9f6d-4793-4c3d-87e4-01e26e06b0d8"))
   (sheet_instances
     (path "/"
       (page "1"))))

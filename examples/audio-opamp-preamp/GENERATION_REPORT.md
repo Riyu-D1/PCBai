@@ -5,11 +5,11 @@ Generated deterministically by PCBai. This is design-generation evidence, not pr
 
 ## Quality metrics
 
-- Routed copper segments: 54
-- Vias: 5
-- Total track length: 108.737 mm
-- Longest routed net: amp_fb_a (23.084 mm)
-- Nets using both copper layers: 0
+- Routed copper segments: 69
+- Vias: 7
+- Total track length: 125.907 mm
+- Longest routed net: amp_fb_a (34.667 mm)
+- Nets using both copper layers: 1
 - Unrouted logical nets reported by generation: 0
 
 ## Placement
@@ -24,12 +24,12 @@ Generated deterministically by PCBai. This is design-generation evidence, not pr
 | R3 | 100k | R_0603_1608Metric | amp | 23.34 | 14.24 | 0 | Top | `free` layout hint |
 | C2 | 10uF | C_0603_1608Metric | amp | 23.51 | 12.48 | 0 | Top | `free` layout hint |
 | R4 | 22k | R_0603_1608Metric | amp | 24.18 | 25.79 | 0 | Top | `free` layout hint |
-| R5 | 10k | R_0603_1608Metric | amp | 26.52 | 12.33 | 0 | Top | `free` layout hint |
+| R5 | 10k | R_0603_1608Metric | amp | 26.54 | 12.09 | 0 | Top | `free` layout hint |
 | C3 | 10uF | C_0603_1608Metric | amp | 27.80 | 25.66 | 0 | Top | `free` layout hint |
 | C4 | 100nF | C_0603_1608Metric | amp | 27.48 | 16.09 | 0 | Top | `near_module` layout hint |
 | C5 | 10uF | C_0603_1608Metric | amp | 24.48 | 16.09 | 180 | Top | `near_module` layout hint |
 | J2 | Terminal_01x02 | TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal | input | 12.90 | 20.09 | 90 | Top | `edge_right` layout hint |
-| J3 | Terminal_01x02 | TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal | output | 37.09 | 24.18 | -90 | Top | `edge_right` layout hint |
+| J3 | Terminal_01x02 | TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal | output | 37.09 | 24.18 | 270 | Top | `edge_right` layout hint |
 
 ## Parts chosen
 
@@ -52,10 +52,12 @@ Generated deterministically by PCBai. This is design-generation evidence, not pr
 
 ## Warnings
 
-- Audio preamp is a draft single-supply circuit using ceramic capacitors as placeholders; verify signal levels, capacitor polarity/type, gain, noise, and input protection
+- Audio preamp is a draft single-supply circuit using a decoupled VREF feedback reference so idle output stays near mid-rail; verify signal levels, capacitor polarity/type, gain, noise, and input protection
+- Audio preamp is a draft single-supply circuit using a decoupled VREF feedback reference so idle output stays near mid-rail; verify signal levels, capacitor polarity/type, gain, noise, and input protection
+- freerouting wrote 72 trace segments/vias
 - Freerouting completed with 0 unrouted items; verify with KiCad DRC
+- inserted 4 GND stitching vias
 - copper zones refilled
-- router wrote 55 trace segments/vias
 
 ## Human review required
 
