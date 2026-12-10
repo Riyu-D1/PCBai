@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -168,6 +169,7 @@ class RefillZonesCommand(BaseCommand):
         filled, message = refill_zones(project.pcb_path)
         if not filled:
             raise CommandError(message)
+        self.inverse["post_pcb_sha256"] = hashlib.sha256(project.pcb_path.read_bytes()).hexdigest()
 
     def apply_inverse(self, root: Path) -> None:
         if self.inverse is None:
@@ -175,6 +177,11 @@ class RefillZonesCommand(BaseCommand):
         project, parsed, root_node = _load_pcb(root)
         encoded = self.inverse.get("pcb_bytes_b64")
         if isinstance(encoded, str):
+            post_hash = self.inverse.get("post_pcb_sha256")
+            if isinstance(post_hash, str) and hashlib.sha256(project.pcb_path.read_bytes()).hexdigest() != post_hash:
+                raise CommandError(
+                    "PCB changed since refill; refusing undo because byte-exact restoration would discard later unjournaled edits"
+                )
             project.pcb_path.write_bytes(base64.b64decode(encoded))
             return
         # Legacy journals recorded only zone nodes. They still restore zone
