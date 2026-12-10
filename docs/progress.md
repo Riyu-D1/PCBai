@@ -75,13 +75,15 @@ Legend:
   | esp32s3-usbc-breakout | 403 | 55 | 1903.947 | 0 |
   | rp2040-usbc-breakout | 303 | 31 | 731.639 | 0 |
   | stm32g0-sensor-node | 110 | 13 | 284.404 | 0 |
-  | lipo-3v3-power | 189 | 20 | 314.601 | 0 |
+  | lipo-3v3-power | 138 | 19 | 211.061 | 0 |
   | rs485-can-interface | 124 | 10 | 343.003 | 0 |
-  | audio-opamp-preamp | 54 | 5 | 108.737 | 0 |
+  | audio-opamp-preamp | 69 | 7 | 125.907 | 0 |
   | hbridge-motor-driver | 35 | 8 | 128.276 | 0 |
   | relay-io-board | 63 | 8 | 263.41 | 0 |
 
-- [x] The web New board flow is implemented: text intent, prompt display, starter gallery, paste/edit spec editor, debounced live validation, inline built-in block documentation, and project generation through the real `/projects/init-spec` API. Optional BYO OpenAI-compatible drafting is off by default, uses plain HTTP only, and requires user-set `PCBAI_LLM_BASE_URL`/`PCBAI_LLM_API_KEY`; no provider SDK or credential is included. API regression tests cover disabled and mocked-enabled behavior.
+  The same command was rerun after Devin Review hardware findings with `--report /tmp/gallery-review-report.json --work /tmp/galreviewfull`; result, exit 0: `{"ok": true, "validated": 8}`. That review round corrected the Li-ion protection negative-leg port sides, replaced the incompatible wide-input TPS5430 buck with a low-input SY8088 synchronous buck design, regenerated the Li-ion example, corrected the audio feedback DC reference, and regenerated the audio example. The updated Li-ion/audio rows are the values shown above.
+
+- [x] The web New board flow is implemented: text intent, prompt display, starter gallery, paste/edit spec editor, debounced live validation, inline built-in block documentation, and project generation through the real `/projects/init-spec` API. Optional BYO OpenAI-compatible drafting is off by default, uses SDK-less HTTPS requests (plain HTTP only for localhost), and requires user-set `PCBAI_LLM_BASE_URL`/`PCBAI_LLM_API_KEY`; no provider SDK or credential is included. API regression tests cover disabled and mocked-enabled behavior.
 - [x] GUI validation of the New board flow was performed in a real browser by the testing agent. It verified all eight starters, inline block documentation, prompt display, hidden BYO button with no env configuration, valid RP2040 starter loading, immediate invalid-spec/YAML feedback, and disabled generation while invalid. The supplementary command `node scripts/validate-new-board.mjs` exited 0 with `new board flow passed`. Two UX defects it found (stale loaded-starter status and doubled `spec:` YAML prefix) were fixed afterward.
 - [~] Gallery quality validation is structural and KiCad-based, not proof of good electronics. Dense power symbols may visually overlap IC bodies because correctness was prioritized over decorative power routing; this is explicit in ADR 0018. The boards are unrouted-then-autorouted drafts, not hardware-proven or fab-accepted.
 - [x] Focused validation after the B2 edits: `python3 -m pytest tests/generation/test_generation.py tests/generation/test_schematic_quality.py tests/generation/test_layout_quality.py tests/generation/test_parts_selection.py tests/api/test_api_web_v1.py -q` → **144 passed**; web `pnpm test` → **21 passed**; web `pnpm build` → **passed** with the existing chunk-size warning; `python3 -m pytest -q` → **489 passed, 1 skipped, 2 warnings** in 267.07 s; `python3 -m ruff check .` → **passed**; `mypy` across core/CLI/MCP/API → **clean, 67 source files**.

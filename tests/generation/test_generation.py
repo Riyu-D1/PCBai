@@ -222,12 +222,30 @@ class TestBlocks:
         assert by_pin["3"] == ("net", "dp")
         assert by_pin["5"] == ("power", "+5V")
 
+    def test_buck_uses_low_voltage_synchronous_regulator(self):
+        exp = expand_block("buck_3v3", "buck", {})
+        regulator = exp.components[0]
+        assert regulator.value == "SY8088AAC"
+        assert regulator.fields["LCSC"] == "C79313"
+        assert [c.value for c in exp.components if c.prefix == "L"] == ["2.2uH"]
+        assert not any(c.value == "SS34" for c in exp.components)
+        conns = {(c.component, c.pin): c.endpoint for c in exp.conns}
+        assert conns[(0, "4")] == ("port", "VIN")
+        assert conns[(0, "2")] == ("power", "GND")
+        assert conns[(0, "3")] == ("net", "sw")
+        assert conns[(0, "5")] == ("net", "fb")
+
     def test_lipo_protection_cell_and_output_negative_are_on_opposite_fet_sides(self):
         exp = expand_block("lipo_charger_protect", "chg", {})
         assert exp.ports["B-"] == [(2, "3")]
         assert exp.ports["OUT-"] == [(2, "6")]
         assert exp.ports["B-"] != exp.ports["OUT-"]
         assert "cell-side pack negative" in exp.warnings[0]
+
+    def test_audio_feedback_dc_reference_is_vref_not_ground(self):
+        exp = expand_block("opamp_audio_stage", "audio", {})
+        feedback_lower = next(c for c in exp.conns if c.component == 7 and c.pin == "2")
+        assert feedback_lower.endpoint == ("net", "vref")
 
     def test_esp32_gpio_count(self):
         exp = expand_block("esp32s3_wroom1", "mcu", {})

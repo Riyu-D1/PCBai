@@ -40,7 +40,7 @@ SYM = {
     "rs485": "pcbai:THVD1451D",
     "can": "pcbai:SN65HVD230",
     "opamp": "pcbai:Dual_OpAmp_8",
-    "tps5430": "pcbai:TPS5430DDA",
+    "sy8088": "pcbai:SY8088",
     "drv8871": "pcbai:DRV8871DDA",
     "tp4056": "pcbai:TP4056-42-ESOP8",
     "dw01": "pcbai:DW01A",
@@ -67,9 +67,9 @@ FP = {
     "soic8": "SOIC-8_3.9x4.9mm_P1.27mm",
     "soic8_208": "SOIC-8_5.3x5.3mm_P1.27mm",
     "esop8": "SOIC-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.3mm_ThermalVias",
-    "powerpad8": "TI_SO-PowerPAD-8_ThermalVias",
     "htsop8": "Texas_HTSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.95x4.9mm_Mask2.4x3.1mm_ThermalVias",
     "sot23": "SOT-23",
+    "sot23_5": "SOT-23-5",
     "relay": "Relay_SPDT_Omron_G5V-1",
     "crystal3225": "Crystal_SMD_3225-4Pin_3.2x2.5mm",
     "qwiic": "JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal",
@@ -465,48 +465,43 @@ def _reindex(comps: list[GenComponent], conns: list[PinConn], ports: dict[str, l
 
 
 def _buck_3v3(bid: str, params: dict[str, Any]) -> BlockExpansion:
-    """TPS5430 3.3V buck power stage.
+    """SY8088 3.3V synchronous buck power stage for 2.5-5.5V inputs.
 
-    The feedback divider is 22k over 13k, giving about 3.29V from the 1.221V
-    reference. This is a draft power supply, not a hardware-proven regulator.
+    The feedback divider is 100k over 22k, giving about 3.33V from the 0.6V
+    reference. The regulator supports 100% dropout operation, but a buck cannot
+    maintain a regulated 3.3V once the battery falls below the required
+    input-output headroom. This is a draft power supply, not a hardware-proven
+    regulator.
     """
     comps = [
-        _comp("U", SYM["tps5430"], "TPS5430DDAR", FP["powerpad8"], bid, placement="center",
-              Datasheet="https://www.ti.com/lit/ds/symlink/tps5430.pdf", fields=part_fields("C9864", "TPS5430DDAR")),
-        _comp("D", SYM["schottky"], "SS34", FP["sma"], bid, placement="near_module", fields=part_fields("C8678", "SS34")),
-        _comp("L", SYM["inductor"], "10uH", FP["power_inductor"], bid, placement="near_module", fields=part_fields("C79272", "SWPA6045S100MT")),
+        _comp("U", SYM["sy8088"], "SY8088AAC", FP["sot23_5"], bid, placement="center",
+              Datasheet="https://datasheet.lcsc.com/lcsc/silergy-corp-sy8088aac_c79313.pdf", fields=part_fields("C79313", "SY8088AAC")),
+        _comp("L", SYM["inductor"], "2.2uH", FP["power_inductor"], bid, placement="near_module", fields=part_fields("C83455", "SWPA6045S2R2MT")),
     ]
-    u, diode, ind = 0, 1, 2
+    u, ind = 0, 1
     conns = [
-        PinConn(u, "7", ("port", "VIN")),
-        PinConn(u, "6", ("power", "GND")),
-        PinConn(u, "9", ("power", "GND")),
-        PinConn(u, "5", ("net", "en")),
-        PinConn(u, "1", ("net", "boot")),
-        PinConn(u, "8", ("net", "sw")),
-        PinConn(u, "4", ("net", "fb")),
-        PinConn(diode, "1", ("net", "sw")),
-        PinConn(diode, "2", ("power", "GND")),
+        PinConn(u, "4", ("port", "VIN")),
+        PinConn(u, "1", ("port", "VIN")),
+        PinConn(u, "2", ("power", "GND")),
+        PinConn(u, "3", ("net", "sw")),
+        PinConn(u, "5", ("net", "fb")),
         PinConn(ind, "1", ("net", "sw")),
         PinConn(ind, "2", ("power", "+3V3")),
     ]
-    ports: dict[str, list[tuple[int, str]]] = {"VIN": [(u, "7")], "VOUT": [(ind, "2")], "GND": [(u, "6")], "EN": [(u, "5")]}
-    # Bootstrap, input/output capacitance, enable pull-up and feedback divider.
+    ports: dict[str, list[tuple[int, str]]] = {"VIN": [(u, "4")], "VOUT": [(ind, "2")], "GND": [(u, "2")], "EN": [(u, "1")]}
+    # Input/output capacitance and feedback divider.
     for comp, endpoints in [
-        (_comp("C", SYM["c"], "10nF", FP["c0603"], bid, fields=capacitor_part_fields("10nF")), [("1", ("net", "boot")), ("2", ("net", "sw"))]),
-        (_comp("C", SYM["c"], "10uF", FP["c0603"], bid, fields=capacitor_part_fields("10uF")), [("1", ("port", "VIN")), ("2", ("power", "GND"))]),
-        (_comp("C", SYM["c"], "100nF", FP["c0603"], bid, placement="near_module", fields=capacitor_part_fields("100nF")), [("1", ("power", "+3V3")), ("2", ("power", "GND"))]),
-        (_comp("C", SYM["c"], "22uF", FP["c0603"], bid, fields=part_fields("C59461", "CL10A226MQ8NRNC")), [("1", ("power", "+3V3")), ("2", ("power", "GND"))]),
-        (_comp("R", SYM["r"], "100k", FP["r0603"], bid, fields=resistor_part_fields("100k")), [("1", ("net", "en")), ("2", ("port", "VIN"))]),
-        (_comp("R", SYM["r"], "22k", FP["r0603"], bid, fields=resistor_part_fields("22k")), [("1", ("power", "+3V3")), ("2", ("net", "fb"))]),
-        (_comp("R", SYM["r"], "13k", FP["r0603"], bid, fields=resistor_part_fields("13k")), [("1", ("net", "fb")), ("2", ("power", "GND"))]),
+        (_comp("C", SYM["c"], "4.7uF", FP["c0603"], bid, fields=capacitor_part_fields("4.7uF")), [("1", ("port", "VIN")), ("2", ("power", "GND"))]),
+        (_comp("C", SYM["c"], "10uF", FP["c0603"], bid, fields=capacitor_part_fields("10uF")), [("1", ("power", "+3V3")), ("2", ("power", "GND"))]),
+        (_comp("R", SYM["r"], "100k", FP["r0603"], bid, fields=resistor_part_fields("100k")), [("1", ("power", "+3V3")), ("2", ("net", "fb"))]),
+        (_comp("R", SYM["r"], "22k", FP["r0603"], bid, fields=resistor_part_fields("22k")), [("1", ("net", "fb")), ("2", ("power", "GND"))]),
     ]:
         idx = len(comps)
         comps.append(comp)
         for pin, endpoint in endpoints:
             conns.append(PinConn(idx, pin, cast(Endpoint, endpoint)))
     exp = BlockExpansion(bid, "buck_3v3", comps, conns, ports)
-    exp.warnings.append("TPS5430 power stage is a draft: verify feedback, diode, inductor current rating, input capacitance, thermal vias, and layout before ordering")
+    exp.warnings.append("SY8088 power stage is a draft: verify feedback values, inductor saturation current, input/output capacitance, dropout behavior near an empty Li-ion cell, and switch-node layout before ordering")
     return exp
 
 

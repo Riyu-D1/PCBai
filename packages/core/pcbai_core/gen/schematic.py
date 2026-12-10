@@ -195,10 +195,15 @@ def _local_layout(comps: list[GenComponent]) -> dict[str, tuple[float, float, in
     elif libs == {"pcbai:R"} and len(comps) == 2:
         put(comps[0], 0, 0, 90)
         put(comps[1], 0, 12.7, 90)
-    elif "pcbai:TPS5430DDA" in libs:
-        coords = [(0, 0), (-35.56, 12.7), (35.56, 12.7), (-25.4, -20.32), (-45.72, -5.08), (20.32, -20.32), (43.18, -5.08), (-48.26, 15.24), (10.16, 27.94), (25.4, 27.94)]
-        for comp, (x, y) in zip(comps, coords, strict=False):
-            put(comp, x, y)
+    elif "pcbai:SY8088" in libs:
+        # Keep the input cap clear of the IN/EN wiring, put the inductor pin 1
+        # exactly on LX's horizontal lane, and align the feedback-divider tap on
+        # the right-hand ends of the resistors so it cannot cross the power
+        # stubs on their left-hand ends.
+        coords = [(0, 0), (33.02, 1.27), (-30.48, 22.86), (55.88, 5.08), (25.4, 17.78), (25.4, 27.94)]
+        rotations = [None, None, None, None, 90, 270]
+        for comp, (x, y), rotation in zip(comps, coords, rotations, strict=False):
+            put(comp, x, y, rotation)
     elif "pcbai:TP4056-42-ESOP8" in libs:
         coords = [(0, 0), (45.72, -12.7), (96.52, -12.7), (-25.4, 20.32), (55.88, 12.7), (-38.1, -10.16), (10.16, -25.4)]
         for comp, (x, y) in zip(comps, coords, strict=False):
