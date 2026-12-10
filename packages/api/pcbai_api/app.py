@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import shlex
+import subprocess
 import threading
 from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict
@@ -856,6 +857,12 @@ def _journal_summary(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(grouped.values(), key=lambda row: str(row["actor"]))
 
 
+def _shell_quote_path(path: Path, platform: str | None = None) -> str:
+    if (platform or os.name) == "nt":
+        return subprocess.list2cmdline([str(path)])
+    return shlex.quote(str(path))
+
+
 def _pending_plan_questions(markdown: str) -> list[str]:
     lines = markdown.splitlines()
     in_section = False
@@ -898,8 +905,8 @@ def _agent_brief(project: Project, plan_markdown: str | None, questions: list[st
         f"Path: {project.path}",
         "",
         "Required first evidence:",
-        f"- pcbai status {shlex.quote(str(project.path))} --json",
-        f"- pcbai check {shlex.quote(str(project.path))} --json",
+        f"- pcbai status {_shell_quote_path(project.path)} --json",
+        f"- pcbai check {_shell_quote_path(project.path)} --json",
         "- MCP hosts: project_open, project_status, check_run, journal_read",
         "",
         "Current PLAN.md excerpt:",
