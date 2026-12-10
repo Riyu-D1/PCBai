@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from ..kicad.project import open_project
+from ..kicad.project import footprint_reference, open_project, pcb_footprints
 from ..kicad.sexpr import Node, children, first_child, parse_file, write_file
 from .base import (
     BaseCommand,
@@ -747,8 +747,11 @@ class AddComponentCommand(BaseCommand):
         project = open_project(root)
         sch_root = parse_file(project.sch_path)[0]
         assert isinstance(sch_root, list)
-        if find_symbol(sch_root, self.ref) is not None:
-            raise CommandError(f"component {self.ref} already exists in the schematic")
+        if find_symbol(sch_root, self.ref) is not None or find_symbol_in_hierarchy(project, self.ref) is not None:
+            raise CommandError(f"component {self.ref} already exists in the schematic hierarchy")
+        for footprint in pcb_footprints(project.pcb_path):
+            if footprint_reference(footprint) == self.ref:
+                raise CommandError(f"component {self.ref} already exists on the PCB")
         if _embedded_symbol_definition(sch_root, self.lib_id) is None:
             # Validate before mutating that the definition can actually be embedded.
             _load_symbol_definition(project.path, self.lib_id)
