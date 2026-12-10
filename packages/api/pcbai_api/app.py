@@ -24,6 +24,7 @@ from typing import Any
 import yaml
 from fastapi import Body, FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pcbai_core.fab.threed import footprint_model_report
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
 from pcbai_core.kicad.project import (
@@ -453,6 +454,23 @@ def refresh_parts_snapshot(payload: dict[str, Any] = Body(default={})) -> JSONRe
     return respond(work)
 
 
+@app.get("/projects/{key}/parts/search")
+def search_project_parts(
+    key: str,
+    q: str,
+    package: str | None = None,
+    in_stock: bool = True,
+    limit: int = 10,
+) -> JSONResponse:
+    def work() -> Any:
+        if not q.strip():
+            raise ValueError("q must not be empty")
+        provider = configured_parts_provider(project_from_key(key))
+        return provider.search(q.strip(), package=package or None, in_stock=in_stock, limit=max(1, min(limit, 50)))
+
+    return respond(work)
+
+
 @app.get("/projects/{key}/bom")
 def get_registered_bom(key: str, variant: str | None = None) -> JSONResponse:
     def work() -> Any:
@@ -615,9 +633,14 @@ def get_registered_board(key: str) -> FileResponse:
 def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
     from pcbai_core.commands import (
         AssignLcscCommand,
+        FlipFootprintCommand,
         MoveFootprintCommand,
+        RotateFootprintCommand,
+        SetDnpCommand,
         SetFieldCommand,
+        SetFootprintPropCommand,
         SetValueCommand,
+        SwapPartCommand,
     )
 
     command_type = str(item.get("type", ""))
@@ -637,7 +660,20 @@ def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
         lcsc = str(params.get("lcsc", "")).strip()
         if not lcsc:
             raise ValueError(f"{command_type} requires params.lcsc")
+        if command_type == "swap_part":
+            return SwapPartCommand(
+                ref=ref,
+                lcsc=lcsc,
+                value=None if params.get("value") is None else str(params.get("value")),
+                footprint=None if params.get("footprint") is None else str(params.get("footprint")),
+            )
         return AssignLcscCommand(ref=ref, lcsc=lcsc)
+    if command_type == "set_footprint":
+        return SetFootprintPropCommand(ref=ref, footprint=str(params.get("footprint", "")))
+    if command_type == "set_dnp":
+        return SetDnpCommand(ref=ref, dnp=bool(params.get("dnp", True)))
+    if command_type == "flip_footprint":
+        return FlipFootprintCommand(ref=ref)
     if command_type == "move_footprint":
         return MoveFootprintCommand(
             ref=ref,
@@ -646,16 +682,9 @@ def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
             rotation=float(params["rotation"]) if params.get("rotation") is not None else None,
         )
     if command_type == "rotate_footprint":
-        placement = graph.placements.get(ref) if graph is not None else None
-        if placement is None:
-            raise ValueError(f"cannot rotate {ref}: no placement in the design graph")
-        delta = float(params.get("delta_deg", 90))
-        return MoveFootprintCommand(
-            ref=ref,
-            x=placement.x_mm,
-            y=placement.y_mm,
-            rotation=(placement.rotation_deg + delta) % 360,
-        )
+        raw_delta = params.get("delta", params.get("delta_deg", 90))
+        delta = float(90 if raw_delta is None else raw_delta)
+        return RotateFootprintCommand(ref=ref, delta=delta)
     raise ValueError(f"unsupported structured edit type: {command_type}")
 
 
@@ -879,6 +908,14 @@ def _board_glb_path(p: Project) -> Path:
         if candidate.exists() and candidate.is_file():
             return candidate
     raise FileNotFoundError("board.glb has not been exported for this project")
+
+
+@app.get("/projects/{key}/3d-model/footprints")
+def get_registered_board_footprint_models(key: str) -> JSONResponse:
+    def work() -> Any:
+        return footprint_model_report(project_from_key(key))
+
+    return respond(work)
 
 
 @app.get("/projects/{key}/3d-model")

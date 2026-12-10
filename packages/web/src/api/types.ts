@@ -140,6 +140,18 @@ export interface DesignGraph {
   source_files: string[];
 }
 
+export interface FootprintModelEntry {
+  path: string;
+  resolved: string;
+  exists: boolean;
+}
+
+export interface FootprintModelReport {
+  ref: string;
+  models: FootprintModelEntry[];
+  missing: boolean;
+}
+
 export interface Project {
   id?: string;
   path: string;
