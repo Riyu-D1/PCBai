@@ -3,7 +3,7 @@
 // Requires API on PCBAI_API_URL and web dev server on PCBAI_WEB_URL.
 
 import { chromium } from "@playwright/test";
-import { mkdir, mkdtemp, readdir } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
@@ -12,8 +12,18 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const apiUrl = process.env.PCBAI_API_URL || "http://127.0.0.1:8765";
 const webUrl = process.env.PCBAI_WEB_URL || "http://127.0.0.1:5173";
 const token = process.env.PCBAI_API_TOKEN || "screenshot-token";
-const projectPath = process.env.PCBAI_EXAMPLE_PROJECT || path.join(repo, "examples/esp32s3-usbc-breakout");
+const sourceProjectPath = process.env.PCBAI_EXAMPLE_PROJECT || path.join(repo, "examples/esp32s3-usbc-breakout");
 const outDir = process.env.PCBAI_SCREENSHOT_DIR || path.join(repo, "docs/screenshots");
+
+// Product evidence must be reproducible. Capture a pristine copy instead of the
+// mutable working example so ignored journals, sign-off files, and local git
+// state cannot leak into screenshots or make the diff job depend on a machine.
+const captureProjectRoot = await mkdtemp(path.join(os.tmpdir(), "pcbai-capture-example-"));
+const projectPath = path.join(captureProjectRoot, path.basename(sourceProjectPath));
+await cp(sourceProjectPath, projectPath, {
+  recursive: true,
+  filter: (src) => !/(^|[\/])(\.pcbai|build|order)([\/]|$)/.test(src) && !src.endsWith("fixture-parts.sqlite"),
+});
 
 const openResponse = await fetch(`${apiUrl}/projects/open?path=${encodeURIComponent(projectPath)}`, {
   method: "POST",
@@ -24,7 +34,19 @@ if (!openResponse.ok) {
 }
 const opened = await openResponse.json();
 const project = opened.data;
-const key = project.name || project.id;
+const key = project.id;
+const gateResponse = await fetch(`${apiUrl}/projects/${encodeURIComponent(key)}/gate/run`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+  body: JSON.stringify({ boards: 5 }),
+});
+const gateBody = await gateResponse.json();
+if (!gateResponse.ok || !gateBody.ok) {
+  throw new Error(`failed to run the example order gate: HTTP ${gateResponse.status} ${JSON.stringify(gateBody)}`);
+}
+if (gateBody.data.status !== "ready_for_signoff") {
+  throw new Error(`example order gate is not ready for signoff: ${gateBody.data.status}`);
+}
 
 await mkdir(outDir, { recursive: true });
 const browser = await chromium.launch({ headless: true });
@@ -97,7 +119,16 @@ try {
 await flow.getByLabel("Project folder", { exact: true }).fill(flowPath);
 await flow.getByRole("button", { name: "Generate project" }).click();
 await flow.getByText("Created rp2040-usbc-breakout", { exact: false }).waitFor({ timeout: 120000 });
-const flowKey = encodeURIComponent("rp2040-usbc-breakout");
+const projectsResponse = await fetch(`${apiUrl}/projects`, { headers: { Authorization: `Bearer ${token}` } });
+const projectsBody = await projectsResponse.json();
+if (!projectsResponse.ok || !projectsBody.ok) {
+  throw new Error(`failed to list registered projects after generation: HTTP ${projectsResponse.status}`);
+}
+const flowProject = projectsBody.data.find((candidate) => path.resolve(candidate.path) === path.resolve(flowPath));
+if (!flowProject) {
+  throw new Error(`generated flow project is not registered at ${flowPath}`);
+}
+const flowKey = encodeURIComponent(flowProject.id);
 await flow.goto(`${webUrl}/project/${flowKey}/board`, { waitUntil: "domcontentloaded", timeout: 30000 });
 await flow.locator('[data-testid="board-viewer"]').waitFor({ state: "visible", timeout: 45000 });
 await flow.waitForTimeout(700);
