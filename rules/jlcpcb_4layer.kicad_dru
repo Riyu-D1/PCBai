@@ -21,6 +21,11 @@
 # same-named .kicad_dru file; copy or rename this file for manual review.
 (version 1)
 
+# JLC also publishes pad-to-silkscreen 0.15 mm. KiCad's silk_clearance
+# constraint is silkscreen-to-silkscreen, so encoding that JLC value there
+# would create false violations between unrelated legends. That capability is
+# therefore documented here but intentionally not encoded as a custom rule.
+
 (rule jlcpcb_min_clearance
   (constraint clearance (min 0.09mm)))
 
@@ -75,8 +80,6 @@
 (rule jlcpcb_edge_clearance_copper
   (constraint edge_clearance (min 0.2mm)))
 
-(rule jlcpcb_silk_clearance
-  (constraint silk_clearance (min 0.15mm)))
 
 (rule jlcpcb_silk_text_height_front
   (layer F.Silkscreen)
