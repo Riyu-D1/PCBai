@@ -105,7 +105,7 @@ The React web app is local-first and uses bearer-token authentication for API an
 
 <video src="docs/screenshots/new-board-flow.webm" controls width="720"></video>
 
-The guided-flow recording is a 10-second playback-accelerated WebM derived from the real 26-second Playwright capture (120 KiB, committed as UI evidence). `packages/web/scripts/capture.mjs` captures every screen in both light and dark themes at 1440×900. The light-theme PNGs are committed beside these dark-theme images.
+The guided-flow recording is a real Playwright WebM capture of the New board → Generate → Board → Gate flow, committed as UI evidence. `packages/web/scripts/capture.mjs` captures every screen in both light and dark themes at 1440×900. The light-theme PNGs are committed beside these dark-theme images.
 
 ## Repository layout
 
