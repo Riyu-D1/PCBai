@@ -103,11 +103,37 @@ def test_ambiguous_project_name_is_structured_error_on_file_and_drc_routes(tmp_p
     assert client.post("/projects", params={"path": str(first), "name": "demo"}, headers=auth()).status_code == 200
     assert client.post("/projects", params={"path": str(second), "name": "demo"}, headers=auth()).status_code == 200
 
-    for method, route in (("get", "/projects/demo/schematic"), ("post", "/projects/demo/drc")):
-        response = getattr(client, method)(route, headers=auth())
-        assert response.status_code == 400, (route, response.status_code, response.text)
-        assert response.json()["error"]["code"] == "bad_request"
-        assert "ambiguous" in response.json()["error"]["message"]
+    schematic = client.get("/projects/demo/schematic", headers=auth())
+    assert schematic.status_code == 400, schematic.text
+    assert schematic.json()["error"]["code"] == "bad_request"
+    assert "ambiguous" in schematic.json()["error"]["message"]
+
+    drc = client.post("/projects/demo/drc", headers=auth())
+    assert drc.status_code == 400, drc.text
+    assert drc.json()["error"]["code"] == "bad_request"
+    assert "unique project id" in drc.json()["error"]["message"]
+
+
+def test_mutations_require_unique_project_id_instead_of_display_name(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    assert client.post("/projects", params={"path": str(first), "name": "demo"}, headers=auth()).status_code == 200
+    assert client.post("/projects", params={"path": str(second), "name": "demo"}, headers=auth()).status_code == 200
+    moved = tmp_path / "moved"
+    shutil.move(str(first), str(moved))
+
+    command = {"type": "set_value", "params": {"ref": "R1", "value": "4k7"}}
+    by_name = client.post("/projects/demo/commands", json={"actor": "human", "commands": [command]}, headers=auth())
+    assert by_name.status_code == 400
+    assert "unique project id" in by_name.json()["error"]["message"]
+
+    fixtures = fixture_module()
+    (second / "demo.kicad_sch").write_text(fixtures.SCH_WITH_PARTS, encoding="utf-8")
+    (second / "demo.kicad_pcb").write_text(fixtures.PCB_WITH_PARTS, encoding="utf-8")
+    project_id = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    by_id = client.post(f"/projects/{project_id}/commands", json={"actor": "human", "commands": [command]}, headers=auth())
+    assert by_id.status_code == 200, by_id.text
 
 
 def test_commands_reject_multi_project_directories_instead_of_editing_wrong_board(tmp_path: Path, monkeypatch) -> None:
@@ -549,8 +575,10 @@ def test_registered_drc_uses_selected_sibling_project(tmp_path: Path, monkeypatc
 
     monkeypatch.setattr(api_app.KiCadCli, "discover", lambda: fake)
 
-    zeta_response = client.post("/projects/zeta/drc", headers=auth())
-    alpha_response = client.post("/projects/alpha/drc", headers=auth())
+    projects = client.get("/projects", headers=auth()).json()["data"]
+    ids = {item["name"]: item["id"] for item in projects}
+    zeta_response = client.post(f"/projects/{ids['zeta']}/drc", headers=auth())
+    alpha_response = client.post(f"/projects/{ids['alpha']}/drc", headers=auth())
 
     assert zeta_response.status_code == 200, zeta_response.text
     assert alpha_response.status_code == 200, alpha_response.text
