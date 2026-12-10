@@ -21,6 +21,9 @@ def test_jlcpcb_rule_files_encode_refetched_capabilities() -> None:
         assert '(condition "true")' not in text
         assert "(constraint via_diameter (min 0.25mm))" in text
         assert "(constraint hole_to_hole (min 0.2mm))" in text
+        assert "(constraint hole_to_hole (min 0.45mm))" in text
+        assert "A.Type == 'Pad' || B.Type == 'Pad'" in text
+        assert "A.Type == 'Via' && B.Type == 'Via'" in text
         assert "(constraint edge_clearance (min 0.2mm))" in text
         assert "(constraint silk_clearance (min 0.15mm))" in text
         assert "(constraint text_height (min 1.0mm))" in text
