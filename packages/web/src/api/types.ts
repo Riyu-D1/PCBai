@@ -254,3 +254,12 @@ export interface FabReviewFinding {
   evidence: Evidence[];
   proposed_action: string | null;
 }
+
+export interface SettingsStatus {
+  edition: string;
+  kicad: { available: boolean; path: string | null; version: string | null; error: string | null };
+  parts_snapshot: SnapshotStatus;
+  jlc_api: { app_id: boolean; access_key: boolean; secret_key: boolean; configured: boolean };
+  llm: { configured: boolean; base_url: string | null; model: string | null };
+  telemetry: { enabled: boolean; mode: string };
+}

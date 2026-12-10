@@ -37,9 +37,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }
   if (state === "needed") {
     return (
-      <div style={{ maxWidth: "34rem", margin: "4rem auto" }} className="card">
+      <div className="ui-card auth-card">
         <h1>Sign in to PCBai</h1>
-        <p style={{ color: "#8b98a8" }}>
+        <p className="muted">
           Start the API with <code>pcbai serve</code> and paste the token it
           prints. The token protects project files on this machine from other
           local processes and browser pages.
@@ -50,7 +50,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
             type="password"
             value={token}
             onChange={(event) => setToken(event.target.value)}
-            style={{ width: "100%", marginBottom: "0.75rem" }}
+            className="auth-token-input"
           />
           <button type="submit">Sign in</button>
         </form>

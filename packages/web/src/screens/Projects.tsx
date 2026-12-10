@@ -2,6 +2,12 @@ import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { Async, EmptyState } from "../components/states";
+import { Button } from "../ui/Button";
+import { Card, CardHeader } from "../ui/Card";
+import { Input, Textarea } from "../ui/controls";
+import { basename } from "../ui/format";
+import { PageHeader } from "../ui/PageHeader";
+import { Pill } from "../ui/Pill";
 
 type Starter = { id: string; title: string; description: string; spec: string; blocks: string[] };
 type BlockDoc = { type: string; description: string; ports: string[]; params: Record<string, unknown>; parts: Array<Record<string, unknown>>; warnings: string[] };
@@ -110,116 +116,129 @@ export default function Projects() {
   }
 
   return (
-    <div style={{ padding: "2rem", maxWidth: 1180 }}>
-      <h1>PCBai — Projects</h1>
-      <p style={{ color: "#8b98a8" }}>
-        Local-first. Projects are KiCad projects on this machine; no accounts,
-        no cloud.
-      </p>
-      <form onSubmit={openProject} className="card" style={{ marginBottom: "1rem" }}>
-        <label htmlFor="project-path">Open a KiCad project folder or file</label>
-        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
-          <input
-            id="project-path"
-            value={path}
-            onChange={(event) => setPath(event.target.value)}
-            placeholder="/path/to/board or /path/to/board.kicad_pro"
-            style={{ flex: 1 }}
-          />
-          <button type="submit">Open</button>
-        </div>
-      </form>
+    <div className="projects-page">
+      <div className="workspace-narrow">
+        <PageHeader title="PCBai projects" eyebrow="Local KiCad workspace">
+          Open a real KiCad project or generate a reviewable draft from a deterministic spec. No accounts, no cloud project copies.
+        </PageHeader>
 
-      <section className="card" style={{ marginBottom: "1rem" }}>
-        <h2 style={{ marginTop: 0 }}>New board</h2>
-        <p className="muted">
-          Describe the board, use the prompt with your own coding agent, paste the resulting spec, then generate.
-          PCBai itself does not require or bundle an LLM. Starter specs are examples for review, not hardware-proven designs.
-        </p>
-        <label>Board intent</label>
-        <textarea value={intent} onChange={(e) => setIntent(e.target.value)} rows={3} style={{ width: "100%" }} placeholder="Example: RP2040 USB-C breakout with GPIO headers, reset and boot buttons" />
-        <div style={{ display: "flex", gap: "0.5rem", margin: "0.6rem 0", flexWrap: "wrap" }}>
-          <button type="button" onClick={showPrompt} disabled={!intent.trim() || busy}>Show agent prompt</button>
-          {llmEnabled && <button type="button" onClick={draftWithLlm} disabled={!intent.trim() || busy}>Draft with configured LLM</button>}
-        </div>
-        {prompt && (
-          <details open={!spec}>
-            <summary><strong>Prompt to paste into your coding agent</strong></summary>
-            <pre style={{ whiteSpace: "pre-wrap", maxHeight: 260, overflow: "auto", background: "#101720", padding: "0.75rem" }}>{prompt}</pre>
-          </details>
-        )}
-
-        <h3>Starter specs</h3>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "0.6rem" }}>
-          {starters.map((starter) => (
-            <button type="button" key={starter.id} onClick={() => loadStarter(starter)} className="card" style={{ textAlign: "left", cursor: "pointer" }}>
-              <strong>{starter.title}</strong>
-              <div className="muted" style={{ fontSize: "0.85rem" }}>{starter.blocks.join(", ")}</div>
-            </button>
-          ))}
+        <div className="cards-grid onboarding-grid" aria-label="Getting started">
+          <Card><span className="metric-label">1 · Open</span><p>Open a KiCad project already on this machine.</p></Card>
+          <Card><span className="metric-label">2 · Generate</span><p>Describe a new board, review the generated spec, then create the KiCad files.</p></Card>
+          <Card><span className="metric-label">3 · Check</span><p>Inspect schematic, board, parts fit, and gate evidence before any human sign-off.</p></Card>
         </div>
 
-        <form onSubmit={initProject} style={{ marginTop: "1rem" }}>
-          <label>Project folder<input value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="/path/to/new-board" style={{ width: "100%" }} /></label>
-          <label>Spec YAML<textarea value={spec} onChange={(e) => { setSpec(e.target.value); setInitMessage(null); }} rows={14} style={{ width: "100%", fontFamily: "monospace" }} data-testid="spec-editor" placeholder={"spec_version: 1\nboard:\n  name: …\n  layers: 2"} /></label>
-          {validation && (
-            <p role="status" style={{ color: validation.valid ? "#7ee787" : "#ff7b72" }}>
-              {validation.valid
-                ? `Valid spec: ${validation.summary?.board ?? "unnamed"}, ${validation.summary?.blocks ?? 0} blocks, ${validation.summary?.connections ?? 0} connections.`
-                : `Invalid spec: ${(validation.errors[0] ?? "unknown validation error").replace(/^spec:\s*/, "")}`}
-            </p>
-          )}
-          {validationError && <p role="alert">{validationError}</p>}
-          <button type="submit" disabled={!newPath.trim() || !spec.trim() || validation?.valid === false}>Generate project</button>
-        </form>
-        {initMessage && <p role="status">{initMessage}</p>}
-
-        <details style={{ marginTop: "1rem" }}>
-          <summary><strong>Block reference</strong></summary>
-          <p className="muted">Built-in deterministic blocks. Project-local blocks can be added under <code>blocks/&lt;type&gt;/block.yaml</code>; see <code>docs/blocks/authoring.md</code>.</p>
-          {blockDocs.map((block) => (
-            <details key={block.type} className="card">
-              <summary><strong>{block.type}</strong> <span className="muted">{block.description}</span></summary>
-              <p><strong>Ports:</strong> {block.ports.length ? block.ports.join(", ") : "none"}</p>
-              {Object.keys(block.params || {}).length > 0 && <p><strong>Params:</strong> {Object.keys(block.params).join(", ")}</p>}
-              {block.warnings.length > 0 && <p className="muted">{block.warnings.join(" ")}</p>}
-              <table style={{ width: "100%", fontSize: "0.85rem" }}>
-                <thead><tr><th>Role</th><th>Value</th><th>LCSC</th><th>Type</th></tr></thead>
-                <tbody>{block.parts.map((part, index) => <tr key={index}><td>{String(part.role ?? "")}</td><td>{String(part.value ?? "")}</td><td>{String(part.lcsc ?? "")}</td><td>{String(part.library_type ?? "")}</td></tr>)}</tbody>
-              </table>
-            </details>
-          ))}
-        </details>
-      </section>
-
-      {openError && <p role="alert">{openError}</p>}
-      <Async load={() => api.listProjects()} deps={[reloadKey]}>
-        {(projects) =>
-          projects.length === 0 ? (
-            <EmptyState
-              title="No projects found"
-              hint="Open a KiCad project folder above, start a new board from a spec, or create one with the PCBai CLI."
-            />
-          ) : (
-            <div>
-              {projects.map((p) => {
-                const key = p.id ?? p.name;
-                return (
-                  <div className="card" key={key}>
-                    <Link to={`/project/${encodeURIComponent(key)}/overview`}>
-                      <strong>{p.name}</strong>
-                    </Link>
-                    <div style={{ color: "#8b98a8", fontSize: "0.85rem" }}>
-                      {p.path}
-                      {p.kicad_version != null && ` · KiCad ${p.kicad_version}`}
-                    </div>
-                  </div>
-                );
-              })}
+        <Card>
+          <CardHeader title="Open project" />
+          <form onSubmit={openProject}>
+            <label htmlFor="project-path">KiCad project folder or .kicad_pro file</label>
+            <div className="input-row">
+              <Input
+                id="project-path"
+                value={path}
+                onChange={(event) => setPath(event.target.value)}
+                placeholder="/path/to/board or /path/to/board.kicad_pro"
+              />
+              <Button type="submit" variant="primary">Open</Button>
             </div>
-          )
-        }
-      </Async>
+          </form>
+        </Card>
+
+        <Card>
+          <CardHeader title="New board" />
+          <p className="muted">
+            Describe the board, use the prompt with your own coding agent, paste the resulting spec, then generate.
+            Starter specs are examples for review, not hardware-proven designs.
+          </p>
+          <label htmlFor="board-intent">Board intent</label>
+          <Textarea id="board-intent" value={intent} onChange={(e) => setIntent(e.target.value)} rows={3} placeholder="Example: RP2040 USB-C breakout with GPIO headers, reset and boot buttons" />
+          <div className="button-row">
+            <Button type="button" onClick={showPrompt} disabled={!intent.trim() || busy}>Show agent prompt</Button>
+            {llmEnabled && <Button type="button" onClick={draftWithLlm} disabled={!intent.trim() || busy}>Draft with configured LLM</Button>}
+          </div>
+          {prompt && (
+            <details open={!spec}>
+              <summary><strong>Prompt to paste into your coding agent</strong></summary>
+              <pre className="plan-markdown">{prompt}</pre>
+            </details>
+          )}
+
+          <h3>Examples</h3>
+          <div className="starter-grid">
+            {starters.map((starter) => (
+              <button type="button" key={starter.id} onClick={() => loadStarter(starter)} className="starter-card">
+                <strong>{starter.title}</strong>
+                <span>{starter.description}</span>
+                <small>{starter.blocks.join(" · ")}</small>
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={initProject}>
+            <label htmlFor="new-project-path">Project folder</label>
+            <Input id="new-project-path" value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="/path/to/new-board" />
+            <label htmlFor="spec-editor">Spec YAML</label>
+            <Textarea id="spec-editor" className="spec-editor" value={spec} onChange={(e) => { setSpec(e.target.value); setInitMessage(null); }} rows={14} data-testid="spec-editor" placeholder={"spec_version: 1\nboard:\n  name: …\n  layers: 2"} />
+            {validation && (
+              <p role="status">
+                <Pill tone={validation.valid ? "success" : "danger"}>{validation.valid ? "valid spec" : "invalid spec"}</Pill>{" "}
+                {validation.valid
+                  ? `${validation.summary?.board ?? "unnamed"}, ${validation.summary?.blocks ?? 0} blocks, ${validation.summary?.connections ?? 0} connections.`
+                  : (validation.errors[0] ?? "unknown validation error").replace(/^spec:\s*/, "")}
+              </p>
+            )}
+            {validationError && <p role="alert">{validationError}</p>}
+            <Button type="submit" variant="primary" disabled={!newPath.trim() || !spec.trim() || validation?.valid === false}>Generate project</Button>
+          </form>
+          {initMessage && <p role="status">{initMessage}</p>}
+
+          <details>
+            <summary><strong>Block reference</strong></summary>
+            <p className="muted">Built-in deterministic blocks. Project-local blocks can be added under <code>blocks/&lt;type&gt;/block.yaml</code>; see <code>docs/blocks/authoring.md</code>.</p>
+            {blockDocs.map((block) => (
+              <details key={block.type} className="block-doc">
+                <summary><strong>{block.type}</strong> <span className="muted">{block.description}</span></summary>
+                <p><strong>Ports:</strong> {block.ports.length ? block.ports.join(", ") : "none"}</p>
+                {Object.keys(block.params || {}).length > 0 && <p><strong>Params:</strong> {Object.keys(block.params).join(", ")}</p>}
+                {block.warnings.length > 0 && <p className="muted">{block.warnings.join(" ")}</p>}
+                <table>
+                  <thead><tr><th>Role</th><th>Value</th><th>LCSC</th><th>Type</th></tr></thead>
+                  <tbody>{block.parts.map((part, index) => <tr key={index}><td>{String(part.role ?? "")}</td><td>{String(part.value ?? "")}</td><td>{String(part.lcsc ?? "")}</td><td>{String(part.library_type ?? "")}</td></tr>)}</tbody>
+                </table>
+              </details>
+            ))}
+          </details>
+        </Card>
+
+        {openError && <p role="alert">{openError}</p>}
+        <Async load={() => api.listProjects()} deps={[reloadKey]}>
+          {(projects) =>
+            projects.length === 0 ? (
+              <EmptyState
+                title="No projects found"
+                hint="Open a KiCad project folder above, start a new board from a spec, or create one with the PCBai CLI."
+              />
+            ) : (
+              <div className="project-list">
+                {projects.map((p) => {
+                  const key = p.id ?? p.name;
+                  return (
+                    <Card key={key} className="project-card">
+                      <Link to={`/project/${encodeURIComponent(key)}/overview`}>
+                        <strong>{p.name}</strong>
+                      </Link>
+                      <div className="small-muted" title={p.path}>
+                        {basename(p.path) || p.name}
+                        {p.kicad_version != null && ` · KiCad ${p.kicad_version}`}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            )
+          }
+        </Async>
+      </div>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import type {
   GateReport,
   JournalEntry,
   SnapshotStatus,
+  SettingsStatus,
   Project,
   ValidationReport,
 } from "./types";
@@ -147,6 +148,7 @@ export const api = {
       body: JSON.stringify({ boards, margin }),
     }),
   getSnapshotStatus: () => request<SnapshotStatus>("/parts/snapshot"),
+  getSettingsStatus: () => request<SettingsStatus>("/settings/status"),
   refreshSnapshot: () =>
     request<{ snapshot: string; row_count: number; published_at: string | null }>("/parts/snapshot/refresh", {
       method: "POST",
