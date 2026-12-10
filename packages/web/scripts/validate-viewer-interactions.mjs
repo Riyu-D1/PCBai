@@ -126,9 +126,12 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Edit applied"), undefined, { timeout: 10000 });
     const dnpText = await fs.readFile(path.join(temp, "fast-test.kicad_sch"), "utf8");
     check("schematic DNP journaled", dnpText.includes("(dnp yes)"));
+    await page.getByLabel("Value").fill("draft 10k");
     await page.getByRole("button", { name: "Undo" }).click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
     check("schematic undo refreshes inputs", !(await page.getByLabel("Do not populate").isChecked()));
+    check("schematic undo preserves drafts", (await page.getByLabel("Value").inputValue()) === "draft 10k");
+    await page.getByLabel("Value").fill("10k");
 
     await page.getByLabel("Part search").fill("resistor");
     await page.getByRole("button", { name: "Search" }).click();
