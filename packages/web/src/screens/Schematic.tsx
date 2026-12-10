@@ -85,7 +85,9 @@ export default function Schematic() {
         ? [{ type: "set_footprint", params: { ref: selectedRef, footprint: footprint.trim() } }]
         : []),
       ...(lcsc.trim() !== originalLcsc
-        ? [{ type: "assign_lcsc", params: { ref: selectedRef, lcsc: lcsc.trim() } }]
+        ? [lcsc.trim()
+          ? { type: "assign_lcsc", params: { ref: selectedRef, lcsc: lcsc.trim() } }
+          : { type: "set_field", params: { ref: selectedRef, key: "LCSC", value: "" } }]
         : []),
       ...(dnp !== originalDnp
         ? [{ type: "set_dnp", params: { ref: selectedRef, dnp } }]
