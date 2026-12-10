@@ -281,7 +281,7 @@ class BearerTokenMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
-        if path in {"/health", "/auth/session", "/", "/app"} or path.startswith(("/app/", "/assets/")):
+        if path in {"/health", "/auth/session", "/", "/app"} or path.startswith(("/app/", "/assets/", "/kicanvas/")):
             await self.app(scope, receive, send)
             return
         headers = {k.decode("latin1").lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
@@ -354,6 +354,19 @@ def web_asset(asset_path: str) -> Response:
         return JSONResponse(err("not_found", "Unknown web asset."), status_code=404)
     if not target.is_file():
         return JSONResponse(err("not_found", "Unknown web asset."), status_code=404)
+    return FileResponse(target)
+
+
+@app.get("/kicanvas/{asset_path:path}", include_in_schema=False)
+def kicanvas_asset(asset_path: str) -> Response:
+    root = (web_dist_dir() / "kicanvas").resolve()
+    target = (root / asset_path).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return JSONResponse(err("not_found", "Unknown KiCanvas asset."), status_code=404)
+    if not target.is_file():
+        return JSONResponse(err("not_found", "Unknown KiCanvas asset."), status_code=404)
     return FileResponse(target)
 
 
