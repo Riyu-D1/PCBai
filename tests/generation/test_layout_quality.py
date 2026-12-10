@@ -270,7 +270,7 @@ def test_fabrication_presets_are_allowlisted_and_rules_copy_preserves_existing(t
     write_design_rules(tmp_path, "bad-rules", "jlcpcb_2layer", overwrite=False)
     assert target.read_text(encoding="utf-8") == "custom project rules"
     write_design_rules(tmp_path, "bad-rules", "jlcpcb_2layer", overwrite=True)
-    assert "jlcpcb_hole_to_copper" in target.read_text(encoding="utf-8")
+    assert "jlcpcb_via_hole_to_copper" in target.read_text(encoding="utf-8")
 
 
 def test_generate_overwrite_guard_includes_rules_sidecar(tmp_path):
