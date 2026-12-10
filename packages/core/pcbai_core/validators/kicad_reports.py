@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -106,7 +108,14 @@ def drc_metadata_path(report_path: Path) -> Path:
 
 def write_drc_metadata(report_path: Path, *, schematic_parity: bool) -> Path:
     path = drc_metadata_path(report_path)
-    path.write_text(json.dumps({"schematic_parity": schematic_parity}, indent=2) + "\n", encoding="utf-8")
+    fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"schematic_parity": schematic_parity}, indent=2) + "\n")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
     return path
 
 
