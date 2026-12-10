@@ -973,6 +973,10 @@ def release(path: Path = PathArg, version: str = typer.Option("draft"), signoff:
                 missing_fabrication.append(key)
         if missing_fabrication:
             raise SurfaceError("invalid_state", "The signed gate report is missing fabrication artifacts: " + ", ".join(missing_fabrication))
+        manifest_value = (report_data.get("artifacts") or {}).get("manifest")
+        manifest = Path(manifest_value) if manifest_value else None
+        if manifest and manifest.exists() and manifest.is_file():
+            artifacts.append(manifest)
         result = build_release_package(artifacts, project.path / "order", name=version)
         return {**result, "version": version, "signoff": signoff.strip()}
 
