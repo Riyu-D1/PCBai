@@ -189,6 +189,8 @@ def generate_pin1_artifacts(
     states = rotation_states or {}
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
+    for stale in out.glob("pin1-*.svg"):
+        stale.unlink()
 
     fp_nodes: dict[str, list[Node]] = {}
     try:
