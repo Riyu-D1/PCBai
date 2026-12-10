@@ -829,7 +829,7 @@ def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Pa
     pcbai_dir = project / ".pcbai"
     pcbai_dir.mkdir(exist_ok=True)
     (pcbai_dir / "PLAN.md").write_text(
-        "# Goal\n\nAdd a sensor.\n\n# Open questions for human\n\n- 3.3 V or 5 V sensor footprint?\n\n# Decisions\n\n- none\n",
+        "# Goal\n\nAdd a sensor.\n\n# Open questions for human\n\n- 3.3 V or 5 V sensor footprint?\n-\n1.\n\n# Decisions\n\n- none\n",
         encoding="utf-8",
     )
     (pcbai_dir / "journal.jsonl").write_text(
