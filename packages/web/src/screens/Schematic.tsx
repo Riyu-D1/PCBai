@@ -85,9 +85,12 @@ export default function Schematic() {
         ? [{ type: "set_footprint", params: { ref: selectedRef, footprint: footprint.trim() } }]
         : []),
       ...(lcsc.trim() !== originalLcsc
-        ? [lcsc.trim()
-          ? { type: "assign_lcsc", params: { ref: selectedRef, lcsc: lcsc.trim() } }
-          : { type: "set_field", params: { ref: selectedRef, key: "LCSC", value: "" } }]
+        ? lcsc.trim()
+          ? [{ type: "assign_lcsc", params: { ref: selectedRef, lcsc: lcsc.trim() } }]
+          : [
+            { type: "set_field", params: { ref: selectedRef, key: "LCSC", value: "" } },
+            { type: "set_field", params: { ref: selectedRef, key: "LCSC Part #", value: "" } },
+          ]
         : []),
       ...(dnp !== originalDnp
         ? [{ type: "set_dnp", params: { ref: selectedRef, dnp } }]
