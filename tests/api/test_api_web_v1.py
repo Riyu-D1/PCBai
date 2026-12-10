@@ -440,6 +440,39 @@ def test_kicanvas_assets_are_public_and_contained(tmp_path: Path, monkeypatch) -
 
 
 
+
+
+def test_registered_drc_uses_selected_sibling_project(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "shared"
+    target.mkdir()
+    for stem in ("alpha", "zeta"):
+        for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro", "kicad_prl"):
+            src_file = source / f"fast-test.{suffix}"
+            if src_file.exists():
+                shutil.copyfile(src_file, target / f"{stem}.{suffix}")
+    opened = client.post("/projects/open", params={"path": str(target / "zeta.kicad_sch")}, headers=auth())
+    assert opened.status_code == 200, opened.text
+    seen: list[str] = []
+
+    class FakeKiCad:
+        def drc(self, pcb: Path, output: Path, schematic_parity: bool = False):
+            seen.append(pcb.name)
+            output.write_text(json.dumps({"source": pcb.name, "violations": [], "unconnected_items": [], "schematic_parity": []}), encoding="utf-8")
+            return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    fake = FakeKiCad()
+    import pcbai_api.app as api_app
+
+    monkeypatch.setattr(api_app.KiCadCli, "discover", lambda: fake)
+
+    response = client.post("/projects/zeta/drc", headers=auth())
+
+    assert response.status_code == 200, response.text
+    assert seen == ["zeta.kicad_pcb"]
+
+
 def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     project = tmp_path / "demo"
