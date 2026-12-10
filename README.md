@@ -8,7 +8,7 @@ PCBai is an orderability engine and agent toolkit for KiCad + JLCPCB. It reads a
 
 - Parses KiCad schematic and PCB S-expression files without making them a second source of truth.
 - Runs KiCad ERC/DRC through `kicad-cli` and adds JLCPCB-oriented orderability checks.
-- Maps BOM lines to LCSC parts through snapshot, fixture, or Open API providers.
+- Maps BOM lines to LCSC parts through the dated public snapshot by default; fixture data is tests-only, and the JLC Open API is optional when a user configures their own keys.
 - Produces JLCPCB-format BOM/CPL files and fabrication release packages.
 - Exposes the same engine through a CLI, an MCP stdio server, a local FastAPI server, and a local web app.
 - Provides agent skills for manager, hardware, coder, cost, firmware, and reviewer roles.
@@ -27,6 +27,7 @@ python3.12 -m venv .venv
 . .venv/bin/activate
 pip install -e packages/core -e packages/cli -e packages/mcp -e packages/api
 pcbai doctor
+pcbai parts update  # downloads hundreds of MB on first use
 pcbai init examples/my-board --name my-board
 pcbai check examples/my-board --json
 ```

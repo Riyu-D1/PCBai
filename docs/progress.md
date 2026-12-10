@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-10 07:15 UTC
+Last updated: 2026-12-10 08:55 UTC
 
 ## Run 2 baseline
 
@@ -19,11 +19,14 @@ Last updated: 2026-12-10 07:15 UTC
 
 - [x] A4 Basic-first parts, rotations, and package verification are implemented on branch `devin/run2-a4-parts-rotations`. Block defaults now prefer dated JLC fixture rows marked Basic/Preferred where possible, each selectable part records LCSC/MPN/library type/provider/date/source evidence in `block.yaml`, red is the LED default because it is Basic, and through-hole headers are DNP unless `params.assemble=true`. Regenerated ESP32 validation on 2026-12-10 reports strict KiCad **ERC errors 0 / DRC violations 0 / unconnected 0**; the only parity findings are the documented **89 `net_conflict` warnings**. Gate evidence for qty 5 is `ready_for_signoff`, unfitted 0, blocking 0, exactly **3 Extended BOM lines**, estimated fixture parts cost **$45.168**, and unchanged measured routing of **55 vias / 403 segments / 1903.947 mm / 0 unrouted**. Fast-test reports the same strict zero ERC/DRC/unconnected counts, 12 documented `net_conflict` warnings, exactly 1 Extended BOM line, and estimated fixture parts cost **$8.844** for qty 5. `rules/rotations.csv` imports Apache-2.0 Fabrication-Toolkit rows as community/unverified data only, records GPL-3.0 matthewlai provenance without copying it, supports exact human verification through `pcbai rotations verify`, and keeps visual cards unless a rule is human-verified. `pcbai parts verify-footprints` compares KiCad footprint pad count/pitch with cached keyless EasyEDA component geometry; a live endpoint smoke check for C14663 returned a 2-pad/1.4 mm-pitch match. Validation after regeneration: `pytest -q` **419 passed, 1 skipped**; ruff clean; mypy clean across 69 source files; web `pnpm test` **15 passed** and `pnpm build` passed. Nothing is hardware-proven.
 
+
+- [x] A5 snapshot-first parts data is implemented on branch `devin/run2-a5-snapshot-first-run`. `pcbai parts update` downloaded the real public Bouni/z2amiller `current-parts` snapshot on 2026-12-10 and validated **834,178 rows**, **842,219,520 bytes**, sha256 `2fbc5555fdeb684d99009a1f796c5937cb7d6f871b2e999aa5775c98036996e5`, publish date **2026-12-10**. Examples and new-project defaults no longer configure fixture providers; fixture SQL moved under `tests/fixtures/parts/` and CI explicitly injects it only for deterministic gates. CLI/MCP/API gate paths can bootstrap the snapshot on first use, with CLI `--no-download-parts` and a human-mode warning that the download is hundreds of MB. Gate cost strings now say `parts cost (snapshot YYYY-MM-DD)` whenever snapshot-backed. Snapshot rows older than 7 days produce `orderability_stale_snapshot`; `pcbai parts update --force` is the one-command refresh, and the web order gate has a refresh card/button. The refresh card was exercised in a real browser by temporarily ageing local provenance (it showed snapshot date 2026-11-01, age 39 days, and the refresh button); the provenance file was restored immediately afterward. `pcbai doctor` now reports snapshot provenance/age/size/hash plus JLC Open API key presence without contacting JLCPCB or claiming live access. Final local evidence commands: `pcbai gate run examples/esp32s3-usbc-breakout --boards 5 --json` with no fixture/snapshot environment override returned `ready_for_signoff`, 0 unfitted lines, exactly **3 Extended lines**, cost **$45.15** for qty 5, source `parts cost (snapshot 2026-12-10); snapshot-sqlite; supplier price tiers captured at snapshot time`, and no stale warning; the same fast-test command returned `ready_for_signoff`, 0 unfitted lines, exactly **1 Extended line**, and cost **$8.838** for qty 5 with the same snapshot date. Updated Playwright README evidence shows dated snapshot provenance in BOM rows and the dated cost string in the order gate. Validation: `pytest -q` **436 passed, 1 skipped**; `ruff check .` passed; `mypy` clean across 69 source files; web `pnpm test` **17 passed**; `pnpm build` passed. Nothing is hardware-proven and snapshot data is not live.
+
 ## Current status
 
 PCBai is still in early development and is **not** hardware-proven. The monorepo now contains a tested KiCad file/parser layer, design graph, broad invertible command journal, validators, parts providers/fit scoring, fabrication exporters, gate/signoff logic, release/pin-1 artifacts, deterministic fab-review parsing, pinmap export, deterministic project generation, tscircuit autorouting writeback plus optional external Freerouting fallback, an undoable external LCSC library importer, a FastAPI local API, a React web app with KiCanvas/3D/order-gate evidence, an official-MCP-SDK stdio server exposing the required tool names, a complete Typer command surface, and six agent-role skills.
 
-The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiCad with zero strict ERC/DRC violations, fitted against the labelled fixture parts database, and produces order artifacts. No board has been ordered, assembled, or powered.
+The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiCad with zero strict ERC/DRC violations, fitted against the dated public parts snapshot (`2026-12-10` in the local validation cache), and produces order artifacts. No board has been ordered, assembled, or powered.
 
 ## Environment verified here
 
@@ -46,9 +49,9 @@ The ESP32-S3 USB-C breakout example is generated, fully routed, validated by KiC
 - [x] Command system + journal + undo + git commit integration — property/footprint/component/wire/label/outline/zone/track/via commands are implemented with inverses; `route_net`, `import_lcsc_library`, and whole-project `generate_project` are also implemented as undoable command batches. Git commits are created only when the project root itself is the git worktree, so parent repositories are not swept into command commits
 - [x] kicad-cli wrapper for ERC, DRC, netlist, position, gerbers/drill, GLB, render, SVG
 - [x] Validators — ERC/DRC adapters, parity, DFM/review/BOM-CPL checks, package/rotation rules, and initial JLC orderability checks exist; depth still needs hardware review
-- [x] Parts providers and fit scoring — fixture, snapshot reader/update flow, Open API client adapter, package normalization, fit scoring, provenance, and wiped-snapshot guards exist; public Bouni snapshot downloads were checksum/row-count verified locally, but the example gate uses the labelled fixture database
+- [x] Parts providers and fit scoring — fixture, snapshot reader/update flow, Open API client adapter, package normalization, fit scoring, provenance, and wiped-snapshot guards exist; public Bouni snapshot downloads were checksum/row-count verified locally; after A5 the dated public snapshot is the default and fixture databases are tests/demos only
 - [x] Fab outputs — BOM/CPL/gerber helpers and a versioned release package with manifest/report copies exist and were produced for the ESP32-S3 example
-- [x] Gate — report, signoff, invalidation, stock blocking, artifact regeneration, pin-1 visual artifacts, missing-supplier findings, and project-configured provider selection exist; the example reached `ready_for_signoff` using fixture data
+- [x] Gate — report, signoff, invalidation, stock blocking, artifact regeneration, pin-1 visual artifacts, missing-supplier findings, and project-configured provider selection exist; the example reached `ready_for_signoff` using dated snapshot data
 - [x] Generation pipeline and block library — deterministic generation, placement, copper pours, autorouting, zone refill, and project-local symbol/footprint libraries implemented; dense explicit-size placement fails explicitly rather than writing known footprint/keepout overlap (ADR 0009)
 - [x] Pinmap extraction and `pins.h`/`BOARD.md` generation — ESP32 example exports 53 rows using real U3 pin numbers/names
 - [x] Fab review deterministic parser and draft reply — covered by MCP/API tests
@@ -126,7 +129,7 @@ It captured all nine files `docs/screenshots/web-01-projects.png` through `web-0
 - overview cards show 19/19 BOM lines fitted and gate `ready_for_signoff`;
 - schematic and board render through KiCanvas rather than fallback text;
 - 3D renders the exported GLB;
-- BOM rows are fitted with labelled fixture provenance;
+- BOM rows are fitted with dated snapshot provenance;
 - order gate shows pin-1 SVG artifacts for D1, D2, U1, U2, and U3.
 
 ## Review rounds already handled

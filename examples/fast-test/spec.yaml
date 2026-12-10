@@ -36,6 +36,3 @@ connections:
 constraints:
   fab: jlcpcb
   prefer_basic_parts: true
-parts:
-  provider: fixture
-  database: fixture-parts.sqlite

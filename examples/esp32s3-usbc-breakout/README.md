@@ -7,24 +7,16 @@ This is a generated KiCad 10 project. It is a draft example, not a validated har
 - `spec.yaml` — input contract for generation.
 - `esp32s3-usbc-breakout.kicad_sch` / `.kicad_pcb` — generated, fully routed project.
 - `pcbai.kicad_sym`, `pcbai.pretty/`, `sym-lib-table`, `fp-lib-table` — project-local KiCad libraries used by the generated files.
-- `fixture-parts.sql` — a small labelled fixture subset copied from the public Bouni/JLCPCB parts snapshot fetched on 2026-12-09. It is not live stock or pricing.
 
-## Rebuild the fixture database
+## Parts data
 
-The SQLite database itself is intentionally not committed. Build it with Python:
+Parts data comes from the dated public Bouni `kicad-jlcpcb-tools` snapshot, not a fixture default. Download or refresh it with:
 
 ```bash
-python3 - <<'PY'
-import sqlite3
-sql = open('fixture-parts.sql').read()
-conn = sqlite3.connect('fixture-parts.sqlite')
-conn.executescript(sql)
-conn.commit()
-conn.close()
-PY
+pcbai parts update --force
 ```
 
-Then the gate can use the fixture provider configured in `pcbai.yaml`:
+Then run the gate:
 
 ```bash
 pcbai gate run examples/esp32s3-usbc-breakout
@@ -36,5 +28,4 @@ On 2026-12-10, KiCad 10.0.8 strict validation reported ERC violations: 0, DRC vi
 
 ## Part-selection snapshot
 
-On 2026-12-10 the generated fixture-backed BOM was refitted after Basic/Preferred-first block selection. PCBai's gate reported exactly 3 Extended BOM lines, 0 unfitted lines, 0 blocking findings, and an estimated fixture parts cost of $45.168 for quantity 5. The Extended lines are the ESP32-S3-WROOM module, USB-C connector, and green indicator LED; this meets the run-2 target but still requires human review. Through-hole headers are generated DNP by default unless `params.assemble=true` is set in the spec. Rotation corrections for U1 and U2 are community/unverified and do not remove the visual orientation check.
-
+Gate validation on 2026-12-10 used the Bouni `current-parts` snapshot published 2026-12-10 (834,178 rows, sha256 `2fbc5555fdeb684d99009a1f796c5937cb7d6f871b2e999aa5775c98036996e5` as downloaded here). It reported exactly 3 Extended BOM lines, 0 unfitted lines, 0 blocking findings, and an estimated parts cost of $45.15 for quantity 5 (`parts cost (snapshot 2026-12-10)`). The Extended lines are the ESP32-S3-WROOM module, USB-C connector, and tactile switches. Through-hole headers are generated DNP by default unless `params.assemble=true` is set in the spec. Rotation corrections for U1 and U2 are community/unverified and do not remove the visual orientation check.

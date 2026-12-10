@@ -39,9 +39,5 @@ spec:
   constraints:
     fab: jlcpcb
     prefer_basic_parts: true
-  parts: &id001
-    provider: fixture
-    database: fixture-parts.sqlite
 generated: true
 generator: pcbai_core.gen
-parts: *id001
