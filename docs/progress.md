@@ -148,6 +148,7 @@ Open stack:
 9. [PR #12](https://github.com/Riyu-D1/PCBai/pull/12) — third-party KiCad import validation.
 10. [PR #13](https://github.com/Riyu-D1/PCBai/pull/13) — restricted describe-to-board gallery, README/licensing/provenance surface.
 11. [PR #14](https://github.com/Riyu-D1/PCBai/pull/14) — web component insertion, project-wide find, shortcuts, KiCad path reveal, and file-watch correction.
+12. [PR #15](https://github.com/Riyu-D1/PCBai/pull/15) — restricted agent host setup/README surface, role plugin packaging, and Agents coordination screen.
 
 None of A1-B4 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
