@@ -222,6 +222,13 @@ class TestBlocks:
         assert by_pin["3"] == ("net", "dp")
         assert by_pin["5"] == ("power", "+5V")
 
+    def test_lipo_protection_cell_and_output_negative_are_on_opposite_fet_sides(self):
+        exp = expand_block("lipo_charger_protect", "chg", {})
+        assert exp.ports["B-"] == [(2, "3")]
+        assert exp.ports["OUT-"] == [(2, "6")]
+        assert exp.ports["B-"] != exp.ports["OUT-"]
+        assert "cell-side pack negative" in exp.warnings[0]
+
     def test_esp32_gpio_count(self):
         exp = expand_block("esp32s3_wroom1", "mcu", {})
         # module + 2 decoupling caps + EN pullup + EN cap
