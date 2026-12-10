@@ -17,6 +17,7 @@ import secrets
 import shlex
 import subprocess
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -24,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from fastapi import Body, FastAPI, Query, Request
+from fastapi import Body, FastAPI, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pcbai_core.fab.threed import footprint_model_report
 from pcbai_core.graph.build import build_design_graph
@@ -273,7 +274,7 @@ class BearerTokenMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
-        if path in {"/health", "/auth/session"}:
+        if path in {"/health", "/auth/session", "/", "/app"} or path.startswith(("/app/", "/assets/")):
             await self.app(scope, receive, send)
             return
         headers = {k.decode("latin1").lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
@@ -307,6 +308,46 @@ async def create_auth_session(request: Request) -> JSONResponse:
     if not token_matches(str(body.get("token", ""))):
         return JSONResponse(err("unauthorized", "Invalid PCBai API token."), status_code=401)
     return JSONResponse(ok({"authenticated": True}))
+
+
+def web_dist_dir() -> Path:
+    return Path(__file__).resolve().parents[3] / "packages" / "web" / "dist"
+
+
+def web_index_file() -> Path | None:
+    index = web_dist_dir() / "index.html"
+    return index if index.is_file() else None
+
+
+@app.get("/", include_in_schema=False)
+def web_root() -> Response:
+    index = web_index_file()
+    if index is None:
+        return JSONResponse(err("not_found", "The web app is not built; run pnpm --filter @pcbai/web build."), status_code=404)
+    return FileResponse(index)
+
+
+@app.get("/app", include_in_schema=False)
+@app.get("/app/{asset_path:path}", include_in_schema=False)
+def web_app(asset_path: str = "") -> Response:
+    del asset_path
+    index = web_index_file()
+    if index is None:
+        return JSONResponse(err("not_found", "The web app is not built; run pnpm --filter @pcbai/web build."), status_code=404)
+    return FileResponse(index)
+
+
+@app.get("/assets/{asset_path:path}", include_in_schema=False)
+def web_asset(asset_path: str) -> Response:
+    root = (web_dist_dir() / "assets").resolve()
+    target = (root / asset_path).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return JSONResponse(err("not_found", "Unknown web asset."), status_code=404)
+    if not target.is_file():
+        return JSONResponse(err("not_found", "Unknown web asset."), status_code=404)
+    return FileResponse(target)
 
 
 @app.get("/health")
@@ -1490,18 +1531,27 @@ def _watch_signature(p: Project) -> str:
 
 
 @app.get("/projects/{key}/events")
-async def registered_project_events(key: str) -> StreamingResponse:
+async def registered_project_events(key: str, request: Request) -> StreamingResponse:
     p = project_from_key(key)
 
     async def stream() -> AsyncIterator[str]:
         last = _watch_signature(p)
+        last_write = time.monotonic()
         yield "event: connected\ndata: {}\n\n"
         while True:
+            if await request.is_disconnected():
+                break
             signature = _watch_signature(p)
             if signature != last:
                 payload = json.dumps({"signature": signature, "at": datetime.now(timezone.utc).isoformat()})
                 yield f"event: project-change\ndata: {payload}\n\n"
                 last = signature
+                last_write = time.monotonic()
+            elif time.monotonic() - last_write >= 10:
+                # Idle streams otherwise never write, so closed browser tabs can
+                # leave one polling task per opened project alive indefinitely.
+                yield ": heartbeat\n\n"
+                last_write = time.monotonic()
             await asyncio.sleep(1.0)
 
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})

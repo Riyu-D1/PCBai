@@ -35,6 +35,16 @@ pcbai check examples/my-board --json
 
 KiCad 10 is required for ERC/DRC/exports. Set `PCBAI_KICAD_CLI` if `kicad-cli` is not on `PATH`.
 
+For the local web app:
+
+```bash
+pnpm install
+pnpm --filter @pcbai/web build
+pcbai serve
+```
+
+`pcbai serve` prints one local `/app/` URL with the bearer token embedded. Static UI files are unauthenticated; every project/API/file request still requires the token.
+
 For the MCP server:
 
 ```bash

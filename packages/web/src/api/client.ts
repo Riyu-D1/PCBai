@@ -31,7 +31,8 @@ export class ApiUnavailable extends Error {
   }
 }
 
-const BASE = "/api";
+const sameOriginApp = window.location.pathname === "/app" || window.location.pathname.startsWith("/app/");
+const BASE = sameOriginApp ? "" : "/api";
 const TOKEN_KEY = "pcbai-api-token";
 
 export function storedToken(): string | null {
