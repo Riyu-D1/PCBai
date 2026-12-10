@@ -469,6 +469,34 @@ pcbai release /tmp/pcbai-evidence/demo --signoff "Doc Human" --json
 
 Release additionally requires existing signed gate artifacts.
 
+## Human-recorded project events
+
+A validation-only temporary project was used; no upload, payment, order, or hardware event occurred. Actual command:
+
+```bash
+pcbai events add dfm_preview_checked /tmp/pcbai-event-evidence --note "validation copy only; no upload, payment, or order" --json
+```
+
+Actual output:
+
+```json
+{
+  "data": {
+    "event": {
+      "at": "2026-12-10T22:16:22+00:00",
+      "note": "validation copy only; no upload, payment, or order",
+      "recorded_by": "human",
+      "type": "dfm_preview_checked"
+    },
+    "pcbai_yaml": "/tmp/pcbai-event-evidence/pcbai.yaml",
+    "readme": "/tmp/pcbai-event-evidence/README.md"
+  },
+  "ok": true
+}
+```
+
+Use `ordered`, `received`, `powered`, or `working` only after the corresponding physical/commercial event has actually happened. `dfm_preview_checked` records a human's observed fab-preview outcome only and never implies ordering or hardware evidence.
+
 ## Pinmap and fabrication review
 
 Actual command:
