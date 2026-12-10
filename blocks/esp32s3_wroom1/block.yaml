@@ -20,23 +20,57 @@ parts:
 - role: module
   value: ESP32-S3-WROOM-1
   footprint: ESP32-S3-WROOM-1
-  lcsc: null
+  lcsc: C2913201
   datasheet: https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf
+  mpn: ESP32-S3-WROOM-1-N8R8
+  library_type: Extended
+  evidence:
+    provider: EasyEDA public component endpoint (unofficial)
+    fetched_at: '2026-12-10'
+    source_url: https://easyeda.com/api/products/C2913201/components
 - role: decoupling
   value: 100nF
   footprint: C_0603_1608Metric
   package: '0603'
+  lcsc: C14663
+  mpn: CC0603KRX7R9BB104
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-09'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
 - role: bulk
   value: 10uF
   footprint: C_0603_1608Metric
   package: '0603'
+  lcsc: C19702
+  mpn: CL10A106KP8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-09'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
 - role: en_pullup
   value: 10k
   footprint: R_0603_1608Metric
   package: '0603'
+  lcsc: C25804
+  mpn: 0603WAF1002T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-09'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
 - role: en_rc
   value: 1uF
   footprint: C_0603_1608Metric
   package: '0603'
+  lcsc: C15849
+  mpn: CL10A105KB8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-09'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
 rationale: standard dev-board support circuitry for the S3 module per Espressif hardware
   design guidelines
