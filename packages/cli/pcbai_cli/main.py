@@ -963,13 +963,16 @@ def release(path: Path = PathArg, version: str = typer.Option("draft"), signoff:
         signoff_path = report_path.with_suffix(".signoff.json")
         if signoff_path.exists():
             artifacts.append(signoff_path)
-        for value in (report_data.get("artifacts") or {}).values():
-            if value:
-                artifact = Path(value)
-                if artifact.exists() and artifact.is_file():
-                    artifacts.append(artifact)
-        if len(artifacts) == 1:
-            raise SurfaceError("invalid_state", "The signed gate report references no existing fabrication artifacts.")
+        missing_fabrication: list[str] = []
+        for key in ("gerbers_zip", "bom_csv", "cpl_csv"):
+            value = (report_data.get("artifacts") or {}).get(key)
+            artifact = Path(value) if value else None
+            if artifact and artifact.exists() and artifact.is_file():
+                artifacts.append(artifact)
+            else:
+                missing_fabrication.append(key)
+        if missing_fabrication:
+            raise SurfaceError("invalid_state", "The signed gate report is missing fabrication artifacts: " + ", ".join(missing_fabrication))
         result = build_release_package(artifacts, project.path / "order", name=version)
         return {**result, "version": version, "signoff": signoff.strip()}
 

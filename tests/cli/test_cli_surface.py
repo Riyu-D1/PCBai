@@ -350,6 +350,29 @@ def test_gate_sign_and_release_when_kicad_cli_available(tmp_path: Path) -> None:
 
 @pytest.mark.integration
 @pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
+def test_release_rejects_signed_report_when_fabrication_files_are_missing(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    configure_fixture(project, make_fixture_db(tmp_path))
+
+    result = runner.invoke(app, ["gate", "run", str(project), "--json"])
+    assert result.exit_code == 0, result.output
+    report_path = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report_data = json.loads(report_path.read_text(encoding="utf-8"))
+    for value in (report_data.get("artifacts") or {}).values():
+        if value and Path(value).is_file() and not str(value).endswith("manifest.json"):
+            Path(value).unlink()
+
+    result = runner.invoke(app, ["gate", "sign", str(project), "--name", "CLI Test Human", "--json"])
+    assert result.exit_code == 0, result.output
+
+    result = runner.invoke(app, ["release", str(project), "--signoff", "CLI Test Human", "--json"])
+    assert result.exit_code != 0
+    assert "missing fabrication artifacts" in result.output
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
 def test_kicad_commands_report_external_backend(tmp_path: Path) -> None:
     runner = CliRunner()
     project = make_project(tmp_path)
