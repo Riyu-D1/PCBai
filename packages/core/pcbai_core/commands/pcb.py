@@ -186,7 +186,14 @@ class RefillZonesCommand(BaseCommand):
         encoded = self.inverse.get("pcb_bytes_b64")
         if isinstance(encoded, str):
             post_hash = self.inverse.get("post_pcb_semantic_sha256")
-            if isinstance(post_hash, str) and _pcb_semantic_sha256(project.pcb_path) != post_hash:
+            legacy_post_hash = self.inverse.get("post_pcb_sha256")
+            if isinstance(post_hash, str):
+                changed = _pcb_semantic_sha256(project.pcb_path) != post_hash
+            elif isinstance(legacy_post_hash, str):
+                changed = hashlib.sha256(project.pcb_path.read_bytes()).hexdigest() != legacy_post_hash
+            else:
+                raise CommandError("refill inverse cannot verify the post-refill PCB state; refusing undo")
+            if changed:
                 raise CommandError(
                     "PCB changed since refill; refusing undo because byte-exact restoration would discard later unjournaled edits"
                 )
