@@ -71,6 +71,15 @@ describe("KiCanvasEmbed viewer bridge", () => {
     expect(onSelectRef).toHaveBeenCalledWith("U1");
   });
 
+  it("falls back to interactive objects when board outline zoom is empty", async () => {
+    fakeViewers.board.zoom_to_board.mockImplementation(() => {
+      fakeViewers.board.viewport.camera.bbox = { w: 0, h: 0 };
+    });
+    render(<KiCanvasEmbed kind="board" src="/board" />);
+
+    await waitFor(() => expect(fakeViewers.board.viewport.camera.bbox).toEqual({ w: 100, h: 50, amount: 8 }), { timeout: 1000 });
+  });
+
   it("fits schematic object bounds rather than the worksheet", async () => {
     render(<KiCanvasEmbed kind="schematic" src="/schematic" selectedRef={null} />);
 
