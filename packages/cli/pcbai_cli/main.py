@@ -711,6 +711,8 @@ def gate_report_export(path: Path = PathArg, output: Path | None = typer.Option(
         target = output or report_path.with_suffix(suffix)
         if not target.is_absolute():
             target = project.path / target
+        if target.resolve() == report_path.resolve():
+            raise SurfaceError("invalid_arguments", "--output must not overwrite the gate report JSON input")
         target.parent.mkdir(parents=True, exist_ok=True)
         text = render_gate_report_html(gate_report, pin1_link_prefix=standalone_pin1_link_prefix(gate_report)) if fmt == "html" else render_gate_report_md(gate_report)
         target.write_text(text, encoding="utf-8")
