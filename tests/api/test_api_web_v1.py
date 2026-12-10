@@ -424,6 +424,29 @@ def test_schematic_files_endpoint_normalizes_sheet_paths_for_kicanvas(tmp_path: 
     assert full_path in (project / "demo.kicad_sch").read_text(encoding="utf-8")
 
 
+def test_settings_status_reports_local_configuration_without_secrets(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    monkeypatch.setenv("PCBAI_LLM_BASE_URL", "https://llm.example/v1")
+    monkeypatch.setenv("PCBAI_LLM_API_KEY", "secret-test-key")
+    monkeypatch.setenv("JLCPCB_APP_ID", "app")
+    monkeypatch.delenv("JLCPCB_ACCESS_KEY", raising=False)
+    monkeypatch.delenv("JLCPCB_SECRET_KEY", raising=False)
+
+    response = client.get("/settings/status", headers=auth())
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["edition"] == "community"
+    assert data["kicad"]["available"] is True
+    assert data["llm"]["configured"] is True
+    assert data["llm"]["base_url"] == "https://llm.example/v1"
+    assert "secret-test-key" not in response.text
+    assert data["jlc_api"]["configured"] is False
+    assert data["jlc_api"]["app_id"] is True
+    assert data["telemetry"] == {"enabled": False, "mode": "off"}
+    assert "parts_snapshot" in data
+
+
 def test_parts_snapshot_status_and_refresh_endpoints(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     cache = tmp_path / "cache"
