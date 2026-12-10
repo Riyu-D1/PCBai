@@ -169,7 +169,7 @@ export default function Board() {
     <div>
       <h1>Board</h1>
       <div className="split-view">
-        <div>
+        <div className="viewer-column">
           <KiCanvasEmbed
             key={viewerVersion}
             kind="board"

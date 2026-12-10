@@ -232,7 +232,7 @@ export default function ThreeD() {
         <EmptyState title="3D model failed to load" hint={error ?? "unknown loader error"} />
       ) : (
         <div className="split-view">
-          <div>
+          <div className="viewer-column">
             <div className="button-row">
               <button type="button" onClick={() => preset("top")}>Top</button>
               <button type="button" onClick={() => preset("bottom")}>Bottom</button>
