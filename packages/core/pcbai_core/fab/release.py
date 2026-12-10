@@ -300,6 +300,7 @@ _OPTIONAL_JLC_LAYERS = ("F_Paste", "B_Paste")
 _DRILL_EXTENSIONS = {".drl", ".xln", ".nc"}
 _BOM_HEADER = ["Comment", "Designator", "Footprint", "LCSC Part #"]
 _CPL_HEADER = ["Designator", "Mid X", "Mid Y", "Layer", "Rotation"]
+_MAX_INNER_COPPER_LAYER = 64
 
 
 def _normalized_gerber_name(name: str) -> str:
@@ -354,9 +355,12 @@ def validate_jlc_gerber_zip(zip_path: str | Path) -> dict[str, object]:
     if missing:
         errors.append("missing required Gerber layers: " + ", ".join(missing))
     inner_numbers = sorted(int(layer[2:-3]) for layer in layers if layer.startswith("In") and layer.endswith("_Cu"))
-    for expected in range(1, (inner_numbers[-1] if inner_numbers else 0) + 1):
-        if expected not in inner_numbers:
-            errors.append(f"missing inner copper layer In{expected}_Cu")
+    if inner_numbers and inner_numbers[-1] > _MAX_INNER_COPPER_LAYER:
+        errors.append(f"inner copper layer numbers must not exceed {_MAX_INNER_COPPER_LAYER}")
+    else:
+        for expected in range(1, (inner_numbers[-1] if inner_numbers else 0) + 1):
+            if expected not in inner_numbers:
+                errors.append(f"missing inner copper layer In{expected}_Cu")
     if not drills:
         errors.append("missing Excellon drill file")
     if stray:

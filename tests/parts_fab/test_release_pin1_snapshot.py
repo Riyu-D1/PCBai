@@ -491,6 +491,17 @@ def test_validate_jlc_release_accepts_exact_upload_set(tmp_path):
     assert zip_check["drill_files"] == ["demo.drl"]
 
 
+def test_validate_jlc_release_caps_inner_layer_validation(tmp_path):
+    zip_path = _write_valid_upload_set(tmp_path / "release")
+    with zipfile.ZipFile(zip_path, "a") as zf:
+        zf.writestr("demo-In999999999_Cu.gbr", "G04 fixture\n")
+
+    result = validate_jlc_gerber_zip(zip_path)
+
+    assert result["ok"] is False
+    assert result["errors"] == ["inner copper layer numbers must not exceed 64"]
+
+
 def test_validate_jlc_release_rejects_missing_layers_drill_and_strays(tmp_path):
     directory = tmp_path / "release"
     directory.mkdir()
