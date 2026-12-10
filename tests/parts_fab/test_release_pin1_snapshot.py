@@ -469,6 +469,14 @@ def _write_valid_upload_set(directory: Path) -> Path:
     return zip_path
 
 
+def test_jlc_plot_layer_uses_filename_suffix_not_project_prefix():
+    from pcbai_core.fab.release import jlc_plot_layer
+
+    assert jlc_plot_layer("my_F_Cu_clone-B_Cu.gbl") == "B_Cu"
+    assert jlc_plot_layer("my_F_Cu_clone-In2_Cu.gbr") == "In2_Cu"
+    assert jlc_plot_layer("demo-Edge_Cuts.gm1") == "Edge_Cuts"
+
+
 def test_validate_jlc_release_accepts_exact_upload_set(tmp_path):
     zip_path = _write_valid_upload_set(tmp_path / "release")
     result = validate_jlc_release(tmp_path / "release")
