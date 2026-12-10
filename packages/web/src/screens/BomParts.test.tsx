@@ -82,6 +82,21 @@ describe("BomParts screen", () => {
     expect(screen.getByText(/fixture provenance/)).toBeInTheDocument();
   });
 
+
+  it("labels snapshot prices with the snapshot date", async () => {
+    const snapshotLine: BomLine = {
+      ...fittedLine,
+      part: {
+        ...fittedLine.part!,
+        source: { provider: "snapshot-sqlite", fetched_at: "2026-12-10T06:31:26Z", url: null, snapshot_date: "2026-12-10", fixture: false },
+      },
+    };
+    vi.mocked(api.getBom).mockResolvedValue([snapshotLine]);
+    renderScreen();
+    await waitFor(() => expect(screen.getByText("R1, R2")).toBeInTheDocument());
+    expect(screen.getByText(/snapshot-sqlite · snapshot 2026-12-10/)).toBeInTheDocument();
+  });
+
   it("shows an empty state when there is no BOM", async () => {
     vi.mocked(api.getBom).mockResolvedValue([]);
     renderScreen();

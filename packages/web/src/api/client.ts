@@ -9,6 +9,7 @@ import type {
   FabReviewFinding,
   GateReport,
   JournalEntry,
+  SnapshotStatus,
   Project,
   ValidationReport,
 } from "./types";
@@ -125,6 +126,12 @@ export const api = {
     request<GateReport>(`/projects/${encodeURIComponent(name)}/gate/run`, {
       method: "POST",
       body: JSON.stringify({ boards, margin }),
+    }),
+  getSnapshotStatus: () => request<SnapshotStatus>("/parts/snapshot"),
+  refreshSnapshot: () =>
+    request<{ snapshot: string; row_count: number; published_at: string | null }>("/parts/snapshot/refresh", {
+      method: "POST",
+      body: "{}",
     }),
   getFabReview: (name: string, notes: string) =>
     request<FabReviewFinding[]>(
