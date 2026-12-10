@@ -72,10 +72,27 @@ def require_spec_board_connectivity(design: ExpandedDesign, graph: DesignGraph) 
             if pin.component_ref in refs:
                 actual[(pin.component_ref, pin.number)] = net.name
 
+    interchangeable_esd: set[tuple[str, str]] = set()
+    for comp in design.components:
+        if comp.lib_id != "pcbai:ESD_Array_4CH":
+            continue
+        pin1 = (comp.ref, "1")
+        pin3 = (comp.ref, "3")
+        # USBLC6 pins 1 and 3 are interchangeable I/O channels. Run-1 boards
+        # used the opposite channel order; either order is the same circuit
+        # electrically, so do not orphan those generated projects when the
+        # deterministic block improves its schematic wire order.
+        if (
+            expected.get(pin1) != expected.get(pin3)
+            and actual.get(pin1) == expected.get(pin3)
+            and actual.get(pin3) == expected.get(pin1)
+        ):
+            interchangeable_esd.update((pin1, pin3))
+
     mismatches = [
         (ref, pin, net, actual.get((ref, pin)))
         for (ref, pin), net in expected.items()
-        if actual.get((ref, pin)) != net
+        if actual.get((ref, pin)) != net and (ref, pin) not in interchangeable_esd
     ]
     unexpected = [
         (ref, pin, net)

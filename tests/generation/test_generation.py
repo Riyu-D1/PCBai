@@ -21,7 +21,9 @@ from pcbai_core.gen import (
     validate_spec_text,
 )
 from pcbai_core.gen.pcb import Placement, embed_footprint, plan_placement
+from pcbai_core.gen.pipeline import require_spec_board_connectivity
 from pcbai_core.gen.symbols import load_footprint
+from pcbai_core.models import DesignGraph, Net, Pin
 
 KICAD_CLI = shutil.which("kicad-cli")
 integration = pytest.mark.skipif(KICAD_CLI is None, reason="kicad-cli not installed")
@@ -201,6 +203,30 @@ class TestBlocks:
         power_conns = [c for c in exp.conns if c.endpoint[0] == "power"]
         assert any(c.endpoint == ("power", "GND") for c in power_conns)
         assert "IO1" in exp.ports
+
+    def test_legacy_esd_channel_order_remains_reroutable(self):
+        spec, errors = validate_spec(base_spec())
+        assert errors == []
+        assert spec is not None
+        design = expand_spec(spec)
+        esd = next(comp for comp in design.components if comp.lib_id == "pcbai:ESD_Array_4CH")
+        pin1 = (esd.ref, "1")
+        pin3 = (esd.ref, "3")
+        nets: dict[str, Net] = {}
+        for (ref, number), net_name in design.pin_net.items():
+            actual_name = net_name
+            if (ref, number) == pin1:
+                actual_name = design.pin_net[pin3]
+            elif (ref, number) == pin3:
+                actual_name = design.pin_net[pin1]
+            net = nets.setdefault(actual_name, Net(name=actual_name))
+            net.pins.append(Pin(component_ref=ref, number=number, net=actual_name))
+
+        require_spec_board_connectivity(design, DesignGraph(nets=nets))
+
+        nets[design.pin_net[pin1]].pins = [pin for pin in nets[design.pin_net[pin1]].pins if pin.component_ref != "J1"]
+        with pytest.raises(ValueError, match="does not match the selected board connectivity"):
+            require_spec_board_connectivity(design, DesignGraph(nets=nets))
 
 
 # ---------------------------------------------------------------------------
