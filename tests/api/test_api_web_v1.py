@@ -49,12 +49,13 @@ def test_commands_apply_and_undo_through_api(tmp_path: Path, monkeypatch) -> Non
     assert response.status_code == 200, response.text
     assert response.json()["data"]["applied"] == 1
     assert '(property "Value" "4k7"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert '(property "Value" "4k7"' in (project / "demo.kicad_pcb").read_text(encoding="utf-8")
 
     response = client.post(f"/projects/{key}/undo", json={"actor": "human", "n": 1}, headers=auth())
     assert response.status_code == 200, response.text
     assert '(property "Value" "10k"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
     journal = client.get(f"/projects/{key}/journal", headers=auth()).json()["data"]
-    assert [entry["command"]["type"] for entry in journal] == ["set_symbol_property", "undo"]
+    assert [entry["command"]["type"] for entry in journal] == ["set_value", "undo"]
 
 
 def test_commands_reject_multi_project_directories_instead_of_editing_wrong_board(tmp_path: Path, monkeypatch) -> None:
