@@ -9,6 +9,7 @@ from pcbai_core.commands import (
     CommandError,
     FlipFootprintCommand,
     MoveFootprintCommand,
+    SetFieldCommand,
     SetSymbolPropertyCommand,
     apply_command,
     read_journal,
@@ -336,3 +337,23 @@ def test_flip_footprint_matches_kicad_embedded_zone_semantics(tmp_path):
     root = parse_file(pcb_path)[0]
     fp = next(node for node in children(root, "footprint") if "ESP32-S3-WROOM-1" in str(node[1]))
     assert str(first_child(fp, "layer")[1]) == "F.Cu"
+
+
+
+def test_set_field_updates_split_units_across_hierarchy_and_restores_each(project_dir):
+    root = project_dir
+    root_path = root / "demo.kicad_sch"
+    root_text = root_path.read_text(encoding="utf-8")
+    sheet = '  (sheet (at 10 10) (size 20 20) (uuid 22222222-2222-2222-2222-222222222222)\n    (property "Sheetname" "child" (at 10 10 0) (effects (font (size 1.27 1.27))))\n    (property "Sheetfile" "demo-child.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27)))))\n'
+    root_path.write_text(root_text.rstrip()[:-1] + "\n" + sheet + ")\n", encoding="utf-8")
+    child_text = '(kicad_sch (version 20260206) (generator pcbai-test) (uuid 33333333-3333-3333-3333-333333333333)\n  (symbol (lib_id "Device:R") (at 20 20 0) (unit 1)\n    (property "Reference" "R1" (at 20 20 0))\n    (property "Value" "5.1k" (at 20 21 0))\n    (uuid 44444444-4444-4444-4444-444444444444))\n)\n'
+    (root / "demo-child.kicad_sch").write_text(child_text, encoding="utf-8")
+
+    apply_command(root, SetFieldCommand("R1", "Value", "4.7k"))
+    assert '(property "Value" "4.7k"' in root_path.read_text(encoding="utf-8")
+    assert '(property "Value" "4.7k"' in (root / "demo-child.kicad_sch").read_text(encoding="utf-8")
+    assert '(property "Value" "4.7k"' in (root / "demo.kicad_pcb").read_text(encoding="utf-8")
+
+    undo_last(root)
+    assert '(property "Value" "10k"' in root_path.read_text(encoding="utf-8")
+    assert '(property "Value" "5.1k"' in (root / "demo-child.kicad_sch").read_text(encoding="utf-8")
