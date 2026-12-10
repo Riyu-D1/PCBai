@@ -23,6 +23,7 @@ from .base import (
     num,
     q,
     remove_by_uuid,
+    require_annotated_reference,
     restore_symbol_property_units,
     serialize_node,
     set_property,
@@ -158,6 +159,7 @@ class SetFieldCommand(BaseCommand):
         return project, sch_path, sch_parsed, pcb_parsed, sch_root, pcb_root
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
+        require_annotated_reference(self.ref)
         project, _, _, _, _, pcb_root = self._load(root)
         units = symbol_property_units_inverse(project, self.ref, self.key)
         fp = find_footprint(pcb_root, self.ref)
