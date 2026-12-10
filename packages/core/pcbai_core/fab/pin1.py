@@ -113,7 +113,13 @@ def render_pin1_svg(
     width_mm = max_x - min_x
     height_mm = max_y - min_y
     title = f"{ref} {value} — {footprint}"
-    correction_width = 72 * 6 + 12
+    if correction_status == "verified":
+        correction = f"rotation correction {rotation_correction_deg:+.0f}° — human verified"
+    elif correction_status == "community":
+        correction = f"rotation correction {rotation_correction_deg:+.0f}° — community, UNVERIFIED"
+    else:
+        correction = "NO rotation correction on file — verify orientation visually"
+    correction_width = (len("red = pad/pin 1. ") + len(correction)) * 7 + 12
     title_width = len(title) * 8 + 12
     width_px = max(width_mm * _PAD_MM_TO_PX, 120, title_width, correction_width)
     height_px = max(height_mm * _PAD_MM_TO_PX, 150)
@@ -158,12 +164,6 @@ def render_pin1_svg(
             f'font-size="8" text-anchor="middle">{escape(str(pad["number"]))}</text>'
         )
     label_y = height_px - 8
-    if correction_status == "verified":
-        correction = f"rotation correction {rotation_correction_deg:+.0f}° — human verified"
-    elif correction_status == "community":
-        correction = f"rotation correction {rotation_correction_deg:+.0f}° — community, UNVERIFIED"
-    else:
-        correction = "NO rotation correction on file — verify orientation visually"
     parts.append(
         f'<text x="6" y="{label_y:.0f}" fill="#ffdd57" font-family="monospace" font-size="10">'
         f"red = pad/pin 1. {correction}</text>"
