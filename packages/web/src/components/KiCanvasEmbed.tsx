@@ -10,6 +10,12 @@ import { storedToken } from "../api/client";
 interface Props {
   kind: "schematic" | "board";
   src: string;
+  filesSrc?: string;
+}
+
+interface ViewerFile {
+  name: string;
+  content: string;
 }
 
 const KICANVAS_SCRIPT = "/kicanvas/kicanvas.js";
@@ -47,7 +53,7 @@ function loadScript(url: string): Promise<void> {
   });
 }
 
-export default function KiCanvasEmbed({ kind, src }: Props) {
+export default function KiCanvasEmbed({ kind, src, filesSrc }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">(
     "loading",
@@ -60,17 +66,32 @@ export default function KiCanvasEmbed({ kind, src }: Props) {
         await loadScript(KICANVAS_SCRIPT);
         if (cancelled || !hostRef.current) return;
         const token = storedToken();
-        const asset = await fetch(src, {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        });
-        if (!asset.ok) throw new Error("asset load failed");
-        const text = await asset.text();
+        const authHeaders = token ? { Authorization: `Bearer ${token}` } : undefined;
+        let files: ViewerFile[];
+        if (kind === "schematic" && filesSrc) {
+          const asset = await fetch(filesSrc, { headers: authHeaders });
+          if (!asset.ok) throw new Error("asset load failed");
+          const payload = await asset.json();
+          files = payload?.data?.files;
+          if (!Array.isArray(files) || files.length === 0) throw new Error("schematic file list is empty");
+        } else {
+          const asset = await fetch(src, { headers: authHeaders });
+          if (!asset.ok) throw new Error("asset load failed");
+          files = [
+            {
+              name: kind === "schematic" ? "project.kicad_sch" : "project.kicad_pcb",
+              content: await asset.text(),
+            },
+          ];
+        }
         const embed = document.createElement("kicanvas-embed");
         embed.setAttribute("controls", "basic");
-        const source = document.createElement("kicanvas-source");
-        source.setAttribute("name", kind === "schematic" ? "project.kicad_sch" : "project.kicad_pcb");
-        source.textContent = text;
-        embed.appendChild(source);
+        for (const file of files) {
+          const source = document.createElement("kicanvas-source");
+          source.setAttribute("name", file.name);
+          source.textContent = file.content;
+          embed.appendChild(source);
+        }
         embed.style.width = "100%";
         embed.style.height = "100%";
         hostRef.current.innerHTML = "";
@@ -83,7 +104,7 @@ export default function KiCanvasEmbed({ kind, src }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [src]);
+  }, [src, filesSrc]);
 
   if (status === "unavailable") {
     return (
