@@ -35,6 +35,15 @@ def make_fixture_db(tmp_path: Path) -> Path:
     return db
 
 
+def make_snapshot_db(path: Path, rows: int = 10_000) -> None:
+    fixture_path = Path(__file__).parents[1] / "parts_fab" / "test_release_pin1_snapshot.py"
+    spec = importlib.util.spec_from_file_location("snapshot_test_helpers", fixture_path)
+    assert spec and spec.loader
+    helpers = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helpers)
+    helpers.make_snapshot_db(path, rows)
+
+
 def configure_fixture(project: Path, db: Path) -> None:
     config_path = project / "pcbai.yaml"
     config = yaml.safe_load(config_path.read_text())
@@ -324,7 +333,7 @@ def test_bom_fit_first_run_bootstrap_is_explicitly_disableable(tmp_path: Path, m
     project = make_project(tmp_path)
     cache = tmp_path / "cache"
     db = tmp_path / "snapshot.sqlite"
-    sqlite3.connect(db).close()
+    make_snapshot_db(db)
     calls = []
 
     def fake_download(cache_root, variant="current-parts", **kwargs):
@@ -366,7 +375,7 @@ def test_gate_run_first_run_bootstrap_without_kicad_work(tmp_path: Path, monkeyp
     project = make_project(tmp_path)
     cache = tmp_path / "cache"
     db = tmp_path / "snapshot.sqlite"
-    sqlite3.connect(db).close()
+    make_snapshot_db(db)
 
     def fake_download(cache_root, variant="current-parts", **kwargs):
         from pcbai_core.parts.snapshot import SnapshotSpec, sha256_file, write_provenance
