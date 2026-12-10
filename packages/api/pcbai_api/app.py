@@ -377,6 +377,14 @@ def configured_parts_provider(p: Project, auto_download_snapshot: bool = False) 
             raise PartsProviderError(f"{project_error}; environment fallback: {env_error}") from env_error
 
 
+def gate_parts_provider(p: Project, auto_download_snapshot: bool = False) -> Any:
+    """Best-effort supplier for gate runs; core must still write a blocked report without one."""
+    try:
+        return configured_parts_provider(p, auto_download_snapshot=auto_download_snapshot)
+    except PartsProviderError:
+        return None
+
+
 def fitted_bom_lines(p: Project, variant: str | None = None) -> list[Any]:
     from pcbai_core.parts import bom_lines_from_graph, fit_bom
 
@@ -482,8 +490,8 @@ def run_registered_gate(key: str, payload: dict[str, Any] = Body(default={})) ->
             raise ValueError("margin must not be negative")
         download_parts = bool(payload.get("download_parts", True))
         project = project_from_key(key)
-        provider = configured_parts_provider(project, auto_download_snapshot=download_parts)
-        return run_gate(project, boards=boards, margin=margin, provider=provider, write_artifacts=True)
+        provider = gate_parts_provider(project, auto_download_snapshot=download_parts)
+        return run_gate(project, boards=boards, margin=margin, provider=provider, auto_download_snapshot=download_parts, write_artifacts=True)
 
     return respond(work)
 
@@ -1069,8 +1077,8 @@ def evaluate_gate(path: str, boards: int = 5, margin: float = 0.2) -> JSONRespon
         if margin < 0:
             raise ValueError("margin must not be negative")
         p = project(path)
-        provider = configured_parts_provider(p, auto_download_snapshot=True)
-        return run_gate(p, boards=boards, margin=margin, provider=provider, write_artifacts=True)
+        provider = gate_parts_provider(p, auto_download_snapshot=True)
+        return run_gate(p, boards=boards, margin=margin, provider=provider, auto_download_snapshot=True, write_artifacts=True)
 
     return respond(work)
 

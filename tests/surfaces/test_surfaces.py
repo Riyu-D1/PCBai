@@ -203,7 +203,7 @@ def test_fastapi_gate_passes_project_object_and_configured_supplier(tmp_path: Pa
     )
     seen = {}
 
-    def fake_run_gate(project, provider=None, write_artifacts=False, boards=5, margin=0.2):
+    def fake_run_gate(project, provider=None, write_artifacts=False, boards=5, margin=0.2, **kwargs):
         seen["project"] = project
         seen["provider"] = provider
         seen["write_artifacts"] = write_artifacts
@@ -240,3 +240,34 @@ def test_fastapi_gate_reads_existing_signed_report_without_rerunning(tmp_path: P
     assert response.status_code == 200
     assert response.body and b"signed_off" in response.body
     assert b"human:test" not in response.body  # signer lives in the sidecar, not the report
+
+
+def test_fastapi_gate_still_returns_blocked_report_when_parts_unavailable(tmp_path: Path, monkeypatch) -> None:
+    from pcbai_api import app as api_module
+
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(tmp_path / "empty-cache"))
+    monkeypatch.delenv("PCBAI_PARTS_FIXTURE", raising=False)
+    monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+    project_obj = SimpleNamespace(path=tmp_path, pcbai_yaml={})
+    seen = {}
+
+    def fake_run_gate(project, provider=None, write_artifacts=False, boards=5, margin=0.2, **kwargs):
+        seen["provider"] = provider
+        seen["auto"] = kwargs.get("auto_download_snapshot")
+        return {"status": "blocked"}
+
+    def fail_download(*args, **kwargs):
+        raise OSError("network unavailable in test")
+
+    monkeypatch.setattr("pcbai_core.parts.snapshot.download_bouni_snapshot", fail_download)
+    monkeypatch.setattr("pcbai_core.fab.gate.run_gate", fake_run_gate)
+    monkeypatch.setattr(api_module, "project_from_key", lambda key: project_obj)
+    monkeypatch.setattr(api_module, "project", lambda path: project_obj)
+
+    registered = api_module.run_registered_gate("anything", {"download_parts": False})
+    legacy = api_module.evaluate_gate(str(tmp_path))
+
+    assert registered.status_code == 200
+    assert legacy.status_code == 200
+    assert seen["provider"] is None
+    assert seen["auto"] is True  # the legacy endpoint retains its first-run download behavior
