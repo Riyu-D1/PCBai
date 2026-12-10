@@ -98,6 +98,22 @@ def test_run_drc_records_schematic_parity_metadata(tmp_path):
     assert json.loads(drc_metadata_path(tmp_path / "drc.json").read_text(encoding="utf-8")) == {"schematic_parity": False}
 
 
+
+
+def test_write_drc_metadata_replaces_symlink_without_touching_target(tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep me", encoding="utf-8")
+    report = tmp_path / "drc.json"
+    report.write_text("{}", encoding="utf-8")
+    drc_metadata_path(report).symlink_to(outside)
+    from pcbai_core.validators.kicad_reports import write_drc_metadata
+
+    write_drc_metadata(report, schematic_parity=True)
+
+    assert outside.read_text(encoding="utf-8") == "keep me"
+    assert json.loads(drc_metadata_path(report).read_text(encoding="utf-8")) == {"schematic_parity": True}
+
+
 def test_adapt_empty():
     assert adapt_erc({}) == []
     assert adapt_drc({"violations": "not-a-list"}) == []
