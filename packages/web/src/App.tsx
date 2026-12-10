@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Box,
   CircuitBoard,
@@ -15,7 +15,7 @@ import {
   Undo2,
   Users,
 } from "lucide-react";
-import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { createContext, useContext } from "react";
 import Projects from "./screens/Projects";
 import Overview from "./screens/Overview";
@@ -88,7 +88,7 @@ function ProjectLayout() {
   const [project, setProject] = useState<Project | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [gateStatus, setGateStatus] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ReactNode>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const eventVersion = useProjectEvents(name ?? null);
 
@@ -136,7 +136,11 @@ function ProjectLayout() {
     setBusy("drc");
     try {
       const result = await api.runDrc(name);
-      setToast(`DRC finished with exit ${result.exit_code}. Report path is available in the project artifacts.`);
+      setToast(
+        <span>
+          DRC finished with exit {result.exit_code}. <Link to={`/project/${name}/board`}>Open Board findings</Link>.
+        </span>,
+      );
     } catch (exc) {
       setToast(exc instanceof Error ? exc.message : "DRC failed");
     } finally {
