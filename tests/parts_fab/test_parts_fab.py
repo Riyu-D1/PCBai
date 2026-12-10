@@ -603,6 +603,8 @@ def test_snapshot_provider_reads_bouni_parts_database_schema(tmp_path):
 
 
 def test_snapshot_provider_keeps_consistent_rows_if_cache_is_replaced(tmp_path):
+    if os.name == "nt":
+        pytest.skip("Windows refuses to replace an open SQLite cache, so the inconsistent-file interleaving cannot occur")
     import sqlite3
 
     from pcbai_core.parts import SnapshotPartsProvider
