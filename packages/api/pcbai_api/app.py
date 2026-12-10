@@ -651,6 +651,12 @@ def get_registered_validation(key: str) -> JSONResponse:
                         source=FindingSource.pcbai,
                     )
                 )
+        drc_report = p.path / "build" / "pcbai" / "reports" / "drc.json"
+        if drc_report.exists() and p.pcb_path.exists() and drc_report.stat().st_mtime_ns >= p.pcb_path.stat().st_mtime_ns:
+            from pcbai_core.kicad.cli import read_json_report
+            from pcbai_core.validators.kicad_reports import adapt_drc
+
+            findings.extend(adapt_drc(read_json_report(drc_report)))
         return {"project": str(p.path), "generated_at": datetime.now(timezone.utc), "findings": findings}
 
     return respond(work)
@@ -1537,7 +1543,17 @@ def get_bom_alternatives(key: str, line_index: int, variant: str | None = None) 
 
 
 def _watch_signature(p: Project) -> str:
-    paths = [p.sch_path, p.pcb_path, p.path / "pcbai.yaml", p.path / ".pcbai" / "journal.jsonl"]
+    gate_report = p.path / "build" / "pcbai" / "gate" / "gate-report.json"
+    paths = [
+        p.sch_path,
+        p.pcb_path,
+        p.path / "pcbai.yaml",
+        p.path / ".pcbai" / "journal.jsonl",
+        p.path / "build" / "pcbai" / "reports" / "drc.json",
+        p.path / "build" / "pcbai" / "reports" / "erc.json",
+        gate_report,
+        gate_report.with_suffix(".signoff.json"),
+    ]
     chunks = []
     for path in paths:
         try:
