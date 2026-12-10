@@ -4,6 +4,7 @@ from pathlib import Path
 
 import yaml
 from pcbai_core.gen.blocks import expand_block
+from pcbai_core.gen.pipeline import generate
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.project import open_project
 from pcbai_core.models import FitStatus, LibraryType
@@ -44,6 +45,15 @@ def test_basic_first_default_led_and_hand_soldered_headers():
 
     assembled = expand_block("header_gpio", "hdr2", {"count": 6, "assemble": True})
     assert assembled.components[0].dnp is False
+
+
+def test_dnp_header_is_marked_dnp_on_generated_pcb(tmp_path):
+    spec_data = yaml.safe_load((ROOT / "examples" / "esp32s3-usbc-breakout" / "spec.yaml").read_text())
+    result = generate(yaml.safe_dump(spec_data), tmp_path / "out", route=False)
+    assert result.ok, result.errors
+
+    pcb_text = next((tmp_path / "out").glob("*.kicad_pcb")).read_text(encoding="utf-8")
+    assert "(attr through_hole dnp)" in pcb_text
 
 
 def test_generated_esp32_example_has_at_most_three_extended_bom_lines():

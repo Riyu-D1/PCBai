@@ -14,7 +14,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import cast
 
-from ..kicad.sexpr import Node, children, first_child, node_name
+from ..kicad.sexpr import Node, SAtom, children, first_child, node_name
 from .blocks import GenComponent
 from .expand import ExpandedDesign
 from .schematic import B, Q
@@ -967,6 +967,7 @@ def embed_footprint(
     sheetfile: str,
     fields: dict[str, str] | None = None,
     reference_label: ReferenceLabel | None = None,
+    dnp: bool = False,
 ) -> list[Node]:
     fp = load_footprint(footprint_name.split(":")[-1])
     node = deepcopy(fp.node)
@@ -1060,6 +1061,10 @@ def embed_footprint(
 
             for polygon in children(child, "polygon"):
                 transform_xy(polygon)
+        if name == "attr":
+            child[:] = [item for item in child if str(item) != "dnp"]
+            if dnp:
+                child.append(SAtom("dnp"))
         if name in ("fp_line", "fp_rect", "fp_circle", "fp_arc", "fp_poly", "fp_text", "fp_curve") and not any(
             isinstance(c, list) and node_name(c) == "uuid" for c in child
         ):
@@ -1177,6 +1182,7 @@ def build_pcb(
                 sheetfile,
                 {**comp.fields, "PCBAI_BLOCK": comp.block_id},
                 reference_labels[ref],
+                dnp=comp.dnp,
             )
         )
 
