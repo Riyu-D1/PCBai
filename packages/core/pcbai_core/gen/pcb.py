@@ -43,6 +43,144 @@ class Placement:
     side: str = "Top"
 
 
+@dataclass(frozen=True)
+class ReferenceLabel:
+    """Planned board-frame position for a footprint reference, or an explicit hidden label."""
+
+    x: float = 0.0
+    y: float = 0.0
+    hidden: bool = False
+
+
+Rect = tuple[float, float, float, float]
+
+
+def _rect(cx: float, cy: float, width: float, height: float) -> Rect:
+    return (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
+
+
+def _rects_overlap(a: Rect, b: Rect) -> bool:
+    return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
+
+
+def _expand_rect(rect: Rect, amount: float) -> Rect:
+    return (rect[0] - amount, rect[1] - amount, rect[2] + amount, rect[3] + amount)
+
+
+def footprint_body_geometry(fp: FootprintInfo) -> tuple[float, float, float, float]:
+    """Physical body width, height, and centre offset from the footprint bbox centre."""
+    if not fp.keepouts:
+        return fp.width_mm, fp.height_mm, 0.0, 0.0
+    fab_points: list[tuple[float, float]] = []
+    for shape in children(fp.node, "fp_line"):
+        layer = first_child(shape, "layer")
+        if not (layer and len(layer) > 1 and str(layer[1]) == "F.Fab"):
+            continue
+        for endpoint_name in ("start", "end"):
+            endpoint = first_child(shape, endpoint_name)
+            if endpoint and len(endpoint) >= 3:
+                with contextlib.suppress(TypeError, ValueError):
+                    fab_points.append((float(str(endpoint[1])), float(str(endpoint[2]))))
+    if fab_points:
+        # Fab geometry is the physical component outline. Add the usual
+        # courtyard margin so scan-packing does not depend on zero-width
+        # fabrication lines or under-size the ESP32 module body.
+        margin_mm = 0.75
+        min_x = min(x for x, _y in fab_points) - margin_mm
+        max_x = max(x for x, _y in fab_points) + margin_mm
+        min_y = min(y for _x, y in fab_points) - margin_mm
+        max_y = max(y for _x, y in fab_points) + margin_mm
+    else:
+        numbered = [pad for pad in fp.pads if pad.number]
+        if not numbered:
+            return fp.width_mm, fp.height_mm, 0.0, 0.0
+        min_x = min(pad.x - pad.width / 2 for pad in numbered) - 0.25
+        max_x = max(pad.x + pad.width / 2 for pad in numbered) + 0.25
+        min_y = min(pad.y - pad.height / 2 for pad in numbered) - 0.25
+        max_y = max(pad.y + pad.height / 2 for pad in numbered) + 0.25
+    return (
+        max_x - min_x,
+        max_y - min_y,
+        (min_x + max_x) / 2 - fp.center_x,
+        (min_y + max_y) / 2 - fp.center_y,
+    )
+
+
+def footprint_body_rect(fp: FootprintInfo, placement: Placement) -> Rect:
+    width, height, body_cx, body_cy = footprint_body_geometry(fp)
+    rx, ry = rotate_kicad_point(body_cx, body_cy, placement.rotation)
+    if int(placement.rotation) % 180:
+        width, height = height, width
+    return _rect(placement.x + rx, placement.y + ry, width, height)
+
+
+def plan_reference_labels(
+    design: ExpandedDesign,
+    placements: dict[str, Placement],
+    width: float,
+    height: float,
+) -> dict[str, ReferenceLabel]:
+    """Place reference designators in free silkscreen space, hiding labels that cannot fit.
+
+    KiCad's silk clearance check compares legends with neighbouring silkscreen,
+    courtyards, and solder-mask openings. The exact font/outline geometry is not
+    available without pcbnew, so this planner is deliberately conservative: a
+    reference must fit outside every component body rectangle plus clearance.
+    If no nearby position survives, the reference is hidden rather than emitted
+    as illegible or clipped silkscreen.
+    """
+    footprints = {comp.ref: load_footprint(comp.footprint.split(":")[-1]) for comp in design.components}
+    body_rects = {ref: footprint_body_rect(footprints[ref], placement) for ref, placement in placements.items()}
+    component_obstacles = [_expand_rect(rect, 0.05) for rect in body_rects.values()]
+    labels: dict[str, ReferenceLabel] = {}
+    occupied: list[Rect] = list(component_obstacles)
+    directions = [
+        (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0),
+        (1.0, -1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0),
+    ]
+
+    for comp in sorted(design.components, key=lambda item: item.ref):
+        own = body_rects[comp.ref]
+        own_cx = (own[0] + own[2]) / 2
+        own_cy = (own[1] + own[3]) / 2
+        own_w = own[2] - own[0]
+        own_h = own[3] - own[1]
+        text_w = max(2.0, len(comp.ref) * 0.85)
+        text_h = 1.0
+        chosen: ReferenceLabel | None = None
+        chosen_rect: Rect | None = None
+        # Try all directions at one distance before moving farther away. The
+        # 0.25 mm starting gap plus the 0.15 mm expanded label box is
+        # intentionally conservative for KiCad's 0.15 mm silk clearance.
+        for step in range(15):
+            gap = 0.25 + step * 0.5
+            for dx, dy in directions:
+                norm = math.hypot(dx, dy)
+                ux, uy = dx / norm, dy / norm
+                tx = (own_w / 2) / abs(ux) if ux else float("inf")
+                ty = (own_h / 2) / abs(uy) if uy else float("inf")
+                exit_distance = min(tx, ty)
+                radius = exit_distance + max(text_w, text_h) / 2 + gap
+                cx = own_cx + ux * radius
+                cy = own_cy + uy * radius
+                candidate_rect = _expand_rect(_rect(cx, cy, text_w, text_h), 0.15)
+                if candidate_rect[0] < 0.3 or candidate_rect[1] < 0.3 or candidate_rect[2] > width - 0.3 or candidate_rect[3] > height - 0.3:
+                    continue
+                if any(_rects_overlap(candidate_rect, obstacle) for obstacle in occupied):
+                    continue
+                chosen = ReferenceLabel(round(cx, 4), round(cy, 4), False)
+                chosen_rect = candidate_rect
+                break
+            if chosen is not None:
+                break
+        if chosen is None or chosen_rect is None:
+            labels[comp.ref] = ReferenceLabel(hidden=True)
+        else:
+            labels[comp.ref] = chosen
+            occupied.append(chosen_rect)
+    return labels
+
+
 def plan_placement(
     design: ExpandedDesign, width: float, height: float
 ) -> dict[str, Placement]:
@@ -98,47 +236,9 @@ def plan_placement(
 
     occupied: list[tuple[float, float, float, float]] = []
 
-    def body_geometry(fp: FootprintInfo) -> tuple[float, float, float, float]:
-        """Physical body width, height, and centre offset from the footprint bbox centre."""
-        if not fp.keepouts:
-            return fp.width_mm, fp.height_mm, 0.0, 0.0
-        fab_points: list[tuple[float, float]] = []
-        for shape in children(fp.node, "fp_line"):
-            layer = first_child(shape, "layer")
-            if not (layer and len(layer) > 1 and str(layer[1]) == "F.Fab"):
-                continue
-            for endpoint_name in ("start", "end"):
-                endpoint = first_child(shape, endpoint_name)
-                if endpoint and len(endpoint) >= 3:
-                    with contextlib.suppress(TypeError, ValueError):
-                        fab_points.append((float(str(endpoint[1])), float(str(endpoint[2]))))
-        if fab_points:
-            # Fab geometry is the physical component outline. Add the usual
-            # courtyard margin so scan-packing does not depend on zero-width
-            # fabrication lines or under-size the ESP32 module body.
-            margin_mm = 0.75
-            min_x = min(x for x, _y in fab_points) - margin_mm
-            max_x = max(x for x, _y in fab_points) + margin_mm
-            min_y = min(y for _x, y in fab_points) - margin_mm
-            max_y = max(y for _x, y in fab_points) + margin_mm
-        else:
-            numbered = [pad for pad in fp.pads if pad.number]
-            if not numbered:
-                return fp.width_mm, fp.height_mm, 0.0, 0.0
-            min_x = min(pad.x - pad.width / 2 for pad in numbered) - 0.25
-            max_x = max(pad.x + pad.width / 2 for pad in numbered) + 0.25
-            min_y = min(pad.y - pad.height / 2 for pad in numbered) - 0.25
-            max_y = max(pad.y + pad.height / 2 for pad in numbered) + 0.25
-        return (
-            max_x - min_x,
-            max_y - min_y,
-            (min_x + max_x) / 2 - fp.center_x,
-            (min_y + max_y) / 2 - fp.center_y,
-        )
-
     def placement_rects(ref: str, placement: Placement) -> list[tuple[float, float, float, float]]:
         fp = footprints[ref]
-        bw, bh, body_cx, body_cy = body_geometry(fp)
+        bw, bh, body_cx, body_cy = footprint_body_geometry(fp)
         rx, ry = rotate_kicad_point(body_cx, body_cy, placement.rotation)
         if int(placement.rotation) % 180:
             bw, bh = bh, bw
@@ -866,6 +966,7 @@ def embed_footprint(
     sheet_path: str,
     sheetfile: str,
     fields: dict[str, str] | None = None,
+    reference_label: ReferenceLabel | None = None,
 ) -> list[Node]:
     fp = load_footprint(footprint_name.split(":")[-1])
     node = deepcopy(fp.node)
@@ -887,6 +988,26 @@ def embed_footprint(
             key = str(child[1])
             if key == "Reference":
                 child[2] = Q(comp_ref)
+                if reference_label is not None:
+                    if reference_label.hidden:
+                        if not any(isinstance(c, list) and node_name(c) == "hide" for c in child):
+                            effects = first_child(child, "effects")
+                            insert_at = child.index(effects) if effects is not None else len(child)
+                            child.insert(insert_at, ["hide", B("yes")])
+                    else:
+                        at = first_child(child, "at")
+                        if at is not None and len(at) >= 3:
+                            world_dx = reference_label.x - origin_x
+                            world_dy = reference_label.y - origin_y
+                            if placement.side == "Top":
+                                local_x, local_y = rotate_kicad_point(world_dx, world_dy, -placement.rotation)
+                            else:
+                                # Inverse of transform_footprint_local_point for
+                                # bottom-side footprints: mirror-X after the
+                                # 180-degree compensated rotation.
+                                local_x, local_y = rotate_kicad_point(-world_dx, world_dy, -(180.0 - placement.rotation))
+                            at[1] = _mm(local_x)
+                            at[2] = _mm(local_y)
             elif key == "Value":
                 child[2] = Q(value)
         if name == "pad":
@@ -1031,6 +1152,7 @@ def build_pcb(
     sheet_path = "/" + sheet_uuid if sheet_uuid else "/"
     footprints: list[list[Node]] = []
     comp_by_ref = {c.ref: c for c in design.components}
+    reference_labels = plan_reference_labels(design, placements, width, height)
     for ref, placement in sorted(placements.items()):
         comp = comp_by_ref[ref]
         pad_nets: dict[str, str] = {}
@@ -1045,7 +1167,17 @@ def build_pcb(
                 pin_name = pin_names.get(pad.number, f"Pad{pad.number}").replace(" ", "_")
                 pad_nets[pad.number] = f"unconnected-({ref}-{pin_name}-Pad{pad.number})"
         footprints.append(
-            embed_footprint(ref, comp.value, f"pcbai:{fp.name}", placement, pad_nets, sheet_path, sheetfile, comp.fields)
+            embed_footprint(
+                ref,
+                comp.value,
+                f"pcbai:{fp.name}",
+                placement,
+                pad_nets,
+                sheet_path,
+                sheetfile,
+                comp.fields,
+                reference_labels[ref],
+            )
         )
 
     assigned_nets: set[str] = set()
