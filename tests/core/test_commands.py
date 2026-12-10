@@ -427,3 +427,13 @@ def test_reference_edit_undo_uses_symbol_uuid_after_reference_changes(project_di
     assert '(property "Reference" "R1"' in root_path.read_text(encoding="utf-8")
     assert '(property "Reference" "R1"' in child_path.read_text(encoding="utf-8")
     assert '(property "Reference" "R10"' not in child_path.read_text(encoding="utf-8")
+
+
+def test_schematic_property_undo_does_not_require_board_file(project_dir):
+    apply_command(project_dir, SetSymbolPropertyCommand("R1", "Value", "4.7k"))
+    board = project_dir / "demo.kicad_pcb"
+    board.unlink()
+
+    undo_last(project_dir)
+
+    assert '(property "Value" "10k"' in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
