@@ -430,7 +430,7 @@ def generate(
     block_paths: list[str | Path] | None = None,
 ) -> GenerateResult:
     out = Path(out_dir)
-    search_paths = [str(path) for path in (block_paths or [out / "blocks"])]
+    search_paths: list[str | Path] = [str(path) for path in (block_paths or [out / "blocks"])]
     spec, errors = validate_spec_text(spec_text, search_paths=search_paths)
     if spec is None:
         return GenerateResult(ok=False, project_dir=str(out), errors=errors)
