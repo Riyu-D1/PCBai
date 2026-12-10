@@ -457,6 +457,29 @@ def test_project_bom_and_cpl_exports_use_real_project_data(tmp_path, monkeypatch
     assert "R1" in text and "180" in text
 
 
+def test_export_bom_uses_supplied_fitted_lines_without_refitting(tmp_path, monkeypatch):
+    from pcbai_core.fab import export_bom
+    from pcbai_core.kicad.project import init_project
+
+    project = init_project(tmp_path / "board", name="board")
+    monkeypatch.delenv("PCBAI_PARTS_FIXTURE", raising=False)
+    monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+    line = BomLine(
+        designators=["R1"],
+        value="10k",
+        footprint="Resistor_SMD:R_0603_1608Metric",
+        lcsc="C25804",
+        qty=1,
+        fit=FitResult(status=FitStatus.fitted),
+    )
+
+    result = export_bom(project, tmp_path / "frozen-bom.csv", fitted_lines=[line])
+
+    assert result["lines"] == [line]
+    assert result["provider"] is None
+    assert "C25804" in result["bom_csv"].read_text(encoding="utf-8")
+
+
 @pytest.mark.integration
 @pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
 def test_run_gate_blank_project_writes_report_and_artifacts(tmp_path, monkeypatch):
@@ -577,6 +600,42 @@ def test_snapshot_provider_reads_bouni_parts_database_schema(tmp_path):
     plan = conn.execute('EXPLAIN QUERY PLAN SELECT * FROM parts WHERE "LCSC Part" MATCH ?', ("C25804",)).fetchall()
     conn.close()
     assert "INDEX" in str(plan).upper()
+
+
+def test_snapshot_provider_keeps_consistent_rows_if_cache_is_replaced(tmp_path):
+    import sqlite3
+
+    from pcbai_core.parts import SnapshotPartsProvider
+
+    def write_db(path: Path, description: str) -> None:
+        conn = sqlite3.connect(path)
+        conn.execute(
+            "CREATE VIRTUAL TABLE parts USING fts5 ("
+            "'LCSC Part', 'First Category', 'Second Category', 'MFR.Part', 'Package', "
+            "'Solder Joint' unindexed, 'Manufacturer', 'Library Type', 'Description', "
+            "'Datasheet' unindexed, 'Price' unindexed, 'Stock' unindexed)"
+        )
+        conn.execute("CREATE TABLE meta (filename, size, partcount, date, last_update)")
+        conn.execute(
+            "INSERT INTO parts VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("C1", "Resistors", "Chip Resistor", "MPN", "0603", "2", "FixtureCo", "Basic", description, None, "1-99:0.010", "10"),
+        )
+        conn.execute("INSERT INTO meta VALUES ('cache.sqlite3', 0, 1, '2026-01-02', '2026-01-02T03:04:05')")
+        conn.commit()
+        conn.close()
+
+    old = tmp_path / "old.sqlite"
+    new = tmp_path / "new.sqlite"
+    live = tmp_path / "live.sqlite"
+    write_db(old, "old snapshot row")
+    write_db(new, "new snapshot row")
+    live.write_bytes(old.read_bytes())
+    provider = SnapshotPartsProvider(live, snapshot_date="2026-01-02")
+
+    assert provider.get_part("C1").description == "old snapshot row"
+    new.replace(live)
+
+    assert provider.get_part("C1").description == "old snapshot row"
 
 
 def test_project_provider_accepts_documented_jlcpcb_env_names(tmp_path, monkeypatch):
