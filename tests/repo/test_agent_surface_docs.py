@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import yaml
@@ -46,10 +48,28 @@ def test_agent_host_metadata_exists_and_points_at_all_skills() -> None:
     assert "not_implemented" in read("skills/cursor-rules/pcbai.mdc")
 
 
+def test_plugin_drift_check_is_read_only(tmp_path, monkeypatch) -> None:
+    script = ROOT / "scripts" / "sync-claude-plugin.py"
+    spec = importlib.util.spec_from_file_location("sync_claude_plugin", script)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    package = tmp_path / "pcbai"
+    drift = package / "skills" / "manager" / "LOCAL_EDIT"
+    drift.parent.mkdir(parents=True)
+    drift.write_text("do not delete", encoding="utf-8")
+    monkeypatch.setattr(module, "PACKAGE", package)
+
+    assert module.check() is False
+    assert drift.read_text(encoding="utf-8") == "do not delete"
+
+
 def test_agent_host_docs_include_executed_install_shapes_and_first_tasks() -> None:
     text = read("docs/agent-hosts.md")
     for fragment in [
         "claude mcp add pcbai --scope user -- pcbai-mcp",
+        "data=json.loads(p.read_text()) if p.exists() else {}",
         "claude plugin marketplace add /path/to/PCBai",
         "claude plugin install pcbai@pcbai-agent-skills",
         "codex mcp add pcbai -- pcbai-mcp",
