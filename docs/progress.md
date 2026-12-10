@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-10 21:52 UTC
+Last updated: 2026-12-10 23:20 UTC
 
 Legend:
 
@@ -166,7 +166,7 @@ Legend:
   PCBAI_API_TOKEN=screenshot-token node scripts/capture.mjs
   ```
 
-  Result, exit 0: all eleven screens captured in light and dark at 1440×900 (`web-light-01` through `web-dark-11`) plus `new-board-flow.webm` (**25.96 s**). The frames were reviewed after capture: the flow shows New board/spec generation, the generated board viewer loading, top-bar KiCad/git/gate state resolving to `missing`, and the Gate empty state. PNGs are committed under `docs/screenshots/`; the WebM remains local evidence and is intentionally ignored.
+  Result, exit 0: all eleven screens captured in light and dark at 1440×900 (`web-light-01` through `web-dark-11`) plus `new-board-flow.webm` (**12.96 s**, **1,726,184 bytes**). The frames were reviewed after capture: the flow shows New board/spec generation, the generated board viewer loading, top-bar KiCad/git/gate state resolving to `missing`, and the Gate empty state. The PNGs and WebM are committed under `docs/screenshots/` and embedded in the README.
 - [x] GUI validation commands rerun after the Part C fixes:
 
   ```bash
@@ -190,6 +190,40 @@ Legend:
 - [x] Part D focused validation on the rebased branch: `python3 -m pytest tests/api/test_api_web_v1.py tests/cli/test_cli_surface.py tests/core/test_validators.py -q` → **81 passed**; ruff on touched Python files → **passed**; `cd packages/web && pnpm build` → **passed** with the existing Vite chunk-size warning.
 - [~] Part D is intentionally planning/product groundwork only. It does not implement accounts, billing, licence keys, telemetry, hosted services, desktop packaging, signing, update distribution, or live supplier automation, and it does not make any paid-service signup or legal commitment.
 
+## Part E testing and CI closure
+
+- [x] The missing automated coverage is implemented on [PR #19](https://github.com/Riyu-D1/PCBai/pull/19): schematic quality, placement/metrics, third-party project parsing, gallery generation, rotation/package verification, and a recorded split-archive snapshot download test. The archive fixture is deliberately tiny and labelled; the test verifies chunk reassembly, extraction, SHA-256 provenance, row count, and snapshot metadata without network access.
+- [x] Browser-flow validation exists for the required product paths: `validate-new-board.mjs` covers New board/spec generation; `validate-third-party-open.mjs` covers Open project with a real third-party KiCad project; `validate-web-edit.mjs` covers select → edit → undo, keyboard shortcuts, project-wide find, file-watch reload, DRC, and gate actions; `validate-gate-signoff.mjs` covers disabled and enabled human sign-off states; `capture.mjs` covers every screen in both light and dark themes. The canonical-project-route regression is also exercised by starting `validate-web-edit.mjs` from a display-name URL and waiting for the ID URL before mutation shortcuts run.
+- [x] CI workflow coverage exists as required: `.github/workflows/ci.yml` has Linux plus macOS/Windows Python-unit jobs, docs checks, and TypeScript lint/test/build; `.github/workflows/kicad.yml` runs generation quality, third-party validation, gallery validation, strict example ERC/DRC, gate/pinmap/order checks, and `scripts/smoke.sh` in the KiCad container; `.github/workflows/e2e.yml` runs the Playwright validation scripts, captures light/dark screenshots, compares them with committed evidence, and uploads screenshots/diff reports on failure.
+- [x] End-to-end smoke rerun on this branch:
+
+  ```bash
+  PATH=/home/ubuntu/.local/node/bin:$PATH bash scripts/smoke.sh
+  ```
+
+  Output, exit 0: `generate: ok`; `check: 0 errors`; `bom fit: 7 fitted lines`; `gate: ready_for_signoff`; `release check: ok`; `smoke: ok`. This is software/file validation only.
+- [x] Deterministic screenshot evidence was recaptured after removing mutable journal/signoff/registry state from captures. The repeat comparison command was:
+
+  ```bash
+  PCBAI_SCREENSHOT_DIR=/tmp/pcbai-screenshots-final3 \
+  PCBAI_SCREENSHOT_DIFF_REPORT=/tmp/pcbai-screenshot-diff-final3-after-baseline.json \
+  node scripts/compare-screenshots.mjs
+  ```
+
+  Output, exit 0: `screenshot diff passed for 22 images (tolerance 2.0%)`. A negative sensitivity check then painted a red rectangle into a copy of one board PNG; the comparator failed exactly `web-dark-04-board.png`, proving the check detects substantive pixel changes rather than passing vacuously.
+- [x] Review-driven hardening on [PR #19](https://github.com/Riyu-D1/PCBai/pull/19) is implemented and tested: mutating routes require unique registry project IDs; ambiguous same-name projects return structured 400 errors; sibling KiCad projects keep the selected board identity; shared multi-project directories refuse directory-scoped evidence mutations such as gate run/signoff, visual checks, and 3D export; capture folders use ownership markers inside the folder being replaced.
+- [x] Exact local validation on this F branch before the documentation commit: `PYTHONPATH=packages/core:packages/cli:packages/api:packages/mcp python3 -m pytest -q` → **548 passed, 1 skipped, 2 warnings** in 209.95 s; `python3 -m ruff check .` → **passed**; `python3 -m mypy packages` → **clean, 69 source files**; `cd packages/web && pnpm lint` → **passed**; `pnpm test` → **21 passed**; `pnpm build` → **passed** with the existing Vite chunk-size warning.
+- [~] GitHub Actions on the upper stack is externally blocked at runner allocation by the repository account billing/spending-limit error (`recent account payments have failed or your spending limit needs to be increased`). This is not green CI and is not treated as green here; local/Linux validation is the evidence recorded in this section.
+
+## Part F documentation and product evidence
+
+- [x] README now matches the implemented capability list, has no VitalQ reference, embeds the current dark screenshots plus the committed guided-flow WebM, documents host installation snippets, and records the clean-container quickstart execution. The quickstart claim is limited to installation/software flow: `pcbai doctor`, real snapshot `parts update`, `init`, `check`, web build, and `serve` health all succeeded in a clean `python:3.12` container; no hardware/fab claim follows.
+- [x] `docs/architecture.md` documents generated schematic layout, placement/routing algorithms, KiCanvas embedding, viewer selection/highlighting, viewer fitting, journal/undo, parts provenance, gate evidence, and the local API/web split. `docs/mcp-tools.md` and `docs/cli.md` document the current commands/tools with real output excerpts, including `serve`, `mcp doctor`, snapshot refresh, release validation, rotations verification, human events, and smoke.
+- [x] Operator/product documents exist and were updated in the stack: `docs/blocks/authoring.md`, `docs/ordering/jlcpcb.md`, `docs/design/system.md`, `docs/business/licensing-plan.md`, `docs/business/trust-roadmap.md`, `docs/agent-run-log.md`, `docs/skills-used.md`, this file, and `docs/questions.md`.
+- [x] `docs/ordering/jlcpcb.md` now distinguishes the human-only JLCPCB no-payment upload/preview step from hardware events. `dfm_preview_checked` records only what a human observed in the fab preview; it is not an order, fabrication production acceptance, or hardware evidence. ADR 0021 records that event-type decision.
+- [x] The human upload package for Riyu is prepared locally at `/home/ubuntu/pcbai-jlc-upload` from release `v20261210-203636`: `esp32s3-usbc-breakout-gerbers.zip` (68 KiB), `BOM.csv` (714 bytes), `CPL.csv` (529 bytes), and `RELEASE_VERSION.txt`. The package passed `pcbai release --check`; only Riyu can upload it to JLCPCB and record the observed preview outcome.
+- [~] The follow-up F documentation/evidence PR does not exist yet at the time of this edit; once opened it must be listed as restricted because it changes README evidence/product presentation. Do not treat this documentation layer as merged.
+
 ## Merge state
 
 Open stack:
@@ -209,8 +243,9 @@ Open stack:
 13. [PR #16](https://github.com/Riyu-D1/PCBai/pull/16) — restricted licence/dependency surface for printable gate reports plus JLC release validation and human-recorded hardware events.
 14. [PR #17](https://github.com/Riyu-D1/PCBai/pull/17) — restricted README/licensing surface for the product web design system and one-command local web serving.
 15. [PR #18](https://github.com/Riyu-D1/PCBai/pull/18) — restricted licensing/paid-service product groundwork and deferred desktop/update/key/telemetry design.
+16. [PR #19](https://github.com/Riyu-D1/PCBai/pull/19) — restricted testing/CI evidence closure with README evidence presentation and lint dependency/licence tracking.
 
-None of A1-D1 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
+None of A1-E1 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
 ## Current verification rerun for A8
 
@@ -327,7 +362,7 @@ Observed output on this VM during run 1: **507 components**, **761 nets**, **507
 - Snapshot data is dated supplier data captured at snapshot time, not live stock/pricing.
 - Fixture data is tests-only and must never be presented to users as live supplier data.
 - Windows/macOS validation is Python-unit CI only; KiCad and GUI behavior are Linux-validated here.
-- Directories containing multiple independent KiCad projects are only partially supported: file-hinted reads/edits/routing select the requested board, but undo is explicitly refused there because the journal is directory-scoped. One KiCad project per directory remains the supported editing layout.
+- Directories containing multiple independent KiCad projects are only partially supported: file-hinted reads/DRC select the requested board, but undo, command mutations, gate run/signoff, visual checks, and 3D export are explicitly refused there because journals/evidence/artifacts are directory-scoped. One KiCad project per directory remains the supported editing layout.
 - MCP `commands_apply` applies sequentially and can leave earlier commands journaled if a later command fails; unlike the API batch endpoint, it does not prevalidate the whole batch before mutation.
 - Incremental `add_component` is schematic-only; generated-project block additions should update the spec and regenerate as documented.
 - `spec_blocks` and the autorouter bridge are currently source-checkout/editable-install coupled in the ways documented in `docs/mcp-tools.md`.
@@ -336,7 +371,7 @@ Observed output on this VM during run 1: **507 components**, **761 nets**, **507
 
 ## Next
 
-Parts A-D are implemented in the PR stack, but their restricted merge dispositions are unresolved and none is in `main`. Continue with the remaining run-2 verification/CI work: reconcile current test counts, finish any missing Definition-of-Done evidence, and keep Devin Review/CI green. Resolve the restricted-merge decisions in `docs/questions.md` before treating any milestone as landed in `main`.
+Parts A-F are implemented in the local stacked tree, but their restricted merge dispositions are unresolved and none is in `main`. The remaining work is closure, not new feature scope: open the F documentation/evidence PR, keep Devin Review triaged, and resolve the GitHub billing/spending-limit blocker before claiming green hosted CI. Resolve the restricted-merge decisions in `docs/questions.md` before treating any milestone as landed in `main`.
 
 ## Open questions
 
