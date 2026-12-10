@@ -260,6 +260,28 @@ def test_edge_header_slides_clear_of_corner_mounting_hole():
     assert header_top > 8.45  # bottom of the top-right mounting-hole courtyard
 
 
+def test_edge_scan_uses_exact_bottom_geometry_for_narrow_clearance():
+    spec, errors = validate_spec_text(yaml.safe_dump({
+        "spec_version": 1,
+        "board": {"name": "narrowedge", "size_mm": [41.1, 26], "layers": 2},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "input"}]},
+        "blocks": [
+            {"type": "mounting_holes", "id": "mh", "params": {"count": 2}},
+            {"type": "usbc_sink_5v", "id": "usb"},
+            {"type": "button", "id": "btn"},
+            {"type": "header_gpio", "id": "gpio", "params": {"count": 5}},
+        ],
+        "connections": [],
+    }))
+    assert errors == []
+    assert spec is not None
+    design = expand_spec(spec)
+
+    placements = plan_placement(design, 41.1, 26)
+
+    assert placements["J2"].y - load_footprint("PinHeader_1x05_P2.54mm_Vertical").height_mm / 2 > 8.45
+
+
 def test_flush_usb_rounding_never_moves_connector_outside_board():
     height = 39.6875
     spec, errors = validate_spec_text(yaml.safe_dump({

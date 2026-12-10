@@ -250,17 +250,18 @@ def plan_placement(
             chosen = choose_bottom_start()
         if chosen is not None:
             edge_bottom_x = chosen
-    def planned_bottom_boxes() -> list[tuple[float, float, float, float]]:
-        boxes: list[tuple[float, float, float, float]] = []
+    def planned_bottom_rects() -> list[tuple[float, float, float, float]]:
+        rects: list[tuple[float, float, float, float]] = []
         cursor = edge_bottom_x
         for comp in bottom_comps:
             w, h = sizes[comp.ref]
             rotation = horizontal_rotation(w, h)
             ew, eh = axis_size(comp.ref, rotation)
             inset = 0.0 if "USB_C_Receptacle" in comp.footprint else margin
-            boxes.append(bbox(cursor + ew / 2, height - inset - eh / 2, ew + 0.1, eh + 0.1))
+            hypothetical = Placement(comp.ref, round(cursor + ew / 2, 4), round_inward(height - inset - eh / 2, -1.0), rotation)
+            rects.extend(placement_rects(comp.ref, hypothetical))
             cursor += ew + 2.5
-        return boxes
+        return rects
 
     right_comps = [c for c in edge_comps if c.placement == "edge_right"]
     right_height = 0.0
@@ -288,8 +289,8 @@ def plan_placement(
             total += axis_size(item.ref, rotation)[1] + 2.5
         return max(0.0, total - 2.5)
 
-    def edge_items(edge: str) -> list[tuple[float, float, float]]:
-        items: list[tuple[float, float, float]] = []
+    def edge_items(edge: str) -> list[tuple[GenComponent, float, float, float, float]]:
+        items: list[tuple[GenComponent, float, float, float, float]] = []
         for item in edge_comps:
             if edge_assignment[item.ref] != edge:
                 continue
@@ -301,17 +302,18 @@ def plan_placement(
                 x = round_inward(margin + inset + ew / 2, 1.0)
             else:
                 x = round_inward(width - margin - inset - ew / 2, -1.0)
-            items.append((x, ew, eh))
+            items.append((item, x, rotation, ew, eh))
         return items
 
     def edge_stack_collides(edge: str, start: float) -> bool:
         cursor = start
-        bottom_boxes = planned_bottom_boxes()
-        for x, ew, eh in edge_items(edge):
-            candidate = bbox(x, cursor + eh / 2, ew + 0.1, eh + 0.1)
-            if collides(x, cursor + eh / 2, ew + 0.1, eh + 0.1):
+        bottom_rects = planned_bottom_rects()
+        for item, x, rotation, _ew, eh in edge_items(edge):
+            hypothetical = Placement(item.ref, x, round(cursor + eh / 2, 4), rotation)
+            candidate_rects = placement_rects(item.ref, hypothetical)
+            if any(overlaps(candidate, existing) for candidate in candidate_rects for existing in occupied):
                 return True
-            if any(overlaps(candidate, bottom_box) for bottom_box in bottom_boxes):
+            if any(overlaps(candidate, bottom) for candidate in candidate_rects for bottom in bottom_rects):
                 return True
             cursor += eh + 2.5
         return False
