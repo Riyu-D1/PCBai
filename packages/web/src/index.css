@@ -322,7 +322,10 @@ dd { margin: 0; min-width: 0; }
   .app-shell { grid-template-columns: 64px minmax(0, 1fr); }
   .rail-brand span:not(.brand-mark), .rail-section, .rail-nav-link span, .rail-footer { display: none; }
   .rail-nav-link { justify-content: center; }
-  .split-view { grid-template-columns: 1fr; }
+  .app-workspace--viewer { overflow: auto; }
+  .split-view { grid-template-columns: 1fr; min-height: 0; }
+  .split-view .viewer-column { height: max(320px, 52vh); }
+  .side-panel { max-height: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
