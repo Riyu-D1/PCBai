@@ -32,6 +32,7 @@ from pcbai_core.kicad.project import (
     project_file_stems,
     schematic_hierarchy_files,
 )
+from pcbai_core.kicad.sexpr import SAtom, children, first_child, parse_file, write_node
 from pcbai_core.models import Project
 from pcbai_core.parts import provider_from_environment, provider_from_project
 from pcbai_core.parts.select import PartsProviderError
@@ -484,6 +485,38 @@ def get_registered_journal(key: str) -> JSONResponse:
     return respond(work)
 
 
+
+
+def kicanvas_schematic_content(path: Path) -> str:
+    """Return schematic text with sheet instance paths normalized for KiCanvas.
+
+    KiCad stores a sheet instance as the full path including the sheet's own
+    UUID. The bundled KiCanvas hierarchy builder expects the parent path and
+    appends that UUID itself. This transformation is viewer-only; project
+    files on disk remain valid KiCad files.
+    """
+    parsed = parse_file(path)
+    if not parsed or not isinstance(parsed[0], list):
+        return path.read_text(encoding="utf-8")
+    root = parsed[0]
+    for sheet in children(root, "sheet"):
+        uuid_node = first_child(sheet, "uuid")
+        if uuid_node is None or len(uuid_node) < 2:
+            continue
+        sheet_uuid = str(uuid_node[1])
+        suffix = "/" + sheet_uuid
+        for instances in children(sheet, "instances"):
+            for project_node in children(instances, "project"):
+                for path_node in children(project_node, "path"):
+                    if len(path_node) < 2:
+                        continue
+                    value = str(path_node[1])
+                    if value.endswith(suffix):
+                        parent = value[: -len(suffix)] or "/"
+                        path_node[1] = SAtom(parent, quoted=True)
+    return write_node(root) + "\n"
+
+
 @app.get("/projects/{key}/schematic")
 def get_registered_schematic(key: str) -> FileResponse:
     return FileResponse(project_from_key(key).sch_path, media_type="text/plain")
@@ -500,7 +533,7 @@ def get_registered_schematic_files(key: str) -> JSONResponse:
                 relative = path.resolve().relative_to(project_root)
             except ValueError:
                 continue
-            files.append({"name": relative.as_posix(), "content": path.read_text(encoding="utf-8")})
+            files.append({"name": relative.as_posix(), "content": kicanvas_schematic_content(path)})
         return {"files": files}
 
     return respond(work)
