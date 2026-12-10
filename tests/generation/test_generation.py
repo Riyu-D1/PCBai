@@ -234,6 +234,7 @@ class TestBlocks:
         assert conns[(0, "2")] == ("power", "GND")
         assert conns[(0, "3")] == ("net", "sw")
         assert conns[(0, "5")] == ("net", "fb")
+        assert "EN" not in exp.ports
 
     def test_lipo_protection_cell_and_output_negative_are_on_opposite_fet_sides(self):
         exp = expand_block("lipo_charger_protect", "chg", {})
