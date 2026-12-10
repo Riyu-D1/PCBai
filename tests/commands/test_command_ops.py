@@ -854,6 +854,29 @@ def test_route_net_inverse_removes_rules_sidecar_created_by_failed_route(project
     assert not rules_path.exists()
 
 
+def test_refill_zones_undo_refuses_later_unjournaled_board_edits(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_core.gen.pipeline as pipeline
+    from pcbai_core.commands import RefillZonesCommand
+
+    project = tmp_path / "fast-test"
+    project.mkdir()
+    source = Path("examples/fast-test")
+    for path in source.glob("fast-test.kicad*"):
+        shutil.copyfile(path, project / path.name)
+
+    def fake_refill(_path: Path):
+        return True, "fake refill"
+
+    monkeypatch.setattr(pipeline, "refill_zones", fake_refill)
+    apply_command(project, RefillZonesCommand())
+    pcb_path = project / "fast-test.kicad_pcb"
+    pcb_path.write_text(pcb_path.read_text(encoding="utf-8") + "\n; external KiCad save\n", encoding="utf-8")
+
+    with pytest.raises(CommandError, match="changed since refill"):
+        undo_last(project)
+    assert "external KiCad save" in pcb_path.read_text(encoding="utf-8")
+
+
 def test_refill_zones_is_one_undoable_command(tmp_path: Path, monkeypatch) -> None:
     import pcbai_core.gen.pipeline as pipeline
     from pcbai_core.commands import RefillZonesCommand
