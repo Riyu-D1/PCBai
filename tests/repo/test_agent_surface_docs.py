@@ -89,6 +89,8 @@ def test_surface_docs_cover_complete_cli_shape_and_honest_gaps() -> None:
         "erc_run",
         "drc_run",
         "commands_apply",
+        "refill_zones",
+        "journal_read",
         "undo",
         "parts_search",
         "parts_get",

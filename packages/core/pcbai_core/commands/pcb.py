@@ -133,6 +133,58 @@ def _rotate_pads(fp: list[Node], rotation_delta: float) -> None:
             pad_at.append(text)
 
 
+class RefillZonesCommand(BaseCommand):
+    """Refill copper zones in the PCB while preserving enough zone state to undo."""
+
+    type = "refill_zones"
+
+    def __init__(self, target_path: str | None = None) -> None:
+        super().__init__()
+        self.target_path = target_path
+
+    def params(self) -> dict[str, Any]:
+        return {"target_path": self.target_path} if self.target_path else {}
+
+    def _zone_state(self, root_node: list[Node]) -> list[dict[str, Any]]:
+        return [
+            {"index": index, "node": serialize_node(node)}
+            for index, node in enumerate(root_node)
+            if isinstance(node, list) and node and node[0] == "zone"
+        ]
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        _project, _parsed, root_node = _load_pcb(root)
+        return {"zones": self._zone_state(root_node)}
+
+    def apply(self, root: Path) -> None:
+        from ..gen.pipeline import refill_zones
+
+        project, _parsed, _root_node = _load_pcb(root)
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        filled, message = refill_zones(project.pcb_path)
+        if not filled:
+            raise CommandError(message)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("command has no recorded inverse")
+        project, parsed, root_node = _load_pcb(root)
+        for node in list(root_node):
+            if isinstance(node, list) and node and node[0] == "zone":
+                root_node.remove(node)
+        for state in sorted(self.inverse.get("zones", []), key=lambda item: int(item["index"])):
+            index = min(int(state["index"]), len(root_node))
+            insert_at(root_node, index, deserialize_node(str(state["node"])))
+        write_file(project.pcb_path, parsed)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> RefillZonesCommand:
+        cmd = cls(target_path=params.get("target_path"))
+        cmd.inverse = inverse
+        return cmd
+
+
 class RouteNetCommand(BaseCommand):
     """Autoroute a generated board, with the previous PCB stored as inverse."""
 
