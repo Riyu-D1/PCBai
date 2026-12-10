@@ -77,10 +77,11 @@
 
 
 (rule jlcpcb_silk_clearance
-  # KiCad applies this both to solder-mask openings and to neighboring
-  # silkscreen. PCBai accepts the extra legend-to-legend strictness as a
-  # conservative readability constraint; generated boards must satisfy both.
-  (constraint silk_clearance (min 0.15mm)))
+  # Restrict the constraint to solder-mask openings: unconditioned KiCad silk
+  # clearance also compares unrelated legends, courtyard/fab shapes, copper, and
+  # zones, which is broader than JLC's pad-to-silkscreen capability.
+  (constraint silk_clearance (min 0.15mm))
+  (condition "(A.existsOnLayer('*.Silkscreen') && B.existsOnLayer('*.Mask')) || (B.existsOnLayer('*.Silkscreen') && A.existsOnLayer('*.Mask'))"))
 
 (rule jlcpcb_silk_text_height_front
   (layer F.Silkscreen)
