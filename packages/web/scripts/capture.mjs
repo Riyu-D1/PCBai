@@ -3,7 +3,8 @@
 // Requires API on PCBAI_API_URL and web dev server on PCBAI_WEB_URL.
 
 import { chromium } from "@playwright/test";
-import { cp, mkdir, mkdtemp, readdir } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
@@ -15,10 +16,21 @@ const token = process.env.PCBAI_API_TOKEN || "screenshot-token";
 const sourceProjectPath = process.env.PCBAI_EXAMPLE_PROJECT || path.join(repo, "examples/esp32s3-usbc-breakout");
 const outDir = process.env.PCBAI_SCREENSHOT_DIR || path.join(repo, "docs/screenshots");
 
+async function prepareOwnedCaptureFolder(folder, markerText) {
+  const markerPath = path.join(path.dirname(folder), `.${path.basename(folder)}.pcbai-capture-owned`);
+  if (existsSync(folder) && (!existsSync(markerPath) || readFileSync(markerPath, "utf8") !== markerText)) {
+    throw new Error(`refusing to replace unowned capture folder: ${folder}`);
+  }
+  await rm(folder, { recursive: true, force: true });
+  await mkdir(folder, { recursive: true });
+  await writeFile(markerPath, markerText, "utf8");
+}
+
 // Product evidence must be reproducible. Capture a pristine copy instead of the
 // mutable working example so ignored journals, sign-off files, and local git
 // state cannot leak into screenshots or make the diff job depend on a machine.
-const captureProjectRoot = await mkdtemp(path.join(os.tmpdir(), "pcbai-capture-example-"));
+const captureProjectRoot = path.join(os.tmpdir(), "pcbai-capture-example");
+await prepareOwnedCaptureFolder(captureProjectRoot, "temporary PCBai screenshot project copy\n");
 const projectPath = path.join(captureProjectRoot, path.basename(sourceProjectPath));
 await cp(sourceProjectPath, projectPath, {
   recursive: true,
@@ -108,7 +120,11 @@ await flow.getByRole("button", { name: "Show agent prompt" }).click();
 await flow.getByText("Prompt to paste into your coding agent").waitFor({ timeout: 10000 });
 await flow.getByText("rp2040 usbc breakout", { exact: false }).first().click();
 await flow.getByText(/Valid spec:/).waitFor({ timeout: 10000 });
-const flowPath = process.env.PCBAI_CAPTURE_FLOW_PATH || path.join(os.tmpdir(), `pcbai-capture-flow-board-${process.pid}-${Date.now()}`);
+const defaultFlowPath = path.join(os.tmpdir(), "pcbai-capture-flow-board");
+if (!process.env.PCBAI_CAPTURE_FLOW_PATH) {
+  await prepareOwnedCaptureFolder(defaultFlowPath, "temporary PCBai screenshot flow project\n");
+}
+const flowPath = process.env.PCBAI_CAPTURE_FLOW_PATH || defaultFlowPath;
 try {
   if ((await readdir(flowPath)).length > 0) {
     throw new Error(`capture flow path is not empty: ${flowPath}; choose a new or empty folder with PCBAI_CAPTURE_FLOW_PATH`);
