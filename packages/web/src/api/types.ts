@@ -188,6 +188,17 @@ export interface CostEstimate {
 
 export type GateStatus = "blocked" | "ready_for_signoff" | "signed_off";
 
+export interface OrientationCheck {
+  designators: string[];
+  footprint: string;
+  correction_degrees: number | null;
+  correction_status: "verified" | "community" | "none";
+  source: string;
+  verified_by: string;
+  verified_at: string;
+  visual_check_required: boolean;
+}
+
 export interface GateReport {
   project: string;
   generated_at: string;
@@ -196,6 +207,8 @@ export interface GateReport {
   drc: Summary;
   parity: Summary;
   dfm: Finding[];
+  orderability: Finding[];
+  orientation_checks: OrientationCheck[];
   bom: BomLine[];
   unfitted: BomLine[];
   stock_ok: boolean;
