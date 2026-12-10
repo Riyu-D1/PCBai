@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -509,6 +510,7 @@ def test_run_gate_without_supplier_still_writes_design_findings(tmp_path, monkey
 
     monkeypatch.delenv("PCBAI_PARTS_FIXTURE", raising=False)
     monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(tmp_path / "empty-cache"))
     import runpy
 
     fixtures = runpy.run_path(Path(__file__).parents[1] / "core" / "conftest.py")
@@ -651,3 +653,30 @@ def test_kicad10_component_variants_are_applied_to_bom(tmp_path):
     variant_line = next(line for line in bom_lines_from_graph(graph, variant="4k7") if "R1" in line.designators)
     assert variant_line.value == "4.7k"
     assert variant_line.lcsc == "C23162"
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
+def test_gate_snapshot_cost_source_includes_snapshot_date(tmp_path, monkeypatch):
+    from pcbai_core.fab import run_gate
+    from pcbai_core.kicad.project import open_project
+
+    db = tmp_path / "snapshot-shaped-fixture.sqlite"
+    initialize_fixture_db(db, [fixture_row("C25804")])
+    old_time = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+    os.utime(db, (old_time, old_time))
+    monkeypatch.setenv("PCBAI_PARTS_SNAPSHOT", str(db))
+    import runpy
+
+    fixtures = runpy.run_path(Path(__file__).parents[1] / "core" / "conftest.py")
+    project_dir = tmp_path / "demo"
+    project_dir.mkdir()
+    (project_dir / "demo.kicad_sch").write_text(fixtures["SCH_WITH_PARTS"], encoding="utf-8")
+    (project_dir / "demo.kicad_pcb").write_text(fixtures["PCB_WITH_PARTS"], encoding="utf-8")
+    (project_dir / "demo.kicad_pro").write_text(json.dumps(fixtures["PRO"]), encoding="utf-8")
+
+    report = run_gate(open_project(project_dir), boards=1, margin=0)
+
+    assert report.estimated_parts_cost is not None
+    assert "parts cost (snapshot 2026-01-01)" in report.estimated_parts_cost.source
+    assert any(f.rule == "orderability_stale_snapshot" for f in report.orderability)
