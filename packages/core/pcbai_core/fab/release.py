@@ -249,6 +249,13 @@ def render_gate_report_md(report: GateReport) -> str:
     return "\n".join(lines) + "\n"
 
 
+class GateReportHTMLRenderer(mistune.HTMLRenderer):
+    """HTML renderer for generated reports; Markdown images are never embedded."""
+
+    def image(self, text: str, url: str, title: str | None = None) -> str:
+        return html.escape(text)
+
+
 def standalone_pin1_link_prefix(report: GateReport) -> str:
     """Return a file URI prefix for pin1 cards when exporting outside the release directory."""
     if report.artifacts.gerbers_zip:
@@ -263,7 +270,7 @@ def render_gate_report_html(report: GateReport, pin1_link_prefix: str = "pin1/")
     markdown = render_gate_report_md(report)
     if pin1_link_prefix != "pin1/":
         markdown = markdown.replace("](pin1/", f"]({pin1_link_prefix}")
-    renderer = mistune.HTMLRenderer(escape=True, allow_harmful_protocols=["file"])
+    renderer = GateReportHTMLRenderer(escape=True, allow_harmful_protocols=["file"])
     markdown_html = mistune.create_markdown(renderer=renderer, plugins=["table"])(markdown)
     return f"""<!doctype html>
 <html lang="en">
