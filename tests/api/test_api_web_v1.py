@@ -19,13 +19,13 @@ def fixture_module():
     return module
 
 
-def make_client(tmp_path: Path, monkeypatch) -> TestClient:
+def make_client(tmp_path: Path, monkeypatch, raise_server_exceptions: bool = True) -> TestClient:
     monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     from pcbai_api.app import app
 
-    return TestClient(app)
+    return TestClient(app, raise_server_exceptions=raise_server_exceptions)
 
 
 def make_snapshot_db(path: Path, rows: int = 10_000) -> None:
@@ -80,6 +80,34 @@ def test_duplicate_registered_project_names_are_rejected_as_ambiguous(tmp_path: 
     assert response.status_code == 400
     assert "ambiguous" in response.json()["error"]["message"]
     assert "id" in response.json()["error"]["message"]
+
+
+def test_moved_project_name_resolves_to_the_reopened_valid_project(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    old = tmp_path / "old"
+    moved = tmp_path / "moved"
+    assert client.post("/projects", params={"path": str(old), "name": "demo"}, headers=auth()).status_code == 200
+    shutil.move(str(old), str(moved))
+    assert client.post("/projects/open", params={"path": str(moved / "demo.kicad_sch")}, headers=auth()).status_code == 200
+
+    response = client.get("/projects/demo", headers=auth())
+
+    assert response.status_code == 200
+    assert Path(response.json()["data"]["path"]) == moved
+
+
+def test_ambiguous_project_name_is_structured_error_on_file_and_drc_routes(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch, raise_server_exceptions=False)
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    assert client.post("/projects", params={"path": str(first), "name": "demo"}, headers=auth()).status_code == 200
+    assert client.post("/projects", params={"path": str(second), "name": "demo"}, headers=auth()).status_code == 200
+
+    for method, route in (("get", "/projects/demo/schematic"), ("post", "/projects/demo/drc")):
+        response = getattr(client, method)(route, headers=auth())
+        assert response.status_code == 400, (route, response.status_code, response.text)
+        assert response.json()["error"]["code"] == "bad_request"
+        assert "ambiguous" in response.json()["error"]["message"]
 
 
 def test_commands_reject_multi_project_directories_instead_of_editing_wrong_board(tmp_path: Path, monkeypatch) -> None:

@@ -98,6 +98,15 @@ def respond(fn: Callable[[], Any]) -> JSONResponse:
         return JSONResponse(err(code, str(exc), {"type": exc.__class__.__name__}), status_code=status)
 
 
+class AmbiguousProjectError(ValueError):
+    pass
+
+
+@app.exception_handler(AmbiguousProjectError)
+async def ambiguous_project_handler(_request: Request, exc: AmbiguousProjectError) -> JSONResponse:
+    return JSONResponse(err("bad_request", str(exc)), status_code=400)
+
+
 def project(path: str | Path) -> Project:
     return open_project(Path(path).expanduser())
 
@@ -239,16 +248,19 @@ def project_from_key(key: str) -> Project:
         elif key == entry.get("name"):
             name_matches.append(entry)
     matches = direct_matches or name_matches
-    ids = {entry.get("id") for entry in matches}
-    if len(ids) > 1:
-        raise ValueError(f"project key is ambiguous; use the unique project id instead of the display name: {key}")
     first_error: ProjectError | None = None
+    resolved = []
     for entry in matches:
         try:
-            return project(str(entry.get("open_path") or entry["path"]))
+            resolved.append((entry, project(str(entry.get("open_path") or entry["path"]))))
         except ProjectError as exc:
             if first_error is None:
                 first_error = exc
+    ids = {entry.get("id") for entry, _project in resolved}
+    if len(ids) > 1:
+        raise AmbiguousProjectError(f"project key is ambiguous; use the unique project id instead of the display name: {key}")
+    if resolved:
+        return resolved[-1][1]
     candidate = Path(key).expanduser()
     if candidate.exists():
         return project(candidate)
