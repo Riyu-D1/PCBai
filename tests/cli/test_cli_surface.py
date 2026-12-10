@@ -289,6 +289,21 @@ def test_gate_report_export_html(tmp_path: Path) -> None:
     assert f'<a href="{expected_href}">U1</a>' in text
 
 
+def test_gate_report_export_invalidates_stale_signoff(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    report = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report.parent.mkdir(parents=True)
+    report.write_text(json.dumps({"project": str(project), "status": "signed_off"}), encoding="utf-8")
+    output = tmp_path / "gate.md"
+
+    result = runner.invoke(app, ["gate", "report", str(project), "--output", str(output), "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert "signed_off" not in output.read_text(encoding="utf-8")
+    assert json.loads(report.read_text(encoding="utf-8"))["status"] == "ready_for_signoff"
+
+
 def test_gate_report_export_refuses_to_overwrite_json_input(tmp_path: Path) -> None:
     runner = CliRunner()
     project = make_project(tmp_path)
