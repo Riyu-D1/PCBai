@@ -1,0 +1,124 @@
+[
+  {
+    "id": "megadesk",
+    "url": "https://github.com/gcormier/megadesk",
+    "commit": "7498ff71d7918e106af0005eae96b092529e20e7",
+    "license": "GPL-3.0",
+    "project_file": "pcb/megadesk.kicad_pcb",
+    "checkout_paths": [
+      "pcb"
+    ],
+    "kicad_generation": "KiCad 8",
+    "coverage": [
+      "real consumer retrofit controller",
+      "custom symbol/footprint libraries",
+      "KiCad 8 format"
+    ]
+  },
+  {
+    "id": "ws2812-wifi-controller",
+    "url": "https://github.com/klein0r/pcb-ws2812-wifi-controller",
+    "commit": "becf48ba00bd2d265ff2fd53a1c020a8aa84677a",
+    "license": "MIT",
+    "project_file": "WS2812Controller.kicad_pcb",
+    "checkout_paths": [
+      "/"
+    ],
+    "kicad_generation": "KiCad 8",
+    "coverage": [
+      "WiFi LED controller",
+      "legacy rescued symbol cache",
+      "KiCad 8 format"
+    ]
+  },
+  {
+    "id": "dsoxlan",
+    "url": "https://github.com/aewallin/DSOXLAN",
+    "commit": "a58133b316b3bfef859ecf491f91e7306a87efad",
+    "license": "CERN-OHL-P-2.0",
+    "project_file": "dsoxlan.kicad_pcb",
+    "checkout_paths": [
+      "/",
+      "DSOXLAN.pretty"
+    ],
+    "kicad_generation": "KiCad 9",
+    "coverage": [
+      "single-sheet project",
+      "custom footprints",
+      "teardrops",
+      "KiCad 9 format"
+    ]
+  },
+  {
+    "id": "pmw3610-pcb",
+    "url": "https://github.com/siderakb/pmw3610-pcb",
+    "commit": "02658835a74cb683d0237ab21a1538de79452a9e",
+    "license": "CERN-OHL-P-2.0",
+    "project_file": "pmw3610_pcb.kicad_pcb",
+    "checkout_paths": [
+      "/",
+      "pmw3610_pcb.pretty"
+    ],
+    "kicad_generation": "KiCad 9",
+    "coverage": [
+      "sensor breakout",
+      "custom footprints",
+      "teardrops",
+      "KiCad 9 format"
+    ]
+  },
+  {
+    "id": "yammu-control-board",
+    "url": "https://github.com/Zergie/YAMMU",
+    "commit": "bfe1ad666c296ac6e6123b5046c372f5deeb8f4e",
+    "license": "GPL-3.0",
+    "project_file": "PCB/ControlBoard/YAMMU_ControlBoard_v05.kicad_pcb",
+    "checkout_paths": [
+      "PCB/ControlBoard"
+    ],
+    "kicad_generation": "KiCad 9",
+    "coverage": [
+      "19-file hierarchical schematic",
+      "schematic rule area",
+      "dense teardrops",
+      "multi-material printer control board"
+    ]
+  },
+  {
+    "id": "oomwoo-main-phone",
+    "url": "https://github.com/makerspet/oomwoo-pcb",
+    "commit": "5433e5b8bdd7083abd6a4aca84bfb1d54a93ecd5",
+    "license": "Apache-2.0",
+    "project_file": "kicad/main-phone/main-phone.kicad_pcb",
+    "checkout_paths": [
+      "kicad/main-phone"
+    ],
+    "kicad_generation": "KiCad 10",
+    "coverage": [
+      "17-file hierarchical schematic",
+      "text boxes",
+      "349 placements",
+      "teardrops",
+      "KiCad 10 format"
+    ]
+  },
+  {
+    "id": "nest-mini-drop-in-pcb",
+    "url": "https://github.com/iMike78/nest-mini-drop-in-pcb",
+    "commit": "17d3002eb7b9ac2bf42477575e9a5fc6d1d4bdc7",
+    "license": "CERN-OHL-S-2.0",
+    "project_file": "nest-mini-v2-drop-in-pcb.kicad_pcb",
+    "checkout_paths": [
+      "/",
+      "parts"
+    ],
+    "kicad_generation": "KiCad 10",
+    "coverage": [
+      "7-file hierarchical schematic",
+      "design-variant fields",
+      "alternate pin functions",
+      "dense teardrops",
+      "KiCad 10 format"
+    ]
+  }
+]
