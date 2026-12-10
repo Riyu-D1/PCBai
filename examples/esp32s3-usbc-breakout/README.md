@@ -32,4 +32,4 @@ pcbai gate run examples/esp32s3-usbc-breakout
 
 ## Validation snapshot
 
-On 2026-12-09, `kicad-cli` 10.0.8 reported ERC violations: 0, DRC errors: 0, DRC unconnected items: 0, and schematic parity findings: 0 for this copy. KiCad still reports one warning: the ESP32 footprint does not exactly match its project-library copy. That warning is visible in `docs/progress.md`; it is not hidden or treated as hardware validation.
+On 2026-12-10, KiCad 10.0.8 strict validation reported ERC violations: 0, DRC violations: 0, and DRC unconnected items: 0 under the re-fetched JLC 2-layer custom rules. Schematic parity still reports 89 `net_conflict` warnings because deliberately unlabelled point-to-point wires inside blocks get KiCad anonymous net names while the PCB carries PCBai design net names; this limitation is visible rather than hidden. PCBai's routing metrics are 55 vias, 403 segments, 1903.947 mm of track, and 0 unrouted items. This remains a software-generated draft, not hardware validation.

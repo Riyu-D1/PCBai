@@ -62,15 +62,20 @@
 
 (rule jlcpcb_hole_to_copper
   # Pads and mechanical holes inside one footprint are fixed component geometry
-  # (not independently placed copper); KiCad 10 can compare their parent refs.
+  # (not independently placed copper); KiCad 10 can compare parent objects; board-owned items have no parent reference.
   (constraint hole_clearance (min 0.2mm))
-  (condition "A.Parent.Reference != B.Parent.Reference"))
+  (condition "A.Parent != B.Parent || A.Parent == ''"))
 
 (rule jlcpcb_edge_clearance_copper
   (constraint edge_clearance (min 0.2mm)))
 
+
 (rule jlcpcb_silk_clearance
-  (constraint silk_clearance (min 0.15mm)))
+  # Restrict the constraint to solder-mask openings: unconditioned KiCad silk
+  # clearance also compares unrelated legends, courtyard/fab shapes, copper, and
+  # zones, which is broader than JLC's pad-to-silkscreen capability.
+  (constraint silk_clearance (min 0.15mm))
+  (condition "(A.existsOnLayer('*.Silkscreen') && B.existsOnLayer('*.Mask')) || (B.existsOnLayer('*.Silkscreen') && A.existsOnLayer('*.Mask'))"))
 
 (rule jlcpcb_silk_text_height_front
   (layer F.Silkscreen)
