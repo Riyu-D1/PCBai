@@ -185,16 +185,16 @@ def restore_symbol_property_units(units: list[dict[str, Any]], ref: str, key: st
         if not parsed or not isinstance(parsed[0], list):
             continue
         root_node = parsed[0]
-        units_in_file = []
         from ..kicad.project import symbol_reference
 
-        for symbol in children(root_node, "symbol"):
-            if symbol_reference(symbol) == ref:
-                units_in_file.append(symbol)
+        all_symbols = list(children(root_node, "symbol"))
+        units_in_file = [symbol for symbol in all_symbols if symbol_reference(symbol) == ref]
         target = None
         uuid = unit.get("uuid")
         if uuid:
-            target = next((item for item in units_in_file if _symbol_uuid(item) == uuid), None)
+            # Reference edits intentionally change the key used to collect
+            # units_in_file. UUIDs are the stable identity for undo in that case.
+            target = next((item for item in all_symbols if _symbol_uuid(item) == uuid), None)
         if target is None:
             index = int(unit.get("index", 0))
             if 0 <= index < len(units_in_file):
