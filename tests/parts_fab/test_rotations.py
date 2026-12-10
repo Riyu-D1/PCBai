@@ -135,3 +135,30 @@ def test_orientation_check_includes_nonpolarized_connector_with_rotation_correct
     assert checks[0].correction_status == "community"
     assert checks[0].correction_degrees == 180.0
     assert checks[0].visual_check_required is True
+
+
+def test_verified_footprint_shared_by_distinct_parts_still_requires_visual_check(tmp_path: Path):
+    from pcbai_core.models import BomLine, Component, DesignGraph, FitResult, FitStatus
+    from pcbai_core.validators.orderability import orientation_checks_for_bom
+
+    path = tmp_path / "rotations.csv"
+    path.write_text(
+        "Pattern,Rotation,Offset X,Offset Y,Source,Verified,Verified By,Verified At\n"
+        "^LED_0603_1608Metric$,0,0,0,human,yes,Riyu,2026-12-10T00:00:00+00:00\n",
+        encoding="utf-8",
+    )
+    graph = DesignGraph(
+        components={
+            "D1": Component(ref="D1", value="LED_red", footprint="pcbai:LED_0603_1608Metric", lcsc="C2286"),
+            "D2": Component(ref="D2", value="LED_green", footprint="pcbai:LED_0603_1608Metric", lcsc="C2289"),
+        }
+    )
+
+    def line(ref: str, value: str, lcsc: str) -> BomLine:
+        return BomLine(designators=[ref], value=value, footprint="pcbai:LED_0603_1608Metric", lcsc=lcsc, qty=1, fit=FitResult(status=FitStatus.fitted))
+
+    checks = orientation_checks_for_bom(graph, [line("D1", "LED_red", "C2286"), line("D2", "LED_green", "C2289")], path)
+
+    assert len(checks) == 2
+    assert all(check.correction_status == "verified" for check in checks)
+    assert all(check.visual_check_required for check in checks)
