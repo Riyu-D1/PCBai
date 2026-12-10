@@ -491,6 +491,17 @@ def test_validate_jlc_release_accepts_exact_upload_set(tmp_path):
     assert zip_check["drill_files"] == ["demo.drl"]
 
 
+def test_validate_jlc_release_rejects_duplicate_layer_plots(tmp_path):
+    zip_path = _write_valid_upload_set(tmp_path / "release")
+    with zipfile.ZipFile(zip_path, "a") as zf:
+        zf.writestr("older-F_Cu.gtl", "G04 stale fixture\n")
+
+    result = validate_jlc_gerber_zip(zip_path)
+
+    assert result["ok"] is False
+    assert any(error.startswith("duplicate Gerber plots for layer F_Cu:") and "older-F_Cu.gtl" in error for error in result["errors"])
+
+
 def test_validate_jlc_release_caps_inner_layer_validation(tmp_path):
     zip_path = _write_valid_upload_set(tmp_path / "release")
     with zipfile.ZipFile(zip_path, "a") as zf:

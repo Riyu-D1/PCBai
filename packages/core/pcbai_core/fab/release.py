@@ -326,6 +326,7 @@ def validate_jlc_gerber_zip(zip_path: str | Path) -> dict[str, object]:
     files: list[str] = []
     stray: list[str] = []
     layers: set[str] = set()
+    layer_files: dict[str, list[str]] = {}
     drills: list[str] = []
     if not path.exists():
         return {"ok": False, "zip": path, "errors": [f"zip does not exist: {path}"], "files": [], "layers": [], "drill_files": [], "stray_files": []}
@@ -346,11 +347,15 @@ def validate_jlc_gerber_zip(zip_path: str | Path) -> dict[str, object]:
                 layer = jlc_plot_layer(name)
                 if layer is not None:
                     layers.add(layer)
+                    layer_files.setdefault(layer, []).append(name)
                 else:
                     stray.append(name)
     except zipfile.BadZipFile:
         return {"ok": False, "zip": path, "errors": [f"not a valid zip file: {path}"], "files": files, "layers": [], "drill_files": drills, "stray_files": stray}
 
+    for layer in sorted(layer_files):
+        if len(layer_files[layer]) > 1:
+            errors.append(f"duplicate Gerber plots for layer {layer}: " + ", ".join(sorted(layer_files[layer])))
     missing = [layer for layer in _STANDARD_JLC_LAYERS if layer not in layers]
     if missing:
         errors.append("missing required Gerber layers: " + ", ".join(missing))
