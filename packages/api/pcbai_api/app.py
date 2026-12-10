@@ -657,6 +657,113 @@ def search_project_parts(
     return respond(work)
 
 
+@app.get("/projects/{key}/library/components")
+def block_library_components(key: str) -> JSONResponse:
+    def work() -> list[dict[str, Any]]:
+        p = project_from_key(key)
+        from pcbai_core.gen.blocks import expand_block, known_block_types
+
+        search_paths: list[str | Path] = [p.path / "blocks"]
+        rows: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        errors: dict[str, str] = {}
+        for block_type in known_block_types(search_paths):
+            try:
+                expansion = expand_block(block_type, "catalog", {}, search_paths=search_paths)
+            except Exception as exc:  # catalog must stay available even if one experimental block is broken
+                errors[block_type] = str(exc)
+                continue
+            for comp in expansion.components:
+                lcsc = str(comp.fields.get("LCSC", ""))
+                row_key = (comp.lib_id, comp.value, comp.footprint, lcsc)
+                row = rows.setdefault(row_key, {
+                    "lib_id": comp.lib_id,
+                    "value": comp.value,
+                    "footprint": comp.footprint,
+                    "prefix": comp.prefix,
+                    "lcsc": lcsc or None,
+                    "mpn": comp.fields.get("MPN") or None,
+                    "datasheet": comp.fields.get("Datasheet") or None,
+                    "dnp": comp.dnp,
+                    "placement": comp.placement,
+                    "source_blocks": [],
+                })
+                if block_type not in row["source_blocks"]:
+                    row["source_blocks"].append(block_type)
+        result = sorted(rows.values(), key=lambda row: (str(row["prefix"]), str(row["value"]), str(row["lib_id"])))
+        if errors:
+            for row in result:
+                row.setdefault("catalog_warnings", []).append(f"omitted broken block expansions: {', '.join(sorted(errors))}")
+        return result
+
+    return respond(work)
+
+
+@app.post("/projects/{key}/components/add-lcsc")
+def add_component_from_lcsc(key: str, payload: dict[str, Any] = Body(...)) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.commands import AddComponentCommand, ImportLcscLibraryCommand, apply_command
+        from pcbai_core.library.lcsc import _symbol_names
+
+        p = project_from_key(key)
+        require_unambiguous_command_target(p)
+        ref = str(payload.get("ref") or "").strip().upper()
+        lcsc = str(payload.get("lcsc") or "").strip().upper()
+        if not ref or not ref[0].isalpha() or not ref[-1].isdigit():
+            raise ValueError("ref must be an annotated reference such as U9 or R12")
+        if not lcsc.startswith("C") or not lcsc[1:].isdigit():
+            raise ValueError("lcsc must be a part number such as C25804")
+        graph = build_design_graph(p)
+        if ref in graph.components:
+            raise ValueError(f"component {ref} already exists")
+        actor = str(payload.get("actor") or "human")
+        overwrite = bool(payload.get("overwrite", False))
+        import_parent = p.path / "library"
+        target = import_parent / lcsc
+        entries = []
+        result: dict[str, Any] | None = None
+        with mutation_lock_for(p.path):
+            symbol_file = target / f"{lcsc}.kicad_sym"
+            footprints = sorted((target / f"{lcsc}.pretty").glob("*.kicad_mod")) if (target / f"{lcsc}.pretty").exists() else []
+            if overwrite or not symbol_file.exists() or not footprints:
+                import_command = ImportLcscLibraryCommand(lcsc, import_parent, overwrite=overwrite)
+                entries.append(apply_command(p.sch_path, import_command, actor=actor, git_commit=True))
+                result = import_command.result
+                symbols = [str(item) for item in (result or {}).get("symbols", [])]
+                footprints = [Path(str(item)) for item in (result or {}).get("footprints", [])]
+            else:
+                symbols = _symbol_names(symbol_file)
+            if not symbols:
+                raise ValueError(f"LCSC import for {lcsc} produced no symbol names")
+            if not footprints:
+                raise ValueError(f"LCSC import for {lcsc} produced no footprints")
+            footprint_name = f"{lcsc}:{footprints[0].stem}"
+            value = str(payload.get("value") or lcsc)
+            add_command = AddComponentCommand(
+                ref=ref,
+                lib_id=f"{lcsc}:{symbols[0]}",
+                value=value,
+                x=float(payload.get("x", 100.0)),
+                y=float(payload.get("y", 100.0)),
+                rotation=float(payload.get("rotation", 0.0)),
+                footprint=footprint_name,
+                lcsc=lcsc,
+                fields={"MPN": str(payload.get("mpn") or value)},
+            )
+            entries.append(apply_command(p.sch_path, add_command, actor=actor, git_commit=True))
+        return {
+            "ref": ref,
+            "lcsc": lcsc,
+            "lib_id": add_command.lib_id,
+            "footprint": footprint_name,
+            "imported": bool(result),
+            "import_result": result,
+            "entries": entries,
+            "note": "The component is inserted as an unconnected schematic symbol. Wire/label connectivity belongs in KiCad; PCBai file-watch reloads those edits.",
+        }
+
+    return respond(work)
+
+
 @app.get("/projects/{key}/bom")
 def get_registered_bom(key: str, variant: str | None = None) -> JSONResponse:
     def work() -> Any:
@@ -818,6 +925,7 @@ def get_registered_board(key: str) -> FileResponse:
 
 def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
     from pcbai_core.commands import (
+        AddComponentCommand,
         AssignLcscCommand,
         ClearLcscCommand,
         FlipFootprintCommand,
@@ -836,6 +944,27 @@ def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
     ref = str(params.get("ref", ""))
     if not ref:
         raise ValueError(f"{command_type or 'command'} requires params.ref")
+    if command_type == "add_component":
+        lib_id = str(params.get("lib_id", "")).strip()
+        value = str(params.get("value", "")).strip()
+        if not lib_id or ":" not in lib_id:
+            raise ValueError("add_component requires params.lib_id in Library:Symbol form")
+        if not value:
+            raise ValueError("add_component requires params.value")
+        raw_fields = params.get("fields")
+        fields: dict[Any, Any] = raw_fields if isinstance(raw_fields, dict) else {}
+        return AddComponentCommand(
+            ref=ref,
+            lib_id=lib_id,
+            value=value,
+            x=float(params.get("x", 100.0)),
+            y=float(params.get("y", 100.0)),
+            rotation=float(params.get("rotation", 0.0)),
+            footprint=None if params.get("footprint") is None else str(params.get("footprint")),
+            lcsc=None if params.get("lcsc") is None else str(params.get("lcsc")),
+            dnp=bool(params.get("dnp", False)),
+            fields={str(key): str(value) for key, value in fields.items()},
+        )
     if command_type == "set_field":
         key = str(params.get("key", ""))
         if not key:

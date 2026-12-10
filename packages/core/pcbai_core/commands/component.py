@@ -48,6 +48,8 @@ def _symbol_library_candidates(project_root: Path, library: str) -> list[Path]:
     for base in (
         project_root,
         project_root / "symbols",
+        project_root / "library" / library,
+        Path(__file__).resolve().parents[1] / "gen" / "data",
         *[Path(p) for p in (os.environ.get("KICAD_SYMBOL_DIR"), os.environ.get("KICAD10_SYMBOL_DIR")) if p],
         Path("/usr/share/kicad/symbols"),
         Path("/usr/local/share/kicad/symbols"),
@@ -72,7 +74,7 @@ def _load_symbol_definition(project_root: Path, lib_id: str) -> list[Node]:
         if not isinstance(root_node, list):
             continue
         for symbol in children(root_node, "symbol"):
-            if len(symbol) >= 2 and str(symbol[1]) == symbol_name:
+            if len(symbol) >= 2 and str(symbol[1]) in {symbol_name, lib_id}:
                 definition = copy.deepcopy(symbol)
                 definition[1] = q(lib_id)
                 return definition
@@ -109,6 +111,25 @@ def _remove_symbol_definition(sch_root: list[Node], lib_id: str) -> None:
         if len(symbol) >= 2 and str(symbol[1]) == lib_id:
             lib_symbols.remove(symbol)
             return
+
+
+
+
+def _definition_pin_numbers(definition: list[Node]) -> list[str]:
+    numbers: list[str] = []
+    for unit in children(definition, "symbol"):
+        unit_pins = children(unit, "pin")
+        if not unit_pins:
+            continue
+        for pin in unit_pins:
+            number_node = first_child(pin, "number")
+            if number_node is not None and len(number_node) > 1:
+                number = str(number_node[1])
+                if number not in numbers:
+                    numbers.append(number)
+        if numbers:
+            break
+    return numbers
 
 
 # Keys that must not be mirrored onto the pcb footprint node: "Footprint" is
@@ -736,26 +757,49 @@ class AddComponentCommand(BaseCommand):
             added_lib_symbol = False
         return {"ref": self.ref, "sch_uuid": None, "added_lib_symbol": added_lib_symbol}
 
-    def _symbol_node(self, uuid: str) -> list[Node]:
+    def _symbol_node(self, uuid: str, definition: list[Node], project_name: str, root_uuid: str) -> list[Node]:
         node: list[Node] = [
             b("symbol"),
             [b("lib_id"), q(self.lib_id)],
             [b("at"), num(self.x), num(self.y), num(self.rotation)],
             [b("unit"), b("1")],
+            [b("body_style"), b("1")],
+            [b("exclude_from_sim"), b("no")],
             [b("in_bom"), b("yes")],
             [b("on_board"), b("yes")],
+            [b("in_pos_files"), b("yes")],
         ]
         if self.dnp:
             node.append([b("dnp"), b("yes")])
+        def property_node(name: str, value: str, y_offset: float, hide: bool = False) -> list[Node]:
+            property_node_out: list[Node] = [b("property"), q(name), q(value)]
+            if hide:
+                property_node_out.append([b("hide"), b("yes")])
+            property_node_out.extend([
+                [b("at"), num(self.x), num(self.y + y_offset), num(0)],
+                [b("effects"), [b("font"), [b("size"), num(1.27), num(1.27)]]],
+            ])
+            return property_node_out
+
         node.append([b("uuid"), q(uuid)])
-        node.append([b("property"), q("Reference"), q(self.ref), [b("at"), num(self.x), num(self.y - 2), num(0)]])
-        node.append([b("property"), q("Value"), q(self.value), [b("at"), num(self.x), num(self.y + 2), num(0)]])
+        node.append(property_node("Reference", self.ref, -2.0))
+        node.append(property_node("Value", self.value, 2.0))
+        hidden_index = 4.0
         if self.footprint:
-            node.append([b("property"), q("Footprint"), q(self.footprint), [b("at"), num(self.x), num(self.y + 4), num(0)]])
+            node.append(property_node("Footprint", self.footprint, hidden_index, hide=True))
+            hidden_index += 2.0
         if self.lcsc:
-            node.append([b("property"), q("LCSC"), q(self.lcsc)])
+            node.append(property_node("LCSC", self.lcsc, hidden_index, hide=True))
+            hidden_index += 2.0
         for key, value in self.fields.items():
-            node.append([b("property"), q(key), q(value)])
+            node.append(property_node(key, value, hidden_index, hide=True))
+            hidden_index += 2.0
+        for pin_number in _definition_pin_numbers(definition):
+            node.append([b("pin"), q(pin_number), [b("uuid"), q(new_uuid())]])
+        node.append([
+            b("instances"),
+            [b("project"), q(project_name), [b("path"), q(f"/{root_uuid}"), [b("reference"), q(self.ref)], [b("unit"), b("1")]]],
+        ])
         return node
 
     def apply(self, root: Path) -> None:
@@ -774,7 +818,12 @@ class AddComponentCommand(BaseCommand):
         self.inverse["sch_uuid"] = uuid
         sheet_instances = first_child(sch_root, "sheet_instances")
         index = sch_root.index(sheet_instances) if sheet_instances is not None else len(sch_root)
-        insert_at(sch_root, index, self._symbol_node(uuid))
+        definition = _embedded_symbol_definition(sch_root, self.lib_id)
+        if definition is None:
+            raise CommandError(f"symbol definition for {self.lib_id!r} was not embedded in the schematic")
+        root_uuid_node = first_child(sch_root, "uuid")
+        root_uuid = str(root_uuid_node[1]) if root_uuid_node is not None and len(root_uuid_node) > 1 else new_uuid()
+        insert_at(sch_root, index, self._symbol_node(uuid, definition, project.name, root_uuid))
         write_file(project.sch_path, parsed)
 
     def apply_inverse(self, root: Path) -> None:

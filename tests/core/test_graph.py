@@ -58,3 +58,15 @@ def test_schematic_footprint_is_kept_separate_from_pcb_footprint(project_dir):
 
     assert graph.components["R1"].footprint == "Resistor_SMD:R_0603_1608Metric"
     assert graph.components["R1"].schematic_footprint == "Resistor_SMD:R_0805_2012Metric"
+
+
+def test_schematic_value_is_preferred_when_pcb_is_stale(project_dir):
+    sch_path = project_dir / "demo.kicad_sch"
+    sch_path.write_text(
+        sch_path.read_text(encoding="utf-8").replace('(property "Value" "10k"', '(property "Value" "10k-live"', 1),
+        encoding="utf-8",
+    )
+
+    graph = build_design_graph(open_project(project_dir))
+
+    assert graph.components["R1"].value == "10k-live"
