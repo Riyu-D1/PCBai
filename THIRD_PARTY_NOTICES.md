@@ -13,6 +13,7 @@ PCBai is original MIT-licensed code. This file tracks external projects whose be
 - Uvicorn — BSD-3-Clause — ASGI server.
 - MCP Python SDK — MIT — Model Context Protocol server.
 - React/Vite/TypeScript/three.js — MIT — web application stack.
+- ESLint, @eslint/js, typescript-eslint, eslint-plugin-react-hooks — MIT — development-only TypeScript/React lint tooling.
 - KiCanvas — MIT — browser KiCad viewer bundled in `packages/web/public/kicanvas/` from upstream commit `b031159eb74aaa7eef2b026fd85d35bc05ff2095`; upstream license included beside it.
 
 ## Vendored KiCad library data

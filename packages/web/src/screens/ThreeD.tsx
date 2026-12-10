@@ -43,7 +43,8 @@ export default function ThreeD() {
   }, [project, reload]);
 
   useEffect(() => {
-    if (!project || !hostRef.current) return;
+    const hostElement = hostRef.current;
+    if (!project || !hostElement) return;
     let cancelled = false;
     let renderer: THREE.WebGLRenderer | null = null;
     let controls: OrbitControls | null = null;
@@ -57,9 +58,9 @@ export default function ThreeD() {
       try {
         const response = await fetchAuthorized(api.modelUrl(project));
         const buffer = await response.arrayBuffer();
-        if (cancelled || !hostRef.current) return;
+        if (cancelled) return;
 
-        const host = hostRef.current;
+        const host = hostElement;
         const width = host.clientWidth || 800;
         const height = host.clientHeight || 480;
         const scene = new THREE.Scene();
@@ -134,7 +135,7 @@ export default function ThreeD() {
       if (resizeRenderer) window.removeEventListener("resize", resizeRenderer);
       controls?.dispose();
       renderer?.dispose();
-      if (hostRef.current) hostRef.current.innerHTML = "";
+      hostElement.innerHTML = "";
     };
   }, [project, reload]);
 
