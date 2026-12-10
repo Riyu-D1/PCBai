@@ -547,3 +547,7 @@ def test_journal_read_returns_project_journal_without_mutating(mcp_project_dir: 
     assert result["ok"] is True
     assert result["data"]["count"] == 1
     assert result["data"]["entries"][0]["command"]["type"] == "set_field"
+
+    invalid = call(server, "journal_read", {"limit": 0})
+    assert invalid["ok"] is False
+    assert invalid["error"]["code"] == "invalid_arguments"
