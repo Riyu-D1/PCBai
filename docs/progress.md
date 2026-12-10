@@ -98,6 +98,8 @@ Open stack:
 6. [PR #8](https://github.com/Riyu-D1/PCBai/pull/8) — interactive viewers/inspectors.
 7. [PR #9](https://github.com/Riyu-D1/PCBai/pull/9) — MCP agent-surface validation/repair.
 8. [PR #10](https://github.com/Riyu-D1/PCBai/pull/10) — restricted truthfulness/README product-claims audit.
+9. [PR #12](https://github.com/Riyu-D1/PCBai/pull/12) — third-party KiCad import validation.
+10. [PR #13](https://github.com/Riyu-D1/PCBai/pull/13) — restricted describe-to-board gallery, README/licensing/provenance surface.
 
 None of A1-B2 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
