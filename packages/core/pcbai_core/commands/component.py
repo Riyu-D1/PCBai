@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -57,14 +59,61 @@ def _fp_table_pcbai_entry(table: Path) -> list[Node] | None:
     return None
 
 
+
+
+def _configured_kicad_path_variables() -> dict[str, str]:
+    """Read user-defined KiCad path variables without inventing defaults."""
+    home = Path.home()
+    if os.name == "nt":
+        config_root = Path(os.environ.get("APPDATA", str(home / "AppData" / "Roaming"))) / "kicad"
+    elif os.uname().sysname == "Darwin":
+        config_root = home / "Library" / "Preferences" / "kicad"
+    else:
+        config_root = Path(os.environ.get("XDG_CONFIG_HOME", str(home / ".config"))) / "kicad"
+    variables: dict[str, str] = {}
+    for config in sorted(config_root.glob("*/kicad_common.json"), reverse=True):
+        try:
+            data = json.loads(config.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        raw_vars = data.get("environment", {}).get("vars", {})
+        if isinstance(raw_vars, dict):
+            for key, value in raw_vars.items():
+                if isinstance(key, str) and isinstance(value, str) and key not in variables:
+                    variables[key] = value
+    return variables
+
+
+def _expand_kicad_path_variables(project_root: Path, uri: str) -> Path:
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name == "KIPRJMOD":
+            return str(project_root)
+        value = os.environ.get(name)
+        if value is None:
+            value = _configured_kicad_path_variables().get(name)
+        if value is None:
+            raise CommandError(f"pcbai footprint library uses undefined KiCad path variable {name!r}")
+        return value
+
+    expanded = re.sub(r"\$\{([^}]+)\}", replace, uri)
+    candidate = Path(expanded)
+    if not candidate.is_absolute():
+        candidate = project_root / candidate
+    return candidate
+
+
 def _project_local_footprint_dir(project_root: Path, entry: list[Node] | None) -> Path:
     if entry is None:
         return project_root / "pcbai.pretty"
     uri = child_value(entry, "uri")
-    if uri.startswith("${KIPRJMOD}/"):
-        candidate = project_root / uri[len("${KIPRJMOD}/"):]
-    else:
-        candidate = Path(uri)
+    if first_child(entry, "disabled") is not None:
+        raise CommandError("existing pcbai footprint library is disabled in fp-lib-table")
+    if child_value(entry, "type") != "KiCad":
+        raise CommandError(f"existing pcbai footprint library type {child_value(entry, 'type')!r} is not a KiCad footprint-directory library")
+    candidate = _expand_kicad_path_variables(project_root, uri)
+    if candidate.suffix != ".pretty":
+        raise CommandError(f"existing pcbai footprint library is not a .pretty directory: {uri}")
     try:
         candidate.resolve().relative_to(project_root.resolve())
     except ValueError as exc:

@@ -642,3 +642,55 @@ def test_add_component_uses_existing_project_local_pcbai_library(project_dir):
     undo_last(project_dir)
     assert not (custom / "R_0603_1608Metric.kicad_mod").exists()
     assert (project_dir / "fp-lib-table").read_text(encoding="utf-8") == table_text
+
+
+def test_add_component_refuses_disabled_pcbai_library_before_mutating(project_dir):
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/custom.pretty") (options "") (descr "Disabled") (disabled)))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    with pytest.raises(CommandError, match="disabled"):
+        apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert '"Reference" "R91"' not in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert not (project_dir / "custom.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+
+
+def test_add_component_refuses_file_backed_pcbai_library_before_mutating(project_dir):
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/R_0603_1608Metric.kicad_mod") (options "") (descr "File backed")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    with pytest.raises(CommandError, match="not a .pretty directory"):
+        apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert '"Reference" "R91"' not in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_add_component_resolves_environment_path_variable_for_pcbai_library(project_dir, monkeypatch):
+    monkeypatch.setenv("PCBAI_TEST_FP_ROOT", str(project_dir))
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_TEST_FP_ROOT}/custom.pretty") (options "") (descr "Custom variable")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert (project_dir / "custom.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+
+
+def test_add_component_refuses_undefined_path_variable_before_mutating(project_dir, monkeypatch):
+    monkeypatch.delenv("PCBAI_MISSING_FP_ROOT", raising=False)
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_MISSING_FP_ROOT}/custom.pretty") (options "") (descr "Missing variable")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    with pytest.raises(CommandError, match="undefined KiCad path variable"):
+        apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert '"Reference" "R91"' not in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_add_component_resolves_kicad_configured_path_variable(project_dir, monkeypatch, tmp_path):
+    fake_home = tmp_path / "home"
+    config = fake_home / ".config" / "kicad" / "10.0" / "kicad_common.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"environment": {"vars": {"PCBAI_CONFIG_FP_ROOT": str(project_dir)}}}), encoding="utf-8")
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("PCBAI_CONFIG_FP_ROOT", raising=False)
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_CONFIG_FP_ROOT}/custom.pretty") (options "") (descr "Configured variable")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert (project_dir / "custom.pretty" / "R_0603_1608Metric.kicad_mod").exists()
