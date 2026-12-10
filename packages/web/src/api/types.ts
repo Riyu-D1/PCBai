@@ -88,6 +88,7 @@ export interface BomLine {
   designators: string[];
   value: string;
   footprint: string;
+  schematic_footprint?: string | null;
   lcsc: string | null;
   qty: number;
   part: Part | null;

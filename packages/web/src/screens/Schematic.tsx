@@ -48,7 +48,7 @@ export default function Schematic() {
     setSearchResults(null);
     const comp = ref ? graphRef.current?.components[ref] : undefined;
     const nextValue = comp?.value ?? "";
-    const nextFootprint = comp?.footprint ?? "";
+    const nextFootprint = comp?.schematic_footprint ?? comp?.footprint ?? "";
     const nextLcsc = comp ? componentLcsc(comp) : "";
     const nextDnp = comp?.dnp ?? false;
     setValue(nextValue);

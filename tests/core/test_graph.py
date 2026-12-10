@@ -45,3 +45,16 @@ def test_blank_project_empty_graph(blank_project_dir):
     assert graph.components == {}
     assert graph.nets == {}
     assert graph.placements == {}
+
+
+def test_schematic_footprint_is_kept_separate_from_pcb_footprint(project_dir):
+    sch_path = project_dir / "demo.kicad_sch"
+    sch_path.write_text(
+        sch_path.read_text(encoding="utf-8").replace('(property "Footprint" "Resistor_SMD:R_0603_1608Metric"', '(property "Footprint" "Resistor_SMD:R_0805_2012Metric"', 1),
+        encoding="utf-8",
+    )
+
+    graph = build_design_graph(open_project(project_dir))
+
+    assert graph.components["R1"].footprint == "Resistor_SMD:R_0603_1608Metric"
+    assert graph.components["R1"].schematic_footprint == "Resistor_SMD:R_0805_2012Metric"
