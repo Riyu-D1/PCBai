@@ -399,7 +399,7 @@ def run_gate(
     if write_artifacts and report.status == GateStatus.ready_for_signoff:
         artifact_dir = project.path / "build" / "pcbai" / "order"
         artifact_dir.mkdir(parents=True, exist_ok=True)
-        bom_result = export_bom(project, artifact_dir / "jlc-bom.csv", provider, boards, margin)
+        bom_result = export_bom(project, artifact_dir / "jlc-bom.csv", provider, boards, margin, fitted_lines=bom)
         cpl_result = export_cpl(project, artifact_dir / "jlc-cpl.csv")
         gerbers = export_gerbers(project, artifact_dir)
         report.artifacts = ArtifactSet(

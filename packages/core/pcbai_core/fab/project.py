@@ -176,13 +176,17 @@ def export_bom(
     boards: int = 1,
     margin: float = 0.2,
     variant: str | None = None,
+    fitted_lines: list[BomLine] | None = None,
 ) -> BomExportResult:
-    graph = build_design_graph(project)
-    if provider is None:
-        provider = provider_from_environment()
-    lines = fit_bom(graph, provider, boards=boards, margin=margin, variant=variant)
+    if fitted_lines is None:
+        graph = build_design_graph(project)
+        if provider is None:
+            provider = provider_from_environment()
+        lines = fit_bom(graph, provider, boards=boards, margin=margin, variant=variant)
+    else:
+        lines = fitted_lines
     paths = write_jlc_bom(lines, output)
-    return {"bom_csv": paths[0], "lines": lines, "provider": provider.name}
+    return {"bom_csv": paths[0], "lines": lines, "provider": provider.name if provider else None}
 
 
 def export_bom_unfitted(

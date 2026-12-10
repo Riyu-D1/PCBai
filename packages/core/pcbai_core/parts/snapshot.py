@@ -6,6 +6,7 @@ import hashlib
 import json
 import shutil
 import sqlite3
+import threading
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -132,6 +133,10 @@ class SnapshotPartsProvider:
         self.db_path = Path(db_path)
         self.snapshot_date = snapshot_date
         self._fixture = FixturePartsProvider(self.db_path)
+        self._conn: sqlite3.Connection | None = None
+        self._conn_lock = threading.Lock()
+        if self.db_path.exists():
+            self._connection()
 
     def _convert(self, part: Part | None) -> Part | None:
         if part is None:
@@ -142,10 +147,8 @@ class SnapshotPartsProvider:
         return part
 
     def count_rows(self) -> int:
-        import sqlite3
-
-        conn = sqlite3.connect(self.db_path)
-        try:
+        conn = self._connection()
+        with self._conn_lock:
             tables = [
                 row[0]
                 for row in conn.execute(
@@ -158,8 +161,6 @@ class SnapshotPartsProvider:
             if "components" in tables:
                 return int(conn.execute("SELECT count(*) FROM components").fetchone()[0])
             return 0
-        finally:
-            conn.close()
 
     def validate_usable(self, min_rows: int = MIN_SNAPSHOT_ROWS) -> None:
         rows = self.count_rows()
@@ -170,13 +171,19 @@ class SnapshotPartsProvider:
                 "as broken rather than as real supplier data. Re-download the snapshot."
             )
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
+    def _connection(self) -> sqlite3.Connection:
+        """One provider connection pins the database inode for consistent gate reads."""
+        if self._conn is None:
+            with self._conn_lock:
+                if self._conn is None:
+                    conn = sqlite3.connect(self.db_path, check_same_thread=False)
+                    conn.row_factory = sqlite3.Row
+                    self._conn = conn
+        return self._conn
 
     def _columns(self, table: str) -> set[str]:
-        with self._connect() as conn:
+        conn = self._connection()
+        with self._conn_lock:
             return {row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')}
 
     def _uses_bouni_schema(self) -> bool:
@@ -254,7 +261,8 @@ class SnapshotPartsProvider:
     def _get_bouni_part(self, lcsc: str) -> Part | None:
         from .provider import normalize_lcsc
 
-        with self._connect() as conn:
+        conn = self._connection()
+        with self._conn_lock:
             row = conn.execute(
                 'SELECT * FROM parts WHERE "LCSC Part" MATCH ?', (normalize_lcsc(lcsc),)
             ).fetchone()
@@ -286,7 +294,8 @@ class SnapshotPartsProvider:
         if in_stock is not None:
             clauses.append('CAST(coalesce("Stock", 0) AS INTEGER) > 0' if in_stock else '"Stock" IS NOT NULL AND CAST("Stock" AS INTEGER) <= 0')
         where = " AND ".join(clauses)
-        with self._connect() as conn:
+        conn = self._connection()
+        with self._conn_lock:
             rows = conn.execute(
                 f'SELECT * FROM parts WHERE {where} ORDER BY "LCSC Part" LIMIT ?', (*params, limit)
             ).fetchall()
