@@ -4,11 +4,13 @@
 
 from __future__ import annotations
 
+import builtins
 import enum
 import importlib
 import json
 import os
 import platform
+import shlex
 import shutil
 import sys
 from collections.abc import Callable
@@ -1037,6 +1039,66 @@ def rotations_verify(
             "verified_at": rule.verified_at,
             "rules": rules or None,
         }
+
+    run_surface(work, json_output)
+
+
+@mcp_app.command(name="doctor")
+def mcp_doctor(
+    json_output: bool = JsonOpt,
+    server_command: str | None = typer.Option(None, "--server-command", help="Override the MCP server command used by the host."),
+) -> None:
+    """Start the stdio server, list tools, and perform one read-only call."""
+
+    def work() -> dict[str, Any]:
+        try:
+            import anyio
+            from mcp import ClientSession
+            from mcp.client.stdio import StdioServerParameters, stdio_client
+        except ImportError as exc:
+            raise SurfaceError("missing_dependency", "pcbai-mcp and its MCP SDK dependency are not installed") from exc
+
+        if server_command:
+            argv = shlex.split(server_command)
+        else:
+            executable = shutil.which("pcbai-mcp")
+            argv = [executable] if executable else [sys.executable, "-m", "pcbai_mcp.server"]
+        if not argv or not argv[0]:
+            raise SurfaceError("bad_request", "MCP server command is empty")
+
+        async def probe() -> dict[str, Any]:
+            params = StdioServerParameters(command=argv[0], args=argv[1:], env=None)
+            with builtins.open(os.devnull, "w", encoding="utf-8") as errlog:
+                async with (
+                    stdio_client(params, errlog=errlog) as (read_stream, write_stream),
+                    ClientSession(read_stream, write_stream) as session,
+                ):
+                    await session.initialize()
+                    tools_result = await session.list_tools()
+                    tool_names = sorted(tool.name for tool in tools_result.tools)
+                    read_only = await session.call_tool("project_status", {})
+                    structured = getattr(read_only, "structured_content", None) or getattr(read_only, "structuredContent", None) or {}
+                    return {
+                        "command": argv,
+                        "server_started": True,
+                        "initialized": True,
+                        "tools": tool_names,
+                        "tool_count": len(tool_names),
+                        "read_only_call": {
+                            "tool": "project_status",
+                            "succeeded": not bool(getattr(read_only, "isError", False)),
+                            "result": structured,
+                        },
+                    }
+
+        try:
+            return anyio.run(probe)
+        except Exception as exc:
+            raise SurfaceError(
+                "mcp_doctor_failed",
+                f"MCP server did not complete startup/list-tools/read-only-call: {exc}",
+                {"command": argv},
+            ) from exc
 
     run_surface(work, json_output)
 
