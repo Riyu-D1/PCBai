@@ -75,13 +75,13 @@ Legend:
   | esp32s3-usbc-breakout | 403 | 55 | 1903.947 | 0 |
   | rp2040-usbc-breakout | 303 | 31 | 731.639 | 0 |
   | stm32g0-sensor-node | 110 | 13 | 284.404 | 0 |
-  | lipo-3v3-power | 138 | 19 | 211.061 | 0 |
+  | lipo-3v3-power | 151 | 10 | 220.42 | 0 |
   | rs485-can-interface | 124 | 10 | 343.003 | 0 |
   | audio-opamp-preamp | 69 | 7 | 125.907 | 0 |
   | hbridge-motor-driver | 35 | 8 | 128.276 | 0 |
   | relay-io-board | 63 | 8 | 263.41 | 0 |
 
-  The same command was rerun after Devin Review hardware findings with `--report /tmp/gallery-review-report.json --work /tmp/galreviewfull`; result, exit 0: `{"ok": true, "validated": 8}`. That review round corrected the Li-ion protection negative-leg port sides, replaced the incompatible wide-input TPS5430 buck with a low-input SY8088 synchronous buck design, regenerated the Li-ion example, corrected the audio feedback DC reference, and regenerated the audio example. The updated Li-ion/audio rows are the values shown above.
+  The same command was rerun after Devin Review hardware findings with `--report /tmp/gallery-lipo-fix.json --work /tmp/gallery-lipo-check`; result, exit 0: `{"ok": true, "validated": 8}`. That review round corrected the Li-ion protection negative-leg port sides and DW01 current-sense references, removed the misleading controllable buck-enable port because the block ties enable high, replaced the incompatible wide-input TPS5430 buck with a low-input SY8088 synchronous buck design, regenerated the Li-ion example, corrected the audio feedback DC reference, and regenerated the audio example. The updated Li-ion/audio rows are the values shown above.
 
 - [x] The web New board flow is implemented: text intent, prompt display, starter gallery, paste/edit spec editor, debounced live validation, inline built-in block documentation, and project generation through the real `/projects/init-spec` API. Optional BYO OpenAI-compatible drafting is off by default, uses SDK-less HTTPS requests (plain HTTP only for localhost), and requires user-set `PCBAI_LLM_BASE_URL`/`PCBAI_LLM_API_KEY`; no provider SDK or credential is included. API regression tests cover disabled and mocked-enabled behavior.
 - [x] GUI validation of the New board flow was performed in a real browser by the testing agent. It verified all eight starters, inline block documentation, prompt display, hidden BYO button with no env configuration, valid RP2040 starter loading, immediate invalid-spec/YAML feedback, and disabled generation while invalid. The supplementary command `node scripts/validate-new-board.mjs` exited 0 with `new board flow passed`. Two UX defects it found (stale loaded-starter status and doubled `spec:` YAML prefix) were fixed afterward.

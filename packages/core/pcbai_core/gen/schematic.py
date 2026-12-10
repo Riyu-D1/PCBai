@@ -205,7 +205,7 @@ def _local_layout(comps: list[GenComponent]) -> dict[str, tuple[float, float, in
         for comp, (x, y), rotation in zip(comps, coords, rotations, strict=False):
             put(comp, x, y, rotation)
     elif "pcbai:TP4056-42-ESOP8" in libs:
-        coords = [(0, 0), (45.72, -12.7), (96.52, -12.7), (-25.4, 20.32), (55.88, 12.7), (-38.1, -10.16), (10.16, -25.4)]
+        coords = [(0, 0), (45.72, -12.7), (96.52, -12.7), (-25.4, 20.32), (55.88, 12.7), (20.32, -30.48), (-38.1, -10.16), (35.56, -30.48)]
         for comp, (x, y) in zip(comps, coords, strict=False):
             put(comp, x, y)
     elif "pcbai:RP2040" in libs:
