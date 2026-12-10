@@ -851,3 +851,12 @@ def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Pa
     assert "move_footprint by human" in data["brief"]
     assert f"pcbai status {str(project)!r} --json" in data["brief"]
     assert "do not sign the gate" in data["brief"]
+
+
+
+def test_agent_brief_windows_command_line_quoting() -> None:
+    from pcbai_api.app import _shell_quote_path
+
+    assert _shell_quote_path(Path("C:/boards/demo board"), platform="nt") == '"C:/boards/demo board"'
+    assert _shell_quote_path(Path("C:/boards/demo"), platform="nt") == "C:/boards/demo"
+    assert not _shell_quote_path(Path("C:/boards/demo board"), platform="nt").startswith("'")
