@@ -134,7 +134,7 @@ def _rotate_pads(fp: list[Node], rotation_delta: float) -> None:
 
 
 class RefillZonesCommand(BaseCommand):
-    """Refill copper zones in the PCB while preserving enough zone state to undo."""
+    """Refill copper zones in the PCB with byte-exact undo of the pre-refill board."""
 
     type = "refill_zones"
 
@@ -153,8 +153,11 @@ class RefillZonesCommand(BaseCommand):
         ]
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
-        _project, _parsed, root_node = _load_pcb(root)
-        return {"zones": self._zone_state(root_node)}
+        project, _parsed, root_node = _load_pcb(root)
+        return {
+            "pcb_bytes_b64": base64.b64encode(project.pcb_path.read_bytes()).decode("ascii"),
+            "zones": self._zone_state(root_node),
+        }
 
     def apply(self, root: Path) -> None:
         from ..gen.pipeline import refill_zones
@@ -170,6 +173,12 @@ class RefillZonesCommand(BaseCommand):
         if self.inverse is None:
             raise CommandError("command has no recorded inverse")
         project, parsed, root_node = _load_pcb(root)
+        encoded = self.inverse.get("pcb_bytes_b64")
+        if isinstance(encoded, str):
+            project.pcb_path.write_bytes(base64.b64decode(encoded))
+            return
+        # Legacy journals recorded only zone nodes. They still restore zone
+        # geometry, though not unrelated KiCad formatting side effects.
         for node in list(root_node):
             if isinstance(node, list) and node and node[0] == "zone":
                 root_node.remove(node)

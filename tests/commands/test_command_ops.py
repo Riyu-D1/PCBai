@@ -869,14 +869,19 @@ def test_refill_zones_is_one_undoable_command(tmp_path: Path, monkeypatch) -> No
         pcb.write_text(pcb.read_text(encoding="utf-8").replace("(min_thickness 0.15)", "(min_thickness 0.2)", 1), encoding="utf-8")
         return True, "fake refill"
 
+    pcb_path = project / "fast-test.kicad_pcb"
+    pcb_path.write_text(pcb_path.read_text(encoding="utf-8").replace("(generator \"pcbai\"", "(generator  \"pcbai\"", 1), encoding="utf-8")
+
     monkeypatch.setattr(pipeline, "refill_zones", fake_refill)
-    before = (project / "fast-test.kicad_pcb").read_text(encoding="utf-8")
+    before_text = pcb_path.read_text(encoding="utf-8")
+    before_bytes = pcb_path.read_bytes()
     entry = apply_command(project, RefillZonesCommand())
     assert entry.command.type == "refill_zones"
-    assert "(min_thickness 0.2)" in (project / "fast-test.kicad_pcb").read_text(encoding="utf-8")
+    assert "(min_thickness 0.2)" in pcb_path.read_text(encoding="utf-8")
 
     undo_last(project)
 
-    after = (project / "fast-test.kicad_pcb").read_text(encoding="utf-8")
+    after = pcb_path.read_text(encoding="utf-8")
+    assert pcb_path.read_bytes() == before_bytes
     assert "(min_thickness 0.2)" not in after
-    assert after.count("(min_thickness 0.15)") == before.count("(min_thickness 0.15)")
+    assert after.count("(min_thickness 0.15)") == before_text.count("(min_thickness 0.15)")
