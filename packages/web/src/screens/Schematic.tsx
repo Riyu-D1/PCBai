@@ -57,7 +57,7 @@ export default function Schematic() {
       <h1>Schematic</h1>
       <div className="split-view">
         <div>
-          <KiCanvasEmbed key={`${eventVersion}-${reload}`} kind="schematic" src={api.schematicUrl(project)} />
+          <KiCanvasEmbed key={`${eventVersion}-${reload}`} kind="schematic" src={api.schematicUrl(project)} filesSrc={api.schematicFilesUrl(project)} />
           <p className="muted">
             KiCanvas selection callbacks are not available in this local embed, so choose a
             component from the real design graph below.

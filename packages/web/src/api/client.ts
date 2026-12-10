@@ -192,6 +192,8 @@ export const api = {
   // directly by viewers; these helpers only build the URLs.
   schematicUrl: (name: string) =>
     `${BASE}/projects/${encodeURIComponent(name)}/schematic`,
+  schematicFilesUrl: (name: string) =>
+    `${BASE}/projects/${encodeURIComponent(name)}/schematic/files`,
   boardUrl: (name: string) =>
     `${BASE}/projects/${encodeURIComponent(name)}/board`,
 };
