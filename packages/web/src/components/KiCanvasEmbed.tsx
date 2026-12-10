@@ -82,14 +82,19 @@ function selectionRef(item: unknown): string | null {
 
 function fitViewerToObjects(viewer: ViewerLike, kind: "schematic" | "board") {
   if (!viewer.viewport?.camera) return;
-  if (kind === "board" && viewer.zoom_to_board) {
-    viewer.zoom_to_board();
-  } else {
+  const fitInteractive = () => {
     const interactive = viewer.layers?.by_name(":Interactive");
     const bbox = interactive?.bbox;
-    if (bbox && bbox.w > 0 && bbox.h > 0) {
+    if (bbox && bbox.w > 0 && bbox.h > 0 && viewer.viewport?.camera) {
       viewer.viewport.camera.bbox = bbox.grow(Math.max(5, Math.max(bbox.w, bbox.h) * 0.08));
     }
+  };
+  if (kind === "board" && viewer.zoom_to_board) {
+    viewer.zoom_to_board();
+    const cameraBox = viewer.viewport.camera.bbox;
+    if (!cameraBox || cameraBox.w <= 0 || cameraBox.h <= 0) fitInteractive();
+  } else {
+    fitInteractive();
   }
   viewer.draw();
 }
