@@ -184,8 +184,6 @@ def plan_placement(
 
     # Edge components. Their stacking cursor uses the axis-aligned dimension,
     # not the unrotated footprint dimension.
-    edge_left_y = margin + 7.0
-    edge_right_y = margin + 7.0
     edge_comps = [c for c in comps if c.placement in {"edge_left", "edge_right", "edge_bottom"}]
     bottom_comps = [c for c in edge_comps if c.placement == "edge_bottom"]
     deferred_bottom: list[GenComponent] = []
@@ -246,15 +244,40 @@ def plan_placement(
         rotation = vertical_rotation(w, h, "right")
         right_height += axis_size(comp.ref, rotation)[1] + 2.5
     balance_right_edges = len(right_comps) > 1 and right_height > height - margin * 2
+    edge_assignment: dict[str, str] = {}
     right_index = 0
     for comp in edge_comps:
-        if comp in deferred_bottom:
-            continue
-        w, h = sizes[comp.ref]
         edge_kind = comp.placement
         if edge_kind == "edge_right" and balance_right_edges:
             edge_kind = "edge_right" if right_index % 2 == 0 else "edge_left"
             right_index += 1
+        edge_assignment[comp.ref] = edge_kind
+
+    def stacked_height(edge: str) -> float:
+        total = 0.0
+        for item in edge_comps:
+            if edge_assignment[item.ref] != edge:
+                continue
+            item_w, item_h = sizes[item.ref]
+            rotation = vertical_rotation(item_w, item_h, edge)
+            total += axis_size(item.ref, rotation)[1] + 2.5
+        return max(0.0, total - 2.5)
+
+    def edge_stack_start(total_height: float) -> float:
+        # Centre a vertical connector stack in the usable board height when it
+        # fits. If it does not, start at the top bound and let final bounds
+        # validation fail honestly (or let auto-size grow the board).
+        inset = margin + 2.0
+        usable = height - inset * 2
+        return inset + max(0.0, (usable - total_height) / 2)
+
+    edge_left_y = edge_stack_start(stacked_height("edge_left"))
+    edge_right_y = edge_stack_start(stacked_height("edge_right"))
+    for comp in edge_comps:
+        if comp in deferred_bottom:
+            continue
+        w, h = sizes[comp.ref]
+        edge_kind = edge_assignment[comp.ref]
         if edge_kind == "edge_left":
             rotation = vertical_rotation(w, h, "left")
             ew, eh = axis_size(comp.ref, rotation)
@@ -457,7 +480,6 @@ def plan_placement(
         scan_y0 = margin + 0.2 + h / 2
         scan_y1 = height - margin - 0.2 - h / 2
         scan_placement: Placement | None = None
-        candidates: list[tuple[float, float, float]] = []
         step = 0.25
 
         def aligned_start(start: float, target_coord: float | None, grid_step: float = step) -> float:
@@ -466,49 +488,91 @@ def plan_placement(
             count = math.ceil((start - target_coord) / grid_step - 1e-9)
             return target_coord + count * grid_step
 
-        start_x = aligned_start(scan_x0, target[0] if target is not None else None)
-        start_y = aligned_start(scan_y0, target[1] if target is not None else None)
-        y = start_y
-        while y <= scan_y1 + 1e-6:
-            x = start_x
-            while x <= scan_x1 + 1e-6:
-                if target is None:
-                    score = y * 100.0 + x
-                else:
-                    # Prefer pad proximity, with a small deterministic grid
-                    # tie-breaker so equal-distance positions are stable.
-                    score = math.hypot(x - target[0], y - target[1]) * 100.0 + y + x / 100.0
-                candidates.append((score, x, y))
-                x += step
-            y += step
-        for _score, x, y in sorted(candidates):
-            if not collides(x, y, w + 0.05, h + 0.05):
-                chosen_rotation = scan_rotation
-                positive_power = {
-                    net
-                    for _pin, net in comp_pins.get(comp.ref, [])
-                    if net in design.power_nets and net != "GND"
-                }
-                if target is not None and is_power_decoupler(comp) and positive_power:
-                    # A 0603 footprint's bbox is symmetric, but its electrical
-                    # terminals are not interchangeable in placement: the rail
-                    # terminal must be the one facing the module power pin.
-                    power_pad = next(
-                        (pin for pin, net in comp_pins.get(comp.ref, []) if net in positive_power),
-                        None,
-                    )
-                    fp = footprints[comp.ref]
-                    pad = next((item for item in fp.pads if item.number == power_pad), None)
-                    if pad is not None:
-                        normal_rx, normal_ry = rotate_kicad_point(pad.x - fp.center_x, pad.y - fp.center_y, scan_rotation)
-                        flipped = (scan_rotation + 180.0) % 360.0
-                        flipped_rx, flipped_ry = rotate_kicad_point(pad.x - fp.center_x, pad.y - fp.center_y, flipped)
-                        normal_distance = math.hypot(x + normal_rx - target[0], y + normal_ry - target[1])
-                        flipped_distance = math.hypot(x + flipped_rx - target[0], y + flipped_ry - target[1])
-                        if flipped_distance < normal_distance:
-                            chosen_rotation = flipped
-                scan_placement = Placement(comp.ref, round(x, 3), round(y, 3), chosen_rotation)
-                break
+        def scan_window(
+            x0: float,
+            x1: float,
+            y0: float,
+            y1: float,
+            target: tuple[float, float] | None = target,
+            w: float = w,
+            h: float = h,
+            step: float = step,
+        ) -> tuple[tuple[float, float, float] | None, tuple[float, float] | None]:
+            start_x = aligned_start(x0, target[0] if target is not None else None)
+            start_y = aligned_start(y0, target[1] if target is not None else None)
+            best_key: tuple[float, float, float] | None = None
+            best_xy: tuple[float, float] | None = None
+            y = start_y
+            while y <= y1 + 1e-6:
+                x = start_x
+                while x <= x1 + 1e-6:
+                    if target is None:
+                        score = y * 100.0 + x
+                    else:
+                        # Prefer pad proximity, with a small deterministic grid
+                        # tie-breaker so equal-distance positions are stable.
+                        score = math.hypot(x - target[0], y - target[1]) * 100.0 + y + x / 100.0
+                    key = (score, x, y)
+                    if (best_key is None or key < best_key) and not collides(x, y, w + 0.05, h + 0.05):
+                        best_key = key
+                        best_xy = (x, y)
+                    x += step
+                y += step
+            return best_key, best_xy
+
+        if target is None:
+            best_key, best_xy = scan_window(scan_x0, scan_x1, scan_y0, scan_y1)
+        else:
+            # Evaluate a small target-centred window first. The positional
+            # tie-breaker means distance alone is not the score, so a windowed
+            # winner is final only when every still-unscanned grid point has a
+            # higher lower-bound score. Otherwise the window doubles until it
+            # covers the board. This keeps the exact deterministic answer of a
+            # full sorted scan without materialising/sorting every grid point.
+            radius = 8.0
+            while True:
+                x0 = max(scan_x0, target[0] - radius)
+                x1 = min(scan_x1, target[0] + radius)
+                y0 = max(scan_y0, target[1] - radius)
+                y1 = min(scan_y1, target[1] + radius)
+                best_key, best_xy = scan_window(x0, x1, y0, y1)
+                covers_all = (
+                    x0 <= scan_x0 + 1e-9
+                    and x1 >= scan_x1 - 1e-9
+                    and y0 <= scan_y0 + 1e-9
+                    and y1 >= scan_y1 - 1e-9
+                )
+                outside_lower_bound = radius * 100.0 + scan_y0 + scan_x0 / 100.0
+                if covers_all or (best_key is not None and best_key[0] < outside_lower_bound - 1e-9):
+                    break
+                radius *= 2.0
+        if best_xy is not None:
+            x, y = best_xy
+            chosen_rotation = scan_rotation
+            positive_power = {
+                net
+                for _pin, net in comp_pins.get(comp.ref, [])
+                if net in design.power_nets and net != "GND"
+            }
+            if target is not None and is_power_decoupler(comp) and positive_power:
+                # A 0603 footprint's bbox is symmetric, but its electrical
+                # terminals are not interchangeable in placement: the rail
+                # terminal must be the one facing the module power pin.
+                power_pad = next(
+                    (pin for pin, net in comp_pins.get(comp.ref, []) if net in positive_power),
+                    None,
+                )
+                fp = footprints[comp.ref]
+                pad = next((item for item in fp.pads if item.number == power_pad), None)
+                if pad is not None:
+                    normal_rx, normal_ry = rotate_kicad_point(pad.x - fp.center_x, pad.y - fp.center_y, scan_rotation)
+                    flipped = (scan_rotation + 180.0) % 360.0
+                    flipped_rx, flipped_ry = rotate_kicad_point(pad.x - fp.center_x, pad.y - fp.center_y, flipped)
+                    normal_distance = math.hypot(x + normal_rx - target[0], y + normal_ry - target[1])
+                    flipped_distance = math.hypot(x + flipped_rx - target[0], y + flipped_ry - target[1])
+                    if flipped_distance < normal_distance:
+                        chosen_rotation = flipped
+            scan_placement = Placement(comp.ref, round(x, 3), round(y, 3), chosen_rotation)
         if scan_placement is None:
             raise PlacementError(
                 f"cannot place {comp.ref} ({comp.footprint}) on a {width:g} × {height:g} mm board "
@@ -516,6 +580,14 @@ def plan_placement(
             )
         placements[comp.ref] = scan_placement
         remember(comp.ref, scan_placement)
+
+    for ref, placement in placements.items():
+        for rect in placement_rects(ref, placement):
+            if rect[0] < -1e-6 or rect[1] < -1e-6 or rect[2] > width + 1e-6 or rect[3] > height + 1e-6:
+                raise PlacementError(
+                    f"cannot place {ref} inside a {width:g} × {height:g} mm board outline; "
+                    "increase board.size_mm or move the part to a different edge"
+                )
 
     refs = sorted(placements)
     for index, left_ref in enumerate(refs):
