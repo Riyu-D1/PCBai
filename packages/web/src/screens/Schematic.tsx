@@ -254,7 +254,7 @@ export default function Schematic() {
     <div>
       <h1>Schematic</h1>
       <div className="split-view">
-        <div>
+        <div className="viewer-column">
           <KiCanvasEmbed
             key={viewerVersion}
             kind="schematic"

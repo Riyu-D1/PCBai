@@ -181,13 +181,13 @@ function ProjectLayout() {
             {NAV.map((item) => {
               const Icon = item.icon;
               return (
-                <NavLink key={item.to} to={`/project/${name}/${item.to}`} className="rail-nav-link">
+                <NavLink key={item.to} to={`/project/${name}/${item.to}`} className="rail-nav-link" aria-label={item.label}>
                   <Icon aria-hidden />
                   <span>{item.label}</span>
                 </NavLink>
               );
             })}
-            <NavLink to={`/project/${name}/fab-review`} className="rail-nav-link">
+            <NavLink to={`/project/${name}/fab-review`} className="rail-nav-link" aria-label="Fab review">
               <ClipboardCheck aria-hidden />
               <span>Fab review</span>
             </NavLink>

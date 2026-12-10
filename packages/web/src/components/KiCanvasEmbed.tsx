@@ -227,7 +227,7 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
     );
   }
   return (
-    <div>
+    <div className="kicanvas-shell">
       {status === "loading" && (
         <div className="state-box" data-testid="viewer-loading">
           Loading viewer…
