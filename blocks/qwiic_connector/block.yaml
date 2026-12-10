@@ -1,0 +1,24 @@
+block: qwiic_connector
+spec_version: 1
+description: 'Right-angle JST SH 4-pin connector using the Qwiic pin order: 1 GND, 2 3V3, 3 SDA, 4 SCL.'
+ports:
+  GND: ground
+  3V3: supply
+  SDA: I2C data
+  SCL: I2C clock
+params: {}
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current and sensitive routing before ordering
+parts:
+- role: connector
+  value: SM04B-SRSS-TB
+  footprint: JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal
+  lcsc: C160404
+  mpn: SM04B-SRSS-TB(LF)(SN)
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: Compact I2C ecosystem connector; Extended because fine-pitch JST SH connectors are not Basic.

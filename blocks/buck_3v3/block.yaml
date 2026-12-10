@@ -1,0 +1,116 @@
+block: buck_3v3
+spec_version: 1
+description: TPS5430 wide-input buck stage fixed near 3.3V with SS34 catch diode, 10uH shielded inductor,
+  bootstrap capacitor, input/output capacitance, enable pull-up, and 22k/13k feedback divider.
+ports:
+  VIN: input supply
+  VOUT: 3.3V output
+  GND: ground
+  EN: enable input (pulled up to VIN)
+params: {}
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current and sensitive routing before ordering
+parts:
+- role: switcher
+  value: TPS5430DDAR
+  footprint: TI_SO-PowerPAD-8_ThermalVias
+  lcsc: C9864
+  mpn: TPS5430DDAR
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: catch_diode
+  value: SS34
+  footprint: D_SMA
+  lcsc: C8678
+  mpn: SS34
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: inductor
+  value: 10uH
+  footprint: L_Sunlord_SWPA6045S
+  lcsc: C79272
+  mpn: SWPA6045S100MT
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 10nF
+  footprint: C_0603_1608Metric
+  lcsc: C57112
+  mpn: 0603B103K500NT
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 10uF
+  footprint: C_0603_1608Metric
+  lcsc: C19702
+  mpn: CL10A106KP8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 100nF
+  footprint: C_0603_1608Metric
+  lcsc: C14663
+  mpn: CC0603KRX7R9BB104
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 22uF
+  footprint: C_0603_1608Metric
+  lcsc: C59461
+  mpn: CL10A226MQ8NRNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: resistor
+  value: 100k
+  footprint: R_0603_1608Metric
+  lcsc: C25803
+  mpn: 0603WAF1003T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: resistor
+  value: 22k
+  footprint: R_0603_1608Metric
+  lcsc: C31850
+  mpn: 0603WAF2202T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: resistor
+  value: 13k
+  footprint: R_0603_1608Metric
+  lcsc: C22797
+  mpn: 0603WAF1302T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: Basic-first switching regulator parts where available; the power inductor is Extended because
+  compact power inductors are not in the Basic library.

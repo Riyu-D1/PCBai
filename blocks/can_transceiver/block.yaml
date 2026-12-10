@@ -1,0 +1,48 @@
+block: can_transceiver
+spec_version: 1
+description: SN65HVD230 CAN transceiver in high-speed mode (Rs to GND) with local decoupling and optional
+  120 ohm CANH/CANL termination.
+ports:
+  TXD: CAN TX data
+  RXD: CAN RX data
+  CANH: CAN high
+  CANL: CAN low
+  3V3: supply
+  GND: ground
+params:
+  termination: false
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current and sensitive routing before ordering
+parts:
+- role: transceiver
+  value: SN65HVD230DR
+  footprint: SOIC-8_3.9x4.9mm_P1.27mm
+  lcsc: C12084
+  mpn: SN65HVD230DR
+  library_type: Preferred
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 100nF
+  footprint: C_0603_1608Metric
+  lcsc: C14663
+  mpn: CC0603KRX7R9BB104
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: resistor
+  value: '120'
+  footprint: R_0603_1608Metric
+  lcsc: C22787
+  mpn: 0603WAF1200T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: 3.3V CAN interface; termination is parameterized because only bus ends should terminate.
