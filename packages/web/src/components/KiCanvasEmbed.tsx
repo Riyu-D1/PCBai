@@ -23,7 +23,7 @@ interface BBoxLike {
 
 interface ViewerLike {
   document?: unknown;
-  loaded?: { isOpen?: boolean };
+  loaded?: { isOpen?: boolean; then?: Promise<boolean>["then"] };
   viewport?: { camera: { bbox: BBoxLike } };
   layers?: { by_name(name: string): { bbox?: BBoxLike } | undefined };
   select(item: string | null): void;
@@ -186,10 +186,19 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
             if (programmaticSelectRef.current) return;
             onSelectRefCallback.current?.(selectionRef((event as CustomEvent).detail?.item));
           };
+          const loadListener = () => window.setTimeout(zoom, 0);
           nextViewer.addEventListener("kicanvas:select", selectListener);
-          nextViewer.addEventListener("kicanvas:load", () => window.setTimeout(zoom, 0));
-          window.setTimeout(zoom, 150);
-          detach = () => nextViewer.removeEventListener("kicanvas:select", selectListener);
+          nextViewer.addEventListener("kicanvas:load", loadListener);
+          const loaded = nextViewer.loaded;
+          if (loaded?.isOpen) {
+            loadListener();
+          } else if (loaded && typeof loaded.then === "function") {
+            void Promise.resolve(loaded).then(loadListener, () => {});
+          }
+          detach = () => {
+            nextViewer.removeEventListener("kicanvas:select", selectListener);
+            nextViewer.removeEventListener("kicanvas:load", loadListener);
+          };
           setViewer(nextViewer);
         };
         connect();
