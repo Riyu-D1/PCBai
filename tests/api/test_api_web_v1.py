@@ -823,7 +823,7 @@ def test_add_component_from_lcsc_imports_external_library_and_adds_symbol(tmp_pa
 
 def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
-    project = tmp_path / "demo"
+    project = tmp_path / "demo board"
     assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
     key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
     pcbai_dir = project / ".pcbai"
@@ -849,4 +849,5 @@ def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Pa
     assert coder["commands"] == {"set_value": 2}
     assert "3.3 V or 5 V sensor footprint?" in data["brief"]
     assert "move_footprint by human" in data["brief"]
+    assert f"pcbai status {str(project)!r} --json" in data["brief"]
     assert "do not sign the gate" in data["brief"]

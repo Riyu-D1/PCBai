@@ -14,6 +14,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import threading
 from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict
@@ -895,8 +896,8 @@ def _agent_brief(project: Project, plan_markdown: str | None, questions: list[st
         f"Path: {project.path}",
         "",
         "Required first evidence:",
-        f"- pcbai status {str(project.path)} --json",
-        f"- pcbai check {str(project.path)} --json",
+        f"- pcbai status {shlex.quote(str(project.path))} --json",
+        f"- pcbai check {shlex.quote(str(project.path))} --json",
         "- MCP hosts: project_open, project_status, check_run, journal_read",
         "",
         "Current PLAN.md excerpt:",
