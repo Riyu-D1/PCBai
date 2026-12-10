@@ -60,11 +60,18 @@
   (constraint hole_to_hole (min 0.2mm))
   (condition "A.Type == 'Via' && B.Type == 'Via'"))
 
-(rule jlcpcb_hole_to_copper
-  # Pads and mechanical holes inside one footprint are fixed component geometry
-  # (not independently placed copper); KiCad 10 can compare parent objects; board-owned items have no parent reference.
+(rule jlcpcb_via_hole_to_copper
+  # Vias are board-owned, so they must be checked against board copper as well
+  # as footprint copper. KiCad 10 rule expressions cannot chain through Parent.
   (constraint hole_clearance (min 0.2mm))
-  (condition "A.Parent != B.Parent || A.Parent == ''"))
+  (condition "A.Type == 'Via'"))
+
+(rule jlcpcb_pad_hole_to_copper
+  # Pads and mechanical holes inside one footprint are fixed component geometry
+  # (not independently placed copper). Parent is a reference inside footprints,
+  # so this skips same-footprint pairs without relying on property chaining.
+  (constraint hole_clearance (min 0.2mm))
+  (condition "A.Type == 'Pad' && A.Parent != B.Parent"))
 
 (rule jlcpcb_edge_clearance_copper
   (constraint edge_clearance (min 0.2mm)))
