@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-10 23:20 UTC
+Last updated: 2026-12-10 23:25 UTC
 
 Legend:
 
@@ -222,7 +222,7 @@ Legend:
 - [x] Operator/product documents exist and were updated in the stack: `docs/blocks/authoring.md`, `docs/ordering/jlcpcb.md`, `docs/design/system.md`, `docs/business/licensing-plan.md`, `docs/business/trust-roadmap.md`, `docs/agent-run-log.md`, `docs/skills-used.md`, this file, and `docs/questions.md`.
 - [x] `docs/ordering/jlcpcb.md` now distinguishes the human-only JLCPCB no-payment upload/preview step from hardware events. `dfm_preview_checked` records only what a human observed in the fab preview; it is not an order, fabrication production acceptance, or hardware evidence. ADR 0021 records that event-type decision.
 - [x] The human upload package for Riyu is prepared locally at `/home/ubuntu/pcbai-jlc-upload` from release `v20261210-203636`: `esp32s3-usbc-breakout-gerbers.zip` (68 KiB), `BOM.csv` (714 bytes), `CPL.csv` (529 bytes), and `RELEASE_VERSION.txt`. The package passed `pcbai release --check`; only Riyu can upload it to JLCPCB and record the observed preview outcome.
-- [~] The follow-up F documentation/evidence PR does not exist yet at the time of this edit; once opened it must be listed as restricted because it changes README evidence/product presentation. Do not treat this documentation layer as merged.
+- [~] [PR #20](https://github.com/Riyu-D1/PCBai/pull/20) is open as the F documentation/evidence layer and is restricted because it changes committed product evidence/documentation tied to README claims. Do not treat this documentation layer as merged.
 
 ## Merge state
 
@@ -244,6 +244,7 @@ Open stack:
 14. [PR #17](https://github.com/Riyu-D1/PCBai/pull/17) — restricted README/licensing surface for the product web design system and one-command local web serving.
 15. [PR #18](https://github.com/Riyu-D1/PCBai/pull/18) — restricted licensing/paid-service product groundwork and deferred desktop/update/key/telemetry design.
 16. [PR #19](https://github.com/Riyu-D1/PCBai/pull/19) — restricted testing/CI evidence closure with README evidence presentation and lint dependency/licence tracking.
+17. [PR #20](https://github.com/Riyu-D1/PCBai/pull/20) — restricted documentation/product-evidence closure.
 
 None of A1-E1 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
@@ -371,7 +372,7 @@ Observed output on this VM during run 1: **507 components**, **761 nets**, **507
 
 ## Next
 
-Parts A-F are implemented in the local stacked tree, but their restricted merge dispositions are unresolved and none is in `main`. The remaining work is closure, not new feature scope: open the F documentation/evidence PR, keep Devin Review triaged, and resolve the GitHub billing/spending-limit blocker before claiming green hosted CI. Resolve the restricted-merge decisions in `docs/questions.md` before treating any milestone as landed in `main`.
+Parts A-F are implemented in the local stacked tree, but their restricted merge dispositions are unresolved and none is in `main`. The remaining work is closure, not new feature scope: keep Devin Review triaged, and resolve the GitHub billing/spending-limit blocker before claiming green hosted CI. Resolve the restricted-merge decisions in `docs/questions.md` before treating any milestone as landed in `main`.
 
 ## Open questions
 
