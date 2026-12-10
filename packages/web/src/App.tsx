@@ -35,6 +35,7 @@ import type { Project } from "./api/types";
 import { Button } from "./ui/Button";
 import { Select } from "./ui/controls";
 import { Pill, statusTone } from "./ui/Pill";
+import { useProjectEvents } from "./useProjectEvents";
 
 export const ProjectContext = createContext<string | null>(null);
 
@@ -89,6 +90,7 @@ function ProjectLayout() {
   const [gateStatus, setGateStatus] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const eventVersion = useProjectEvents(name ?? null);
 
   useEffect(() => {
     if (!name) return;
@@ -105,7 +107,7 @@ function ProjectLayout() {
     return () => {
       cancelled = true;
     };
-  }, [name]);
+  }, [name, eventVersion]);
 
   useEffect(() => {
     if (!toast) return;
