@@ -250,6 +250,18 @@ def plan_placement(
             chosen = choose_bottom_start()
         if chosen is not None:
             edge_bottom_x = chosen
+    def planned_bottom_boxes() -> list[tuple[float, float, float, float]]:
+        boxes: list[tuple[float, float, float, float]] = []
+        cursor = edge_bottom_x
+        for comp in bottom_comps:
+            w, h = sizes[comp.ref]
+            rotation = horizontal_rotation(w, h)
+            ew, eh = axis_size(comp.ref, rotation)
+            inset = 0.0 if "USB_C_Receptacle" in comp.footprint else margin
+            boxes.append(bbox(cursor + ew / 2, height - inset - eh / 2, ew + 0.1, eh + 0.1))
+            cursor += ew + 2.5
+        return boxes
+
     right_comps = [c for c in edge_comps if c.placement == "edge_right"]
     right_height = 0.0
     for comp in right_comps:
@@ -294,8 +306,12 @@ def plan_placement(
 
     def edge_stack_collides(edge: str, start: float) -> bool:
         cursor = start
+        bottom_boxes = planned_bottom_boxes()
         for x, ew, eh in edge_items(edge):
+            candidate = bbox(x, cursor + eh / 2, ew + 0.1, eh + 0.1)
             if collides(x, cursor + eh / 2, ew + 0.1, eh + 0.1):
+                return True
+            if any(overlaps(candidate, bottom_box) for bottom_box in bottom_boxes):
                 return True
             cursor += eh + 2.5
         return False

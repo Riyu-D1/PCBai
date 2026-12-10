@@ -182,6 +182,27 @@ def test_oversized_edge_header_fails_explicit_small_board_and_auto_grows():
     assert fit_auto_board_size(design)[1] >= 35.0
 
 
+def test_edge_header_scan_accounts_for_planned_bottom_connector():
+    spec, errors = validate_spec_text(yaml.safe_dump({
+        "spec_version": 1,
+        "board": {"name": "edgebottom", "size_mm": [24, 24], "layers": 2},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "input"}]},
+        "blocks": [
+            {"type": "usbc_sink_5v", "id": "usb"},
+            {"type": "header_gpio", "id": "gpio", "params": {"count": 2}},
+        ],
+        "connections": [],
+    }))
+    assert errors == []
+    assert spec is not None
+    design = expand_spec(spec)
+
+    placements = plan_placement(design, 24, 24)
+
+    assert "J1" in placements
+    assert "J2" in placements
+
+
 def test_fabrication_presets_are_allowlisted_and_rules_copy_preserves_existing(tmp_path):
     spec, errors = validate_spec_text(yaml.safe_dump({
         "spec_version": 1,
