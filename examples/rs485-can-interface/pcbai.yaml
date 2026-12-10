@@ -1,0 +1,86 @@
+version: 1
+name: rs485-can-interface
+spec:
+  spec_version: 1
+  board:
+    name: rs485-can-interface
+    size_mm: auto
+    layers: 2
+    shape: rect
+    mounting_holes:
+      count: 4
+      diameter_mm: 3.2
+    stackup_preset: jlcpcb_2layer
+  power:
+    input: usbc_5v
+    rails:
+    - name: 3V3
+      v: 3.3
+      i_max_a: 0.8
+      source: ldo
+  blocks:
+  - type: usbc_sink_5v
+    id: usb
+  - type: ldo_3v3
+    id: reg
+  - type: rs485_transceiver
+    id: rs485
+    params:
+      termination: true
+  - type: can_transceiver
+    id: can
+    params:
+      termination: true
+  - type: screw_terminal
+    id: bus485
+    params:
+      pins:
+      - A
+      - B
+      - Y
+      - Z
+  - type: screw_terminal
+    id: buscan
+    params:
+      pins:
+      - CANH
+      - CANL
+  - type: header_gpio
+    id: logic
+    params:
+      pins:
+      - RS_TX
+      - RS_RX
+      - CAN_TX
+      - CAN_RX
+      - GND
+      - 3V3
+  connections:
+  - from: usb.VBUS
+    to: reg.VIN
+  - from: bus485.A
+    to: rs485.A
+  - from: bus485.B
+    to: rs485.B
+  - from: bus485.Y
+    to: rs485.Y
+  - from: bus485.Z
+    to: rs485.Z
+  - from: logic.RS_TX
+    to: rs485.TX
+  - from: logic.RS_RX
+    to: rs485.RX
+  - from: buscan.CANH
+    to: can.CANH
+  - from: buscan.CANL
+    to: can.CANL
+  - from: logic.CAN_TX
+    to: can.TXD
+  - from: logic.CAN_RX
+    to: can.RXD
+  constraints:
+    fab: jlcpcb
+    assembly: economic
+    prefer_basic_parts: true
+generated: true
+generator: pcbai_core.gen

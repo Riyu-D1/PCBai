@@ -80,6 +80,18 @@ jobs:
           print('ERC/DRC acceptance passed; warning-severity items are not hidden by this check.')
           PY
 
+      - name: Validate committed gallery examples
+        run: |
+          python scripts/validate-gallery.py --report build/gallery-report.json
+
+      - name: Upload gallery validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallery-validation-report
+          path: build/gallery-report.json
+          if-no-files-found: ignore
+
       - name: Run order gate and pinmap on ESP32 example
         shell: bash
         env:

@@ -130,10 +130,12 @@ def require_spec_board_connectivity(design: ExpandedDesign, graph: DesignGraph) 
         )
 
 
-def route_project(project_path: str | Path, timeout_s: int = 120, router: str = "auto") -> dict[str, object]:
+def route_project(project_path: str | Path, timeout_s: int = 300, router: str = "auto") -> dict[str, object]:
     """Route or re-route a generated project using its stored spec.
 
-    Existing generated copper is removed before routing. If the router is
+    The default timeout is sized for the densest committed gallery starter
+    (RP2040, roughly two minutes on the validation VM). Existing generated
+    copper is removed before routing. If the router is
     unavailable or incomplete, the board is left as an honest ratsnest rather
     than pretending partial copper is a finished route.
     """
@@ -231,6 +233,14 @@ def route_project(project_path: str | Path, timeout_s: int = 120, router: str = 
     messages.append(fill_message)
     if result.ok and added:
         messages.append(f"router wrote {added} trace segments/vias")
+    report_result = GenerateResult(
+        ok=result.ok,
+        project_dir=str(project.path),
+        warnings=messages,
+        unrouted_nets=list(result.unrouted_nets),
+        router=result,
+    )
+    write_generation_report(project.path, project.pcb_path.stem, design, placements, report_result)
     return {
         "ok": result.ok,
         "router": result.router,

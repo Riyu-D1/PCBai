@@ -1,0 +1,52 @@
+version: 1
+name: audio-opamp-preamp
+spec:
+  spec_version: 1
+  board:
+    name: audio-opamp-preamp
+    size_mm: auto
+    layers: 2
+    shape: rect
+    mounting_holes:
+      count: 4
+      diameter_mm: 3.2
+    stackup_preset: jlcpcb_2layer
+  power:
+    input: header
+    rails:
+    - name: 3V3
+      v: 3.3
+      i_max_a: 0.8
+      source: ldo
+  blocks:
+  - type: header_gpio
+    id: pwrin
+    params:
+      pins:
+      - 5V
+      - GND
+  - type: opamp_audio_stage
+    id: amp
+  - type: screw_terminal
+    id: input
+    params:
+      pins:
+      - IN
+      - GND
+  - type: screw_terminal
+    id: output
+    params:
+      pins:
+      - OUT
+      - GND
+  connections:
+  - from: input.IN
+    to: amp.in
+  - from: output.OUT
+    to: amp.out
+  constraints:
+    fab: jlcpcb
+    assembly: economic
+    prefer_basic_parts: true
+generated: true
+generator: pcbai_core.gen

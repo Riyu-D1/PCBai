@@ -1,0 +1,103 @@
+version: 1
+name: rp2040-usbc-breakout
+spec:
+  spec_version: 1
+  board:
+    name: rp2040-usbc-breakout
+    size_mm: auto
+    layers: 2
+    shape: rect
+    mounting_holes:
+      count: 4
+      diameter_mm: 3.2
+    stackup_preset: jlcpcb_2layer
+  power:
+    input: usbc_5v
+    rails:
+    - name: 3V3
+      v: 3.3
+      i_max_a: 0.8
+      source: ldo
+  blocks:
+  - type: usbc_sink_5v
+    id: usb
+  - type: ldo_3v3
+    id: reg
+  - type: rp2040_core
+    id: mcu
+  - type: header_gpio
+    id: hdr
+    params:
+      pins:
+      - GPIO0
+      - GPIO1
+      - GPIO2
+      - GPIO3
+      - GPIO4
+      - GPIO5
+      - GPIO6
+      - GPIO7
+      - GPIO8
+      - GPIO9
+      - GND
+      - 3V3
+  - type: swd_uart_header
+    id: swd
+    params:
+      pins:
+      - 3V3
+      - GND
+      - SWDIO
+      - SWCLK
+      - RESET
+  - type: led_indicator
+    id: led
+  - type: button
+    id: reset
+  connections:
+  - from: usb.VBUS
+    to: reg.VIN
+  - from: usb.D+
+    to: mcu.USB_D+
+  - from: usb.D-
+    to: mcu.USB_D-
+  - from: led.a
+    to: mcu.GPIO25
+  - from: led.k
+    to: usb.GND
+  - from: reset.p1
+    to: mcu.RESET
+  - from: reset.p2
+    to: usb.GND
+  - from: swd.SWDIO
+    to: mcu.SWDIO
+  - from: swd.SWCLK
+    to: mcu.SWCLK
+  - from: swd.RESET
+    to: mcu.RESET
+  - from: hdr.GPIO0
+    to: mcu.GPIO0
+  - from: hdr.GPIO1
+    to: mcu.GPIO1
+  - from: hdr.GPIO2
+    to: mcu.GPIO2
+  - from: hdr.GPIO3
+    to: mcu.GPIO3
+  - from: hdr.GPIO4
+    to: mcu.GPIO4
+  - from: hdr.GPIO5
+    to: mcu.GPIO5
+  - from: hdr.GPIO6
+    to: mcu.GPIO6
+  - from: hdr.GPIO7
+    to: mcu.GPIO7
+  - from: hdr.GPIO8
+    to: mcu.GPIO8
+  - from: hdr.GPIO9
+    to: mcu.GPIO9
+  constraints:
+    fab: jlcpcb
+    assembly: economic
+    prefer_basic_parts: true
+generated: true
+generator: pcbai_core.gen

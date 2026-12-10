@@ -1,0 +1,54 @@
+spec_version: 1
+board:
+  name: hbridge-motor-driver
+  size_mm: auto
+  layers: 2
+  shape: rect
+  mounting_holes:
+    count: 4
+    diameter_mm: 3.2
+  stackup_preset: jlcpcb_2layer
+power:
+  input: header
+  rails:
+  - name: 3V3
+    v: 3.3
+    i_max_a: 0.2
+    source: input
+blocks:
+- type: hbridge_driver
+  id: drv
+- type: screw_terminal
+  id: power
+  params:
+    pins:
+    - VM
+    - GND
+- type: screw_terminal
+  id: motor
+  params:
+    pins:
+    - OUT1
+    - OUT2
+- type: header_gpio
+  id: ctrl
+  params:
+    pins:
+    - IN1
+    - IN2
+    - GND
+connections:
+- from: power.VM
+  to: drv.VM
+- from: motor.OUT1
+  to: drv.OUT1
+- from: motor.OUT2
+  to: drv.OUT2
+- from: ctrl.IN1
+  to: drv.IN1
+- from: ctrl.IN2
+  to: drv.IN2
+constraints:
+  fab: jlcpcb
+  assembly: economic
+  prefer_basic_parts: true
