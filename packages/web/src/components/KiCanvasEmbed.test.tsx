@@ -25,6 +25,7 @@ function makeViewer(kind: "board" | "schematic") {
     kind,
     listeners,
     document: {},
+    loaded: { isOpen: true, then: (resolve: (value: boolean) => unknown) => Promise.resolve(true).then(resolve) },
     viewport: { camera: { bbox: null as unknown } },
     layers: { by_name: vi.fn(() => ({ bbox: grown })) },
     grown,
@@ -100,5 +101,25 @@ describe("KiCanvasEmbed viewer bridge", () => {
     await waitFor(() => expect(fakeViewers.schematic.viewport.camera.bbox).toEqual({ w: 100, h: 50, amount: 8 }), { timeout: 1000 });
     expect(fakeViewers.schematic.zoom_to_board).not.toHaveBeenCalled();
     expect(fakeViewers.schematic.select).toHaveBeenCalledWith(null);
+  });
+
+  it("waits for the schematic viewer load barrier before fitting object bounds", async () => {
+    let resolveLoaded!: (value: boolean) => void;
+    const loadedPromise = new Promise<boolean>((resolve) => {
+      resolveLoaded = resolve;
+    });
+    const loaded = { isOpen: false, then: loadedPromise.then.bind(loadedPromise) };
+    fakeViewers.schematic.loaded = loaded;
+    render(<KiCanvasEmbed kind="schematic" src="/schematic" selectedRef={null} />);
+
+    await waitFor(() => expect(fakeViewers.schematic.addEventListener).toHaveBeenCalledWith("kicanvas:select", expect.any(Function)), { timeout: 1000 });
+    await new Promise((resolve) => window.setTimeout(resolve, 170));
+    expect(fakeViewers.schematic.viewport.camera.bbox).toBeNull();
+
+    loaded.isOpen = true;
+    resolveLoaded(true);
+    fakeViewers.schematic.listeners["kicanvas:load"]?.(new Event("kicanvas:load"));
+
+    await waitFor(() => expect(fakeViewers.schematic.viewport.camera.bbox).toEqual({ w: 100, h: 50, amount: 8 }), { timeout: 1000 });
   });
 });
