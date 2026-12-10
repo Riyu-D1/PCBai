@@ -481,14 +481,25 @@ def test_registered_drc_uses_selected_sibling_project(tmp_path: Path, monkeypatc
             src_file = source / f"fast-test.{suffix}"
             if src_file.exists():
                 shutil.copyfile(src_file, target / f"{stem}.{suffix}")
-    opened = client.post("/projects/open", params={"path": str(target / "zeta.kicad_sch")}, headers=auth())
-    assert opened.status_code == 200, opened.text
+    for stem in ("alpha", "zeta"):
+        opened = client.post("/projects/open", params={"path": str(target / f"{stem}.kicad_sch")}, headers=auth())
+        assert opened.status_code == 200, opened.text
     seen: list[str] = []
 
     class FakeKiCad:
         def drc(self, pcb: Path, output: Path, schematic_parity: bool = False):
             seen.append(pcb.name)
-            output.write_text(json.dumps({"source": pcb.name, "violations": [], "unconnected_items": [], "schematic_parity": []}), encoding="utf-8")
+            output.write_text(json.dumps({
+                "source": pcb.name,
+                "violations": [{
+                    "severity": "error",
+                    "type": "clearance",
+                    "description": f"{pcb.name} clearance violation",
+                    "items": [{"reference": "U1", "pos": {"x": 1, "y": 2}, "layer": "F.Cu"}],
+                }],
+                "unconnected_items": [],
+                "schematic_parity": [],
+            }), encoding="utf-8")
             return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
     fake = FakeKiCad()
@@ -496,10 +507,20 @@ def test_registered_drc_uses_selected_sibling_project(tmp_path: Path, monkeypatc
 
     monkeypatch.setattr(api_app.KiCadCli, "discover", lambda: fake)
 
-    response = client.post("/projects/zeta/drc", headers=auth())
+    zeta_response = client.post("/projects/zeta/drc", headers=auth())
+    alpha_response = client.post("/projects/alpha/drc", headers=auth())
 
-    assert response.status_code == 200, response.text
-    assert seen == ["zeta.kicad_pcb"]
+    assert zeta_response.status_code == 200, zeta_response.text
+    assert alpha_response.status_code == 200, alpha_response.text
+    assert seen == ["zeta.kicad_pcb", "alpha.kicad_pcb"]
+    report_dir = target / "build" / "pcbai" / "reports"
+    assert (report_dir / "drc-zeta.json").exists()
+    assert (report_dir / "drc-alpha.json").exists()
+
+    validation = client.get("/projects/zeta/validation", headers=auth())
+    assert validation.status_code == 200, validation.text
+    zeta_findings = validation.json()["data"]["findings"]
+    assert any(item["source"] == "kicad_drc" and "zeta.kicad_pcb" in item["message"] for item in zeta_findings)
 
 
 def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monkeypatch) -> None:
