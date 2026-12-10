@@ -112,6 +112,13 @@ class TestSpecValidation:
         assert spec is None
         assert any("duplicate" in e for e in errors)
 
+    def test_mounting_hole_invalid_diameter_fails_validation(self):
+        bad = base_spec()
+        bad["blocks"].append({"type": "mounting_holes", "id": "mh", "params": {"count": 4, "diameter_mm": 2.0}})
+        spec, errors = validate_spec(bad)
+        assert spec is None
+        assert any("mounting_holes" in e and "3.2" in e for e in errors)
+
     def test_connection_to_unknown_block(self):
         bad = base_spec(
             connections=[{"from": "usb.VBUS", "to": "ghost.VIN"}]

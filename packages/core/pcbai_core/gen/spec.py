@@ -199,16 +199,16 @@ def validate_spec(data: Any) -> tuple[ValidatedSpec | None, list[str]]:
         connections = []
     valid_connections: list[dict[str, str]] = []
     ports_by_block: dict[str, set[str]] = {}
-    try:
-        from .blocks import block_ports  # local import to avoid a cycle
+    from .blocks import block_ports  # local import to avoid a cycle
 
-        for block in blocks:
-            if isinstance(block, dict) and block.get("type") in BLOCK_TYPES and block.get("id"):
+    for i, block in enumerate(blocks):
+        if isinstance(block, dict) and block.get("type") in BLOCK_TYPES and block.get("id"):
+            try:
                 ports_by_block[str(block["id"])] = block_ports(
                     str(block["type"]), block.get("params") or {}
                 )
-    except Exception:
-        ports_by_block = {}
+            except (TypeError, ValueError) as exc:
+                err(f"blocks[{i}].params", str(exc))
     for i, conn in enumerate(connections):
         path = f"connections[{i}]"
         if not isinstance(conn, dict) or "from" not in conn or "to" not in conn:
