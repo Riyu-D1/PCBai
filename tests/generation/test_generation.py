@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from pcbai_core.commands import SetFieldCommand, SetSymbolPropertyCommand, apply_command
 from pcbai_core.gen import (
     block_ports,
     expand_block,
@@ -811,3 +812,31 @@ def test_hierarchical_child_sheets_are_not_overwritten(tmp_path: Path):
     assert not result.ok
     assert "hiergpio-h0.kicad_sch" in ";".join(result.errors)
     assert child.read_text(encoding="utf-8") == "sentinel\n"
+
+
+
+def test_component_property_commands_write_generated_child_sheets(tmp_path: Path):
+    count = 41
+    spec = {
+        "spec_version": 1,
+        "board": {"name": "hiergpio", "size_mm": [100, 80], "layers": 2, "shape": "rect"},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "ldo"}]},
+        "blocks": [
+            {"type": "header_gpio", "id": f"h{i}", "params": {"pins": ["IO1", "IO2"]}}
+            for i in range(count)
+        ],
+        "connections": [],
+        "constraints": {"fab": "jlcpcb"},
+        "parts": {"provider": "fixture", "database": "fixture-parts.sqlite"},
+    }
+    out = tmp_path / "hiergpio"
+    result = generate(yaml.safe_dump(spec, sort_keys=False), out, route=False)
+    assert result.ok
+    child = out / "hiergpio-h0.kicad_sch"
+
+    apply_command(out, SetSymbolPropertyCommand("J1", "MPN", "child-part"))
+    assert "child-part" in child.read_text(encoding="utf-8")
+    assert "child-part" not in (out / "hiergpio.kicad_sch").read_text(encoding="utf-8")
+
+    apply_command(out, SetFieldCommand("J1", "LCSC", "C000000"))
+    assert "C000000" in child.read_text(encoding="utf-8")
