@@ -75,3 +75,30 @@ def test_cache_path_rejects_lcsc_path_traversal(tmp_path):
 
     with pytest.raises(ValueError, match="invalid LCSC"):
         cache_path_for("../outside", tmp_path)
+
+
+def test_board_edited_pad_geometry_overrides_vendored_footprint(tmp_path, monkeypatch):
+    monkeypatch.setattr("pcbai_core.parts.easyeda_geometry.MIN_REQUEST_INTERVAL_SECONDS", 0)
+    source = tmp_path / "board.kicad_pcb"
+    # Copy the committed example and move the first 0603 pad as a designer edit.
+    import pathlib
+    example = pathlib.Path(__file__).parents[2] / "examples" / "esp32s3-usbc-breakout" / "esp32s3-usbc-breakout.kicad_pcb"
+    text = example.read_text(encoding="utf-8")
+    assert "(at -0.775 0 180)" in text
+    source.write_text(text.replace("(at -0.775 0 180)", "(at -1.775 0 180)", 1), encoding="utf-8")
+
+    def fetcher(lcsc):
+        return component_with_shapes([pad(3998, 3000, "1"), pad(4003.5, 3000, "2")])
+
+    result = compare_package_geometry(
+        "C19702",
+        "C_0603_1608Metric",
+        cache_dir=tmp_path / "cache",
+        fetcher=fetcher,
+        board_path=source,
+    )
+
+    assert result.kicad_unique_pin_count == 2
+    assert result.kicad_pitches_mm == [2.55]
+    assert result.status == "review"
+    assert any("no common dominant pad pitch" in note for note in result.notes)

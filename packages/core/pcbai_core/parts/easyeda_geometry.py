@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from pcbai_core.gen.symbols import SymbolError, load_footprint
+from pcbai_core.kicad.sexpr import children, first_child, parse_file
 
 EASYEDA_COMPONENT_ENDPOINT = "https://easyeda.com/api/products/{lcsc}/components"
 EASYEDA_UNITS_PER_MM = 3.937007874
@@ -158,6 +159,37 @@ def fetch_easyeda_component(
     return result, fetched_at, False
 
 
+def _load_board_footprint_pads(board_path: str | Path, footprint_name: str) -> list[EasyEdaPad]:
+    """Read embedded footprint pad centres from the actual board file."""
+    root_node = parse_file(board_path)[0]
+    if not isinstance(root_node, list):
+        raise SymbolError(f"board {board_path} is empty")
+    for footprint_node in children(root_node, "footprint"):
+        if len(footprint_node) < 2:
+            continue
+        board_name = str(footprint_node[1]).split(":")[-1]
+        if board_name != footprint_name:
+            continue
+        pads: list[EasyEdaPad] = []
+        for pad in children(footprint_node, "pad"):
+            at = first_child(pad, "at")
+            if len(pad) < 2:
+                continue
+            size = first_child(pad, "size")
+            try:
+                x = float(str(at[1])) if at and len(at) > 2 else 0.0
+                y = float(str(at[2])) if at and len(at) > 2 else 0.0
+                rotation = float(str(at[3])) if at and len(at) > 3 else 0.0
+                width = float(str(size[1])) if size and len(size) > 2 else 0.0
+                height = float(str(size[2])) if size and len(size) > 2 else 0.0
+            except (TypeError, ValueError):
+                continue
+            pads.append(EasyEdaPad(number=str(pad[1]), x_mm=x, y_mm=y, width_mm=width, height_mm=height, rotation=rotation))
+        if pads:
+            return pads
+    raise SymbolError(f"footprint {footprint_name} was not found with pads in board {board_path}")
+
+
 def _to_mm(value: str) -> float:
     return float(value) / EASYEDA_UNITS_PER_MM
 
@@ -221,8 +253,9 @@ def compare_package_geometry(
     cache_dir: str | Path = DEFAULT_CACHE_DIR,
     refresh: bool = False,
     fetcher: Any | None = None,
+    board_path: str | Path | None = None,
 ) -> GeometryComparison:
-    """Compare a vendored KiCad footprint with EasyEDA's JLC package geometry.
+    """Compare a project's KiCad footprint with EasyEDA's JLC package geometry.
 
     The result is evidence, not proof: library authors model duplicated thermal
     and shield pads differently, so mismatches are for human review rather than
@@ -252,8 +285,12 @@ def compare_package_geometry(
             attribution=package.attribution,
         )
     try:
-        kicad = load_footprint(footprint_name)
-    except SymbolError as exc:
+        if board_path is not None:
+            kicad_pads = _load_board_footprint_pads(board_path, footprint_name)
+        else:
+            kicad = load_footprint(footprint_name)
+            kicad_pads = [EasyEdaPad(number=pad.number, x_mm=pad.x, y_mm=pad.y, width_mm=pad.width, height_mm=pad.height, rotation=pad.rotation) for pad in kicad.pads]
+    except (SymbolError, OSError) as exc:
         return GeometryComparison(
             lcsc=lcsc.upper(),
             footprint=footprint_name,
@@ -268,14 +305,14 @@ def compare_package_geometry(
             attribution=package.attribution,
         )
 
-    kicad_electrical = [pad for pad in kicad.pads if pad.number]
+    kicad_electrical = [pad for pad in kicad_pads if pad.number]
     kicad_terminal_count = len(kicad_electrical)
     kicad_unique = len({pad.number for pad in kicad_electrical})
     easy_unique = len({pad.number for pad in package.pads})
     easy_terminal = _terminal_count_for_easyeda(package.pads)
-    kicad_pitches = _axis_pitches([(pad.x, pad.y) for pad in kicad_electrical])
+    kicad_pitches = _axis_pitches([(pad.x_mm, pad.y_mm) for pad in kicad_electrical])
     easy_pitches = _axis_pitches([(pad.x_mm, pad.y_mm) for pad in package.pads])
-    pin_count_matches = kicad_unique == easy_unique or kicad_terminal_count == easy_terminal or len(kicad.pads) == len(package.pads)
+    pin_count_matches = kicad_unique == easy_unique or kicad_terminal_count == easy_terminal or len(kicad_pads) == len(package.pads)
     pitch_matches = not kicad_pitches or not easy_pitches or any(
         abs(kicad_pitch - easy_pitch) <= 0.35 for kicad_pitch in kicad_pitches for easy_pitch in easy_pitches
     )
@@ -294,7 +331,7 @@ def compare_package_geometry(
         lcsc=lcsc.upper(),
         footprint=footprint_name,
         status=status,
-        kicad_pad_instances=len(kicad.pads),
+        kicad_pad_instances=len(kicad_pads),
         kicad_unique_pin_count=kicad_unique,
         kicad_terminal_count=kicad_terminal_count,
         easyeda_pad_instances=len(package.pads),

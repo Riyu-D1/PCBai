@@ -447,7 +447,7 @@ def verify_footprints(
             if key in seen:
                 continue
             seen.add(key)
-            checks.append(asdict(compare_package_geometry(comp.lcsc, comp.footprint, cache_dir=cache_dir, refresh=refresh)))
+            checks.append(asdict(compare_package_geometry(comp.lcsc, comp.footprint, cache_dir=cache_dir, refresh=refresh, board_path=project.pcb_path)))
         return {
             "checks": checks,
             "summary": {
