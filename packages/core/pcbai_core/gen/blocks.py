@@ -488,7 +488,7 @@ def _buck_3v3(bid: str, params: dict[str, Any]) -> BlockExpansion:
         PinConn(ind, "1", ("net", "sw")),
         PinConn(ind, "2", ("power", "+3V3")),
     ]
-    ports: dict[str, list[tuple[int, str]]] = {"VIN": [(u, "4")], "VOUT": [(ind, "2")], "GND": [(u, "2")], "EN": [(u, "1")]}
+    ports: dict[str, list[tuple[int, str]]] = {"VIN": [(u, "4")], "VOUT": [(ind, "2")], "GND": [(u, "2")]}
     # Input/output capacitance and feedback divider.
     for comp, endpoints in [
         (_comp("C", SYM["c"], "4.7uF", FP["c0603"], bid, fields=capacitor_part_fields("4.7uF")), [("1", ("port", "VIN")), ("2", ("power", "GND"))]),

@@ -1,13 +1,12 @@
 block: buck_3v3
 spec_version: 1
 description: SY8088 low-input-voltage synchronous buck stage fixed near 3.3V with a 2.2uH shielded
-  inductor, input/output capacitance, direct enable tie, and 100k/22k feedback divider. The input range
+  inductor, input/output capacitance, a direct enable tie to VIN, and 100k/22k feedback divider. The input range
   suits USB 5V and much of a Li-ion cell range, but a buck cannot regulate 3.3V once input headroom is lost.
 ports:
   VIN: input supply
   VOUT: 3.3V output
   GND: ground
-  EN: enable input (tied to VIN)
 params: {}
 layout_hints:
   placement: free
