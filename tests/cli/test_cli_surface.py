@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
+import pytest
 import yaml
 from pcbai_cli.main import app, failure
 from typer.testing import CliRunner
@@ -206,9 +207,9 @@ def test_generation_is_real_and_unsupported_algorithms_are_structured(tmp_path: 
     assert "invalid LCSC part number" in import_body["error"]["message"]
 
 
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
 def test_gate_sign_and_release_when_kicad_cli_available(tmp_path: Path) -> None:
-    if not shutil.which("kicad-cli"):
-        return
     runner = CliRunner()
     project = make_project(tmp_path)
     configure_fixture(project, make_fixture_db(tmp_path))
@@ -232,9 +233,9 @@ def test_gate_sign_and_release_when_kicad_cli_available(tmp_path: Path) -> None:
     assert Path(data["zip"]).exists()
 
 
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
 def test_kicad_commands_report_external_backend(tmp_path: Path) -> None:
-    if not shutil.which("kicad-cli"):
-        return
     runner = CliRunner()
     project = make_project(tmp_path)
     for command in [

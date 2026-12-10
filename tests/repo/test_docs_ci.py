@@ -97,6 +97,11 @@ def test_workflows_use_required_tooling():
         assert "actions/setup-node@v4" in text
         assert "pnpm/action-setup@v4" in text
 
+    ci = read(".github/workflows/ci.yml")
+    assert "os: [macos-latest, windows-latest]" in ci
+    assert "python-unit-${{ matrix.os }}" in ci
+    assert "PYTHONIOENCODING: utf-8" in ci
+
     for relative in ["kicad", "e2e"]:
         text = read(f".github/workflows/{relative}.yml")
         assert 'python-version: "3.12"' in text
