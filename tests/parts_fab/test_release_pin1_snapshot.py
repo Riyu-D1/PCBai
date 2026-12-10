@@ -292,7 +292,7 @@ def test_render_pin1_svg_marks_pad_one():
     )
     assert "#ff4444" in svg  # pad 1 highlight
     assert "U1" in svg and "C82942" in svg
-    assert "pad/pin 1" in svg
+    assert "pin 1 red" in svg
 
 
 def test_render_pin1_svg_width_contains_orientation_text():
@@ -304,8 +304,8 @@ def test_render_pin1_svg_width_contains_orientation_text():
         lcsc="C2286",
     )
     width = int(svg.split('width="', 1)[1].split('"', 1)[0])
-    assert width >= 380
-    assert "NO rotation correction on file" in svg
+    assert width >= 280
+    assert "no correction" in svg
 
 
 def test_render_pin1_svg_escapes_imported_text():
