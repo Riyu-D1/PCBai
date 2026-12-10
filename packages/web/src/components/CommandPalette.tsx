@@ -35,7 +35,7 @@ export default function CommandPalette({ project }: { project: string }) {
     setBusy(true);
     try {
       const result = await api.runDrc(project);
-      setStatus(`DRC finished with exit ${result.exit_code}; report: ${result.report}`);
+      setStatus(`DRC finished with exit ${result.exit_code}. Report path is available in the project artifacts.`);
     } catch (exc) {
       setStatus(exc instanceof Error ? exc.message : "DRC failed");
     } finally {
@@ -100,7 +100,7 @@ export default function CommandPalette({ project }: { project: string }) {
 
   return (
     <>
-      <div className="rail-section"><Button type="button" onClick={() => setOpen(true)} aria-label="Open command palette">⌘K Command</Button></div>
+      <div className="rail-section"><Button type="button" onClick={() => setOpen(true)} aria-label="Open command palette">{navigator.platform.toLowerCase().includes("mac") ? "⌘K" : "Ctrl+K"} Command</Button></div>
       {open && (
         <div role="dialog" aria-label="Command palette" className="command-overlay" onClick={() => setOpen(false)}>
           <Card className="command-dialog" onClick={(event) => event.stopPropagation()}>
@@ -129,7 +129,7 @@ export default function CommandPalette({ project }: { project: string }) {
                     <span>{row.ref}</span><span className="muted">{row.value}</span>
                   </Button>
                 ))}
-                <strong style={{ display: "block", marginTop: "0.75rem" }}>Nets</strong>
+                <strong className="command-group-label">Nets</strong>
                 {results.nets.length === 0 ? <p className="muted">No matching nets.</p> : results.nets.map((net) => (
                   <Button type="button" key={net} onClick={() => goNet(net)}><span>{net}</span></Button>
                 ))}

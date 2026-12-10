@@ -128,7 +128,7 @@ export default function OrderGate() {
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div className="section-header">
         <h1>Order gate</h1>
         <button type="button" onClick={runGate}>Run gate / build artifacts</button>
       </div>
@@ -197,7 +197,7 @@ export default function OrderGate() {
               <div className="card">
                 <h2>Artifacts</h2>
                 {Object.values(gate.artifacts).some(Boolean) ? (
-                  <ul>
+                  <ul className="artifact-list">
                     {gate.artifacts.gerbers_zip && <li><ArtifactLink project={project} kind="gerbers_zip" label="Gerbers zip" /></li>}
                     {gate.artifacts.bom_csv && <li><ArtifactLink project={project} kind="bom_csv" label="JLC BOM CSV" /></li>}
                     {gate.artifacts.cpl_csv && <li><ArtifactLink project={project} kind="cpl_csv" label="JLC CPL CSV" /></li>}

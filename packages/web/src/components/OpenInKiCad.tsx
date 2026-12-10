@@ -6,6 +6,7 @@ export default function OpenInKiCad({ kind }: { kind: "schematic" | "board" }) {
   const project = useProject();
   const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   if (!project) return null;
 
   async function reveal() {
@@ -19,12 +20,18 @@ export default function OpenInKiCad({ kind }: { kind: "schematic" | "board" }) {
   }
 
   return (
-    <div className="card" style={{ marginBottom: "0.75rem" }}>
+    <div className="card card-compact">
       <div className="button-row">
-        <button type="button" onClick={reveal}>Open in KiCad</button>
+        <button type="button" onClick={reveal}>Reveal KiCad path</button>
         <span className="muted">Wire/label edits belong in KiCad; save there and PCBai file-watch reloads the change.</span>
       </div>
-      {path && <p><code>{path}</code></p>}
+      {path && (
+        <p className="muted">
+          <span className="path-label" title={path}>Local path hidden in the UI; hover to inspect it.</span>{" "}
+          <button type="button" className="link-button" onClick={async () => { await navigator.clipboard.writeText(path); setCopied(true); }}>Copy path</button>
+          {copied && <span role="status"> — copied</span>}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
     </div>
   );

@@ -188,7 +188,20 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
           };
           nextViewer.addEventListener("kicanvas:select", selectListener);
           nextViewer.addEventListener("kicanvas:load", () => window.setTimeout(zoom, 0));
-          window.setTimeout(zoom, 150);
+          const zoomWhenObjectsExist = (attempt = 0) => {
+            if (cancelled || zoomed) return;
+            const bbox = nextViewer.layers?.by_name?.(":Interactive")?.bbox;
+            if (bbox && bbox.w > 0 && bbox.h > 0) {
+              zoom();
+            } else if (attempt < 100) {
+              retry = window.setTimeout(() => zoomWhenObjectsExist(attempt + 1), 50);
+            }
+          };
+          if (kind === "board") {
+            retry = window.setTimeout(zoom, 150);
+          } else {
+            zoomWhenObjectsExist();
+          }
           detach = () => nextViewer.removeEventListener("kicanvas:select", selectListener);
           setViewer(nextViewer);
         };
@@ -235,9 +248,8 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
       )}
       <div
         ref={hostRef}
-        className="viewer-frame"
+        className={`viewer-frame${status === "ready" ? "" : " is-hidden"}`}
         data-testid={`${kind}-viewer`}
-        style={{ display: status === "ready" ? "block" : "none" }}
       />
     </div>
   );

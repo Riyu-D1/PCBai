@@ -47,6 +47,8 @@ export default function ThreeD() {
     let cancelled = false;
     let renderer: THREE.WebGLRenderer | null = null;
     let controls: OrbitControls | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    let resizeRenderer: (() => void) | null = null;
     let frame = 0;
     setStatus("loading");
     setError(null);
@@ -68,6 +70,20 @@ export default function ThreeD() {
         renderer.setSize(width, height);
         host.innerHTML = "";
         host.appendChild(renderer.domElement);
+        resizeRenderer = () => {
+          if (!renderer) return;
+          const nextWidth = host.clientWidth;
+          const nextHeight = host.clientHeight;
+          if (!nextWidth || !nextHeight) return;
+          renderer.setSize(nextWidth, nextHeight);
+          camera.aspect = nextWidth / nextHeight;
+          camera.updateProjectionMatrix();
+        };
+        if (typeof ResizeObserver !== "undefined") {
+          resizeObserver = new ResizeObserver(resizeRenderer);
+          resizeObserver.observe(host);
+        }
+        window.addEventListener("resize", resizeRenderer);
         scene.add(new THREE.AmbientLight(0xffffff, 0.75));
         const directional = new THREE.DirectionalLight(0xffffff, 1.1);
         directional.position.set(60, -80, 120);
@@ -114,6 +130,8 @@ export default function ThreeD() {
     return () => {
       cancelled = true;
       cancelAnimationFrame(frame);
+      resizeObserver?.disconnect();
+      if (resizeRenderer) window.removeEventListener("resize", resizeRenderer);
       controls?.dispose();
       renderer?.dispose();
       if (hostRef.current) hostRef.current.innerHTML = "";
@@ -242,7 +260,7 @@ export default function ThreeD() {
             </div>
             {highlightMessage && <p role="status">{highlightMessage}</p>}
             {status === "loading" && <div className="state-box" data-testid="three-loading">Loading 3D model…</div>}
-            <div ref={hostRef} className="viewer-frame" data-testid="three-viewer" style={{ display: status === "ready" ? "block" : "none" }} />
+            <div ref={hostRef} className={`viewer-frame${status === "ready" ? "" : " is-hidden"}`} data-testid="three-viewer" />
           </div>
           <aside className="side-panel">
             <h2>Footprint model sources</h2>

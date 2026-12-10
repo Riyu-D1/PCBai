@@ -80,7 +80,7 @@ export default function BomParts() {
             />
           ) : (
             <div>
-              <label style={{ display: "block", marginBottom: "0.75rem" }}>
+              <label className="checkbox-label">
                 <input type="checkbox" checked={showUnfittedOnly} onChange={(event) => setShowUnfittedOnly(event.target.checked)} /> Show unfitted/problem lines only
               </label>
               {notice && <p role="status">{notice}</p>}
@@ -113,7 +113,7 @@ export default function BomParts() {
                           {line.fit.status}
                         </span>
                         {line.fit.status !== "fitted" && line.fit.notes.length > 0 && (
-                          <div className="muted" style={{ fontSize: "0.75rem", maxWidth: "16rem" }}>{line.fit.notes[0]}</div>
+                          <div className="muted muted-note">{line.fit.notes[0]}</div>
                         )}
                       </td>
                       <td>{line.part?.stock != null ? line.part.stock : "unknown"}</td>
@@ -132,7 +132,7 @@ export default function BomParts() {
       </Async>
       {selectedLine !== null && (
         <div className="drawer" data-testid="alternatives-drawer">
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
+          <div className="section-header">
             <h2>Alternatives</h2>
             <button type="button" onClick={() => setSelectedLine(null)}>Close</button>
           </div>
