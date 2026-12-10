@@ -26,7 +26,12 @@ from fastapi import Body, FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
-from pcbai_core.kicad.project import init_project, open_project, project_file_stems
+from pcbai_core.kicad.project import (
+    init_project,
+    open_project,
+    project_file_stems,
+    schematic_hierarchy_files,
+)
 from pcbai_core.models import Project
 from pcbai_core.parts import provider_from_environment, provider_from_project
 from pcbai_core.parts.select import PartsProviderError
@@ -482,6 +487,20 @@ def get_registered_journal(key: str) -> JSONResponse:
 @app.get("/projects/{key}/schematic")
 def get_registered_schematic(key: str) -> FileResponse:
     return FileResponse(project_from_key(key).sch_path, media_type="text/plain")
+
+
+@app.get("/projects/{key}/schematic/files")
+def get_registered_schematic_files(key: str) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        root = project_from_key(key).sch_path
+        return {
+            "files": [
+                {"name": path.name, "content": path.read_text(encoding="utf-8")}
+                for path in schematic_hierarchy_files(root)
+            ]
+        }
+
+    return respond(work)
 
 
 @app.get("/projects/{key}/board")
