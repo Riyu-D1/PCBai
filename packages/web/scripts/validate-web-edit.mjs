@@ -85,6 +85,21 @@ async function main() {
     await page.getByTestId("net-find-result").waitFor({ timeout: 5000 });
     check("project-wide net find", (await page.getByTestId("net-find-result").innerText()).includes("pins"));
 
+    await page.getByLabel("Footprint").selectOption("R1");
+    const xInput = page.getByTestId("placement-panel").locator("input").nth(0);
+    const originalX = await xInput.inputValue();
+    await page.getByRole("button", { name: "→ 1", exact: true }).click();
+    await page.waitForFunction((before) => {
+      const input = document.querySelector('[data-testid="placement-panel"] input');
+      return input instanceof HTMLInputElement && Number(input.value) === Number(before) + 1;
+    }, originalX, { timeout: 10000 });
+    await page.keyboard.press("u");
+    await page.waitForFunction((before) => {
+      const input = document.querySelector('[data-testid="placement-panel"] input');
+      return input instanceof HTMLInputElement && input.value === before;
+    }, originalX, { timeout: 10000 });
+    check("U shortcut refreshes board placement after undo", true);
+
     await page.keyboard.press("Control+k");
     await page.getByLabel("Project-wide find or command").fill("R1");
     await page.getByRole("button", { name: /R1\s/ }).first().click();
