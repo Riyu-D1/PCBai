@@ -289,6 +289,20 @@ def test_gate_report_export_html(tmp_path: Path) -> None:
     assert f'<a href="{expected_href}">U1</a>' in text
 
 
+def test_gate_report_export_refuses_to_overwrite_json_input(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    report = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report.parent.mkdir(parents=True)
+    original = json.dumps({"project": "board"})
+    report.write_text(original, encoding="utf-8")
+
+    result = runner.invoke(app, ["gate", "report", str(project), "--output", str(report), "--json"])
+
+    assert result.exit_code != 0
+    assert report.read_text(encoding="utf-8") == original
+
+
 @pytest.mark.integration
 @pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
 def test_gate_sign_and_release_when_kicad_cli_available(tmp_path: Path) -> None:
