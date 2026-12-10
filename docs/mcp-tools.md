@@ -285,7 +285,7 @@ Actual `bom_fit` summary facts: two lines total, one unfitted (`C1` without LCSC
 }
 ```
 
-In this checkout, component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zone, track, and via commands are implemented with inverses. `route_net` and `import_lcsc_library` fail explicitly as unsupported rather than being simulated.
+In this checkout, component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zone, track, via, generated-project routing, and LCSC library import commands are implemented with inverses. Unsupported or malformed command types still fail explicitly rather than being simulated.
 
 Successful commands are appended to `.pcbai/journal.jsonl` with inverse data. `undo` replays the newest inverse and appends an undo journal entry rather than rewriting history.
 
@@ -400,7 +400,7 @@ Actual `generate` no-route output excerpt for the same spec:
 }
 ```
 
-Actual CLI `route_net --router auto` output excerpt on the routed ESP32-S3 example (the MCP tool returns the same command result shape with actor `agent:mcp`):
+Actual CLI `pcbai route PATH --router auto` output excerpt on the routed ESP32-S3 example (the MCP tool returns the same command result shape with actor `agent:mcp`):
 
 ```json
 {
