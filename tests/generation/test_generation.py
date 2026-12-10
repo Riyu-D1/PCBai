@@ -290,6 +290,14 @@ class TestPipeline:
             assert "ratsnest" in result.router.message or "unrouted" in result.router.message
 
 
+    def test_generate_writes_effective_spec_yaml(self, tmp_path):
+        spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+        result = generate(spec_text, tmp_path / "out", route=False)
+        assert result.ok, result.errors
+        written = tmp_path / "out" / "spec.yaml"
+        assert str(written) in result.files
+        assert written.read_text() == spec_text
+
     def test_spec_board_name_cannot_escape_output_directory(self, tmp_path):
         spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
         spec_text = spec_text.replace("name: fast-test", "name: ../escape")

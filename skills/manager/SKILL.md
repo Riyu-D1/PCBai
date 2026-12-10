@@ -34,7 +34,7 @@ Use this skill when coordinating a KiCad/JLCPCB design that must progress throug
 
 ## Exact tools
 
-Use the CLI whenever it supports the operation. Use MCP tools (`project_status`, `check_run`, `gate_run`, `gate_status`, `plan_read`, `plan_update`) when embedded in an agent host. `plan_read`/`plan_update` operate on the required human-readable `.pcbai/PLAN.md`; non-manager actors are append-only. For a new text-intent design, use `pcbai spec from-text "<intent>" --json` to obtain the deterministic prompt template, let the host agent draft YAML, then validate it with `pcbai spec validate`; PCBai never calls an LLM itself.
+Use the CLI whenever it supports the operation. Use MCP tools (`project_status`, `check_run`, `gate_run`, `gate_status`, `plan_read`, `plan_update`) when embedded in an agent host. `plan_read`/`plan_update` operate on the required human-readable `.pcbai/PLAN.md`; non-manager actors are append-only. For a new text-intent design, use `pcbai spec from-text "<intent>" --json` to obtain the deterministic prompt template, let the host agent draft YAML, then validate it with `pcbai spec validate`; in MCP use `spec_blocks` to discover tested block types before approving the draft. PCBai never calls an LLM itself.
 
 ## Output format
 

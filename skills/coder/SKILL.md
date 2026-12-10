@@ -44,7 +44,7 @@ Use this skill to implement a narrowly scoped hardware-approved change in KiCad 
 
 ## Generated-project rule
 
-If the project was generated from a stored PCBai spec and the requested change adds a new circuit block or component footprint, do not use `add_component` as a shortcut: it is schematic-only and no netlist-sync command exists. Update the spec, validate/expand it, regenerate a copy or approved overwrite target, and route again. `generate(overwrite=true)` replaces prior design files and copper.
+If the project was generated from a stored PCBai spec and the requested change adds a new circuit block or component footprint, do not use `add_component` as a shortcut: it is schematic-only and no netlist-sync command exists. Use MCP `spec_blocks` (or the documented block catalog when not embedded) to choose only tested block types/ports, update the spec, validate/expand it, regenerate a copy or approved overwrite target, and route again. `generate(overwrite=true)` replaces prior design files and copper.
 
 ## Output format
 
