@@ -588,33 +588,64 @@ def fitted_bom_lines(p: Project, variant: str | None = None) -> list[Any]:
     return fit_bom(graph, provider, variant=variant)
 
 
+def _snapshot_status_data() -> dict[str, Any]:
+    from pcbai_core.parts.snapshot import (
+        default_cache_dir,
+        read_provenance,
+        snapshot_age_days,
+        snapshot_date_from_provenance,
+    )
+
+    cache_dir = default_cache_dir()
+    record = read_provenance(cache_dir) or {}
+    path = Path(str(record.get("path", ""))).expanduser() if record.get("path") else None
+    age_days = snapshot_age_days(cache_dir)
+    return {
+        "configured": bool(path and path.exists()),
+        "path": str(path) if path else None,
+        "snapshot_date": snapshot_date_from_provenance(record),
+        "published_at": record.get("published_at"),
+        "fetched_at": record.get("fetched_at"),
+        "row_count": record.get("row_count"),
+        "sha256": record.get("sha256"),
+        "size_bytes": record.get("size_bytes") or (path.stat().st_size if path and path.exists() else None),
+        "url": record.get("url"),
+        "age_days": age_days,
+        "stale": age_days is not None and age_days > 7,
+        "refresh_command": "pcbai parts update --force",
+    }
+
+
 @app.get("/parts/snapshot")
 def parts_snapshot_status() -> JSONResponse:
-    def work() -> Any:
-        from pcbai_core.parts.snapshot import (
-            default_cache_dir,
-            read_provenance,
-            snapshot_age_days,
-            snapshot_date_from_provenance,
-        )
+    return respond(_snapshot_status_data)
 
-        cache_dir = default_cache_dir()
-        record = read_provenance(cache_dir) or {}
-        path = Path(str(record.get("path", ""))).expanduser() if record.get("path") else None
-        age_days = snapshot_age_days(cache_dir)
+
+@app.get("/settings/status")
+def settings_status() -> JSONResponse:
+    def work() -> Any:
+        try:
+            cli = KiCadCli.discover()
+            kicad = {"available": True, "path": str(cli.executable), "version": cli.version(), "error": None}
+        except Exception as exc:
+            kicad = {"available": False, "path": None, "version": None, "error": str(exc)}
+        jlc_keys = {
+            "app_id": bool(os.environ.get("JLC_OPEN_APP_ID") or os.environ.get("JLCPCB_APP_ID")),
+            "access_key": bool(os.environ.get("JLC_OPEN_ACCESS_KEY") or os.environ.get("JLCPCB_ACCESS_KEY")),
+            "secret_key": bool(os.environ.get("JLC_OPEN_SECRET_KEY") or os.environ.get("JLCPCB_SECRET_KEY")),
+        }
+        llm_configured = bool(os.environ.get("PCBAI_LLM_BASE_URL") and os.environ.get("PCBAI_LLM_API_KEY"))
         return {
-            "configured": bool(path and path.exists()),
-            "path": str(path) if path else None,
-            "snapshot_date": snapshot_date_from_provenance(record),
-            "published_at": record.get("published_at"),
-            "fetched_at": record.get("fetched_at"),
-            "row_count": record.get("row_count"),
-            "sha256": record.get("sha256"),
-            "size_bytes": record.get("size_bytes") or (path.stat().st_size if path and path.exists() else None),
-            "url": record.get("url"),
-            "age_days": age_days,
-            "stale": age_days is not None and age_days > 7,
-            "refresh_command": "pcbai parts update --force",
+            "edition": "community",
+            "kicad": kicad,
+            "parts_snapshot": _snapshot_status_data(),
+            "jlc_api": {**jlc_keys, "configured": all(jlc_keys.values())},
+            "llm": {
+                "configured": llm_configured,
+                "base_url": os.environ.get("PCBAI_LLM_BASE_URL") if llm_configured else None,
+                "model": os.environ.get("PCBAI_LLM_MODEL", "gpt-4o-mini") if llm_configured else None,
+            },
+            "telemetry": {"enabled": False, "mode": "off"},
         }
 
     return respond(work)
