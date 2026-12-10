@@ -1,0 +1,409 @@
+"""End-to-end generation pipeline: spec -> schematic + pcb + report."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from ..kicad.project import project_file_template, project_local_template
+from ..kicad.sexpr import Node, child_value, children, first_child, parse_file, write_file
+from ..models import DesignGraph, RouterResult
+from .expand import ExpandedDesign, expand_spec
+from .freerouting import run_freerouting
+from .pcb import Placement as GenPlacement
+from .pcb import PlacementError, apply_traces, auto_board_size, build_pcb, plan_placement
+from .router_bridge import run_router
+from .schematic import build_schematic
+from .spec import safe_project_filename_stem, validate_spec_text
+from .symbols import FOOTPRINT_DIR, SYMBOL_LIB, load_footprint, transform_footprint_local_point
+
+
+@dataclass
+class GenerateResult:
+    ok: bool
+    project_dir: str
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    unrouted_nets: list[str] = field(default_factory=list)
+    router: RouterResult | None = None
+    files: list[str] = field(default_factory=list)
+    mutated: bool = False
+
+
+def _outline_bbox(pcb: list[Node]) -> tuple[float, float, float, float]:
+    xs: list[float] = []
+    ys: list[float] = []
+    for node in children(pcb, "gr_rect") + children(pcb, "gr_line"):
+        layer = child_value(node, "layer")
+        if layer != "Edge.Cuts":
+            continue
+        for endpoint_name in ("start", "end"):
+            endpoint = first_child(node, endpoint_name)
+            if endpoint and len(endpoint) >= 3:
+                try:
+                    xs.append(float(str(endpoint[1])))
+                    ys.append(float(str(endpoint[2])))
+                except (TypeError, ValueError):
+                    pass
+    if not xs or not ys:
+        raise ValueError("no rectangular Edge.Cuts outline found; routing existing arbitrary outlines is not supported")
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def require_spec_board_connectivity(design: ExpandedDesign, graph: DesignGraph) -> None:
+    """Refuse rerouting when the stored spec belongs to different wiring.
+
+    ``pcbai.yaml`` is directory-scoped, so sibling boards can otherwise reuse
+    one spec even when their pads are wired differently. Pin numbers and net
+    names are both deterministic in generated projects, making an exact
+    connectivity comparison cheap and decisive.
+    """
+    refs = {component.ref for component in design.components}
+    expected = dict(design.pin_net)
+    actual: dict[tuple[str, str], str] = {}
+    for net in graph.nets.values():
+        for pin in net.pins:
+            if pin.component_ref in refs:
+                actual[(pin.component_ref, pin.number)] = net.name
+
+    mismatches = [
+        (ref, pin, net, actual.get((ref, pin)))
+        for (ref, pin), net in expected.items()
+        if actual.get((ref, pin)) != net
+    ]
+    unexpected = [
+        (ref, pin, net)
+        for (ref, pin), net in actual.items()
+        if (ref, pin) not in expected and not net.startswith("unconnected-")
+    ]
+    if mismatches or unexpected:
+        details = [f"{ref}.{pin}: expected {want}, board has {got}" for ref, pin, want, got in mismatches[:3]]
+        details.extend(f"{ref}.{pin}: unexpected connection to {net}" for ref, pin, net in unexpected[:3])
+        raise ValueError(
+            "stored generation spec does not match the selected board connectivity ("
+            + "; ".join(details)
+            + "); refusing to reroute with the wrong netlist"
+        )
+
+
+def route_project(project_path: str | Path, timeout_s: int = 120, router: str = "auto") -> dict[str, object]:
+    """Route or re-route a generated project using its stored spec.
+
+    Existing generated copper is removed before routing. If the router is
+    unavailable or incomplete, the board is left as an honest ratsnest rather
+    than pretending partial copper is a finished route.
+    """
+    from ..graph.build import build_design_graph
+    from ..kicad.project import open_project
+
+    project = open_project(project_path)
+    spec_data = project.pcbai_yaml.get("spec")
+    if not isinstance(spec_data, dict):
+        raise ValueError("project has no stored generation spec in pcbai.yaml; only generated projects can be rerouted")
+    validated, errors = validate_spec_text(yaml.safe_dump(spec_data, sort_keys=False))
+    if validated is None or errors:
+        raise ValueError("stored generation spec is invalid: " + "; ".join(errors))
+    design = expand_spec(validated)
+
+    parsed = parse_file(project.pcb_path)
+    if len(parsed) != 1 or not isinstance(parsed[0], list):
+        raise ValueError("unexpected PCB file structure")
+    pcb = parsed[0]
+    x0, y0, x1, y1 = _outline_bbox(pcb)
+    width = x1 - x0
+    height = y1 - y0
+    pcb[:] = [node for node in pcb if not (isinstance(node, list) and node and node[0] in {"segment", "via"})]
+
+    graph = build_design_graph(project)
+    require_spec_board_connectivity(design, graph)
+    comp_by_ref = {comp.ref: comp for comp in design.components}
+    placements: dict[str, GenPlacement] = {}
+    for ref in sorted(comp_by_ref):
+        placement = graph.placements.get(ref)
+        if placement is None:
+            raise ValueError(f"generated component {ref} is missing from the PCB")
+        footprint = load_footprint(comp_by_ref[ref].footprint.split(":")[-1])
+        center_x, center_y = transform_footprint_local_point(
+            footprint.center_x,
+            footprint.center_y,
+            placement.rotation_deg,
+            placement.side,
+        )
+        placements[ref] = GenPlacement(
+            ref=ref,
+            x=round(placement.x_mm + center_x - x0, 4),
+            y=round(placement.y_mm + center_y - y0, 4),
+            rotation=placement.rotation_deg,
+            side=placement.side,
+        )
+
+    if router not in {"auto", "tscircuit", "freerouting"}:
+        raise ValueError("router must be auto, tscircuit, or freerouting")
+
+    # Write the stripped ratsnest before invoking either backend. Freerouting
+    # needs a real board file; tscircuit still edits the in-memory node below.
+    write_file(project.pcb_path, [pcb])
+    result = None
+    added = 0
+    if router in {"auto", "tscircuit"}:
+        outcome = run_router(design, placements, width, height, timeout_s=timeout_s)
+        result = outcome.result
+        if outcome.result.ok and outcome.traces:
+            added = apply_traces(pcb, outcome.traces, outcome.vias)
+            write_file(project.pcb_path, [pcb])
+
+    should_fallback = router == "freerouting" or (router == "auto" and (result is None or not result.ok))
+    if should_fallback:
+        freerouting_result = run_freerouting(project.pcb_path, sorted(design.nets.keys()), timeout_s=timeout_s)
+        if freerouting_result.ok or router == "freerouting" or result is None:
+            result = freerouting_result
+            if freerouting_result.ok:
+                parsed_routed = parse_file(project.pcb_path)
+                added = sum(
+                    1
+                    for node in parsed_routed[0]
+                    if isinstance(node, list) and node and node[0] in {"segment", "via"}
+                )
+        elif result is not None:
+            detail = freerouting_result.message or "freerouting unavailable"
+            result.message = (result.message + "; " if result.message else "") + "freerouting fallback: " + detail
+
+    if result is None:
+        raise ValueError("no router result produced")
+    filled, fill_message = refill_zones(project.pcb_path)
+    messages = [result.message] if result.message else []
+    messages.append(fill_message)
+    if result.ok and added:
+        messages.append(f"router wrote {added} trace segments/vias")
+    return {
+        "ok": result.ok,
+        "router": result.router,
+        "routed_nets": result.routed_nets,
+        "unrouted_nets": result.unrouted_nets,
+        "segments_and_vias": added,
+        "zones_refilled": filled,
+        "messages": messages,
+    }
+
+
+def refill_zones(pcb_path: Path) -> tuple[bool, str]:
+    """Refill copper zones through KiCad in a separate process.
+
+    pcbnew is GPL-licensed KiCad code, so PCBai invokes it as an external
+    process rather than importing it into the Python package.
+    """
+    script = (
+        "import sys, pcbnew; "
+        "p=sys.argv[1]; b=pcbnew.LoadBoard(p); "
+        "pcbnew.ZONE_FILLER(b).Fill(b.Zones()); "
+        "pcbnew.SaveBoard(p, b)"
+    )
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", script, str(pcb_path)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"zone refill failed: {exc}"
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip().splitlines()
+        message = detail[-1] if detail else f"exit {proc.returncode}"
+        if "No module named 'pcbnew'" in message or "No module named \"pcbnew\"" in message:
+            return False, "zone refill unavailable: Python module pcbnew is not installed"
+        return False, "zone refill failed: " + message
+    return True, "copper zones refilled"
+
+
+def write_project_libraries(out: Path, design: ExpandedDesign) -> list[Path]:
+    """Copy the vendored symbol/footprint libraries into a generated project.
+
+    KiCad ERC checks library configuration even when symbol definitions are
+    embedded in the schematic. Project-local libraries keep the generated
+    project self-contained and make the footprint links resolvable.
+    """
+    components = design.components
+    sym_out = out / "pcbai.kicad_sym"
+    shutil.copyfile(SYMBOL_LIB, sym_out)
+    fp_dir = out / "pcbai.pretty"
+    fp_dir.mkdir(exist_ok=True)
+    footprint_files: list[Path] = []
+    for name in sorted({str(comp.footprint).split(":")[-1] for comp in components}):
+        src = FOOTPRINT_DIR / f"{name}.kicad_mod"
+        if src.exists():
+            target = fp_dir / src.name
+            shutil.copyfile(src, target)
+            footprint_files.append(target)
+    sym_table = out / "sym-lib-table"
+    fp_table = out / "fp-lib-table"
+    sym_table.write_text(
+        '(sym_lib_table\n  (version 7)\n'
+        '  (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/pcbai.kicad_sym") (options "") (descr "PCBai vendored symbols"))\n)\n',
+        encoding="utf-8",
+    )
+    fp_table.write_text(
+        '(fp_lib_table\n  (version 7)\n'
+        '  (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/pcbai.pretty") (options "") (descr "PCBai vendored footprints"))\n)\n',
+        encoding="utf-8",
+    )
+    return [sym_out, *footprint_files, sym_table, fp_table]
+
+
+def generate(
+    spec_text: str,
+    out_dir: str | Path,
+    route: bool = True,
+    name: str | None = None,
+    overwrite: bool = False,
+) -> GenerateResult:
+    spec, errors = validate_spec_text(spec_text)
+    out = Path(out_dir)
+    if spec is None:
+        return GenerateResult(ok=False, project_dir=str(out), errors=errors)
+
+    board = spec.board
+    board_name = name or str(board.get("name") or "pcbai-board")
+    if not safe_project_filename_stem(board_name):
+        return GenerateResult(
+            ok=False,
+            project_dir=str(out),
+            errors=["board.name must be a plain file-name stem without path separators or ':'"],
+        )
+    design = expand_spec(spec)
+
+    size = board.get("size_mm", "auto")
+    auto_size = size == "auto"
+    if auto_size:
+        width, height = auto_board_size(design)
+    else:
+        width, height = float(size[0]), float(size[1])
+
+    out.mkdir(parents=True, exist_ok=True)
+    sch_path = out / f"{board_name}.kicad_sch"
+    pcb_path = out / f"{board_name}.kicad_pcb"
+    pro_path = out / f"{board_name}.kicad_pro"
+    prl_path = out / f"{board_name}.kicad_prl"
+    yaml_path = out / "pcbai.yaml"
+    existing = [path for path in (sch_path, pcb_path, pro_path, yaml_path) if path.exists()]
+    if existing and not overwrite:
+        return GenerateResult(
+            ok=False,
+            project_dir=str(out),
+            errors=[
+                "refusing to overwrite existing generated project files: "
+                + ", ".join(path.name for path in existing)
+                + "; choose an empty output directory or pass overwrite=True"
+            ],
+        )
+
+    placement_error: PlacementError | None = None
+    if auto_size:
+        # The area-based estimate cannot know how edge connectors fragment the
+        # scan-pack interior. Grow auto-sized boards deterministically until the
+        # real placement heuristic succeeds instead of emitting overlap.
+        for _ in range(12):
+            try:
+                plan_placement(design, width, height)
+                placement_error = None
+                break
+            except PlacementError as exc:
+                placement_error = exc
+                width += 5.0
+                height += 5.0
+    else:
+        try:
+            plan_placement(design, width, height)
+        except PlacementError as exc:
+            placement_error = exc
+    if placement_error is not None:
+        return GenerateResult(ok=False, project_dir=str(out), errors=[str(placement_error)])
+
+    sch = build_schematic(design, project=board_name)
+    sheet_uuid = child_value(sch, "uuid")
+    write_file(sch_path, [sch])
+
+    pcb, placements = build_pcb(
+        design,
+        width,
+        height,
+        shape=str(board.get("shape", "rect")),
+        project=board_name,
+        sheetfile=sch_path.name,
+        sheet_uuid=sheet_uuid,
+    )
+
+    raw_spec = yaml.safe_load(spec_text)
+    pcbai_yaml = {
+        "version": 1,
+        "name": board_name,
+        "spec": raw_spec,
+        "generated": True,
+        "generator": "pcbai_core.gen",
+    }
+    if isinstance(raw_spec, dict) and isinstance(raw_spec.get("parts"), dict):
+        pcbai_yaml["parts"] = raw_spec["parts"]
+    (out / "pcbai.yaml").write_text(yaml.safe_dump(pcbai_yaml, sort_keys=False), encoding="utf-8")
+    library_files = write_project_libraries(out, design)
+
+    result = GenerateResult(
+        ok=True,
+        project_dir=str(out),
+        warnings=list(design.warnings),
+        files=[str(sch_path), str(pcb_path), str(pro_path), str(prl_path), str(yaml_path), *(str(path) for path in library_files)],
+        mutated=True,
+    )
+
+    if route:
+        outcome = run_router(design, placements, width, height)
+        router = outcome.result
+        if not router.ok:
+            # Freerouting is an optional external fallback. It needs the
+            # unrouted board on disk for Specctra DSN export; if it fails the
+            # same ratsnest remains, exactly as the primary failure requires.
+            write_file(pcb_path, [pcb])
+            fallback = run_freerouting(pcb_path, sorted(design.nets.keys()))
+            if fallback.ok:
+                router = fallback
+                parsed_routed = parse_file(pcb_path)
+                if parsed_routed and isinstance(parsed_routed[0], list):
+                    pcb = parsed_routed[0]
+                added = sum(
+                    1
+                    for node in pcb
+                    if isinstance(node, list) and node and node[0] in {"segment", "via"}
+                )
+                if added:
+                    result.warnings.append(f"freerouting wrote {added} trace segments/vias")
+            else:
+                detail = fallback.message or "freerouting unavailable"
+                router.message = (router.message + "; " if router.message else "") + "freerouting fallback: " + detail
+        result.router = router
+        result.unrouted_nets = router.unrouted_nets
+        if router.message:
+            result.warnings.append(router.message)
+        # traces are written back only when the router actually produced
+        # them; an honest unrouted ratsnest is better than invented copper.
+        if router.router == "tscircuit" and router.ok and outcome.traces:
+            added = apply_traces(pcb, outcome.traces, outcome.vias)
+            result.warnings.append(f"router wrote {added} trace segments/vias")
+    else:
+        result.unrouted_nets = sorted(design.nets.keys())
+
+    write_file(pcb_path, [pcb])
+    filled, fill_message = refill_zones(pcb_path)
+    result.warnings.append(fill_message)
+    if not filled and not fill_message.startswith("zone refill unavailable:"):
+        result.ok = False
+        result.errors.append(fill_message)
+    pro_path.write_text(json.dumps(project_file_template(board_name), indent=2) + "\n", encoding="utf-8")
+    if not prl_path.exists():
+        prl_path.write_text(json.dumps(project_local_template(board_name), indent=2) + "\n", encoding="utf-8")
+    return result

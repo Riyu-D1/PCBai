@@ -1,0 +1,135 @@
+"""Deterministic parsing of fabrication review messages and draft replies."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from pcbai_core.models import Evidence, FabReviewFinding, Severity
+
+_PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
+    (
+        re.compile(r"\bannular ring\b", re.I),
+        Severity.error,
+        "annular-ring",
+        "Check drill-to-copper annular ring against the quoted process.",
+    ),
+    (
+        re.compile(r"\bmin(?:imum)?\s+(?:trace|track)\b", re.I),
+        Severity.error,
+        "minimum-trace",
+        "Measure narrow copper features and compare with the quoted process.",
+    ),
+    (
+        re.compile(r"\bspacing\b|\bclearance\b", re.I),
+        Severity.error,
+        "spacing-clearance",
+        "Measure copper spacing and compare with the quoted process.",
+    ),
+    (
+        re.compile(r"\bdrill\b|\bhole\b", re.I),
+        Severity.warning,
+        "drill-hole",
+        "Check drill sizes, plating, and hole-to-copper clearance.",
+    ),
+    (
+        re.compile(r"\bsolder ?mask\b", re.I),
+        Severity.warning,
+        "soldermask",
+        "Inspect soldermask openings, dams, and expansion.",
+    ),
+    (
+        re.compile(r"\bsilk ?screen\b|\blegend\b", re.I),
+        Severity.info,
+        "silkscreen",
+        "Confirm legend clipping, size, and polarity marks.",
+    ),
+    (
+        re.compile(r"\bcastellated\b", re.I),
+        Severity.warning,
+        "castellated-edge",
+        "Confirm castellated hole placement and edge geometry.",
+    ),
+]
+
+
+def parse_fab_review(text: str) -> list[FabReviewFinding]:
+    """Extract deterministic findings; never infer dimensions not present in text."""
+    findings: list[FabReviewFinding] = []
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+    for sentence in sentences:
+        matched = False
+        for pattern, severity, rule, action in _PATTERNS:
+            if pattern.search(sentence):
+                refs = _extract_refs(sentence)
+                findings.append(
+                    FabReviewFinding(
+                        ref=refs[0] if refs else None,
+                        refs=refs,
+                        severity=severity,
+                        message=sentence,
+                        evidence=[Evidence(kind="fab-review-rule", uri_or_text=rule)],
+                        proposed_action=action,
+                    )
+                )
+                matched = True
+                break
+        if not matched and re.search(r"\bR\d+\b|\bC\d+\b|\bU\d+\b", sentence):
+            findings.append(
+                FabReviewFinding(
+                    ref=(refs := _extract_refs(sentence))[0] if refs else None,
+                    refs=refs,
+                    severity=Severity.info,
+                    message=sentence,
+                    proposed_action="Inspect the cited reference in the PCB and fabrication files.",
+                )
+            )
+    return findings
+
+
+def parse_fab_review_file(path: str | Path) -> list[FabReviewFinding]:
+    return parse_fab_review(Path(path).read_text(encoding="utf-8"))
+
+
+def generate_draft_reply(findings: list[FabReviewFinding]) -> str:
+    if not findings:
+        return (
+            "Thank you for the review. I could not identify a specific fabrication concern from the message. "
+            "Please point us to the exact file, layer, feature, or reference designator so we can check it."
+        )
+    lines = [
+        "Thank you for the fabrication review. We are checking the following points against the PCB files:",
+        "",
+    ]
+    for idx, finding in enumerate(findings, 1):
+        target = f" for {finding.ref}" if finding.ref else ""
+        action = f" {finding.proposed_action}" if finding.proposed_action else ""
+        lines.append(f"{idx}. {finding.message}{target}.{action}")
+    lines.extend(
+        [
+            "",
+            "We will reply with either corrected files or measurements and a decision. This draft must be reviewed by a human before sending.",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def write_draft_reply(findings: list[FabReviewFinding], output: str | Path) -> Path:
+    out = Path(output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(generate_draft_reply(findings), encoding="utf-8")
+    return out
+
+
+def _extract_refs(sentence: str) -> list[str]:
+    refs: list[str] = []
+    for match in re.finditer(r"\b([RUCLDJQTPF]\d+[A-Z]?)\b", sentence, re.I):
+        ref = match.group(1).upper()
+        if ref not in refs:
+            refs.append(ref)
+    return refs
+
+
+def _extract_ref(sentence: str) -> str | None:
+    refs = _extract_refs(sentence)
+    return refs[0] if refs else None

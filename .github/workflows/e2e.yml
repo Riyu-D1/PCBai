@@ -1,0 +1,123 @@
+name: e2e
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - "examples/**"
+      - "packages/**"
+      - "action.yml"
+      - ".github/workflows/e2e.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  web-example:
+    runs-on: ubuntu-latest
+    container:
+      image: kicad/kicad:10.0-full
+      options: --user root
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Install PCBai packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e packages/core -e packages/cli -e packages/api
+
+      - name: Build web package
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @pcbai/web build
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @pcbai/web exec playwright install --with-deps chromium
+
+      - name: Prepare example fixture data and order artifacts
+        run: |
+          python scripts/build-fixture-db.py examples/esp32s3-usbc-breakout/fixture-parts.sql examples/esp32s3-usbc-breakout/fixture-parts.sqlite
+          pcbai gate run examples/esp32s3-usbc-breakout --boards 5 --json >/tmp/gate.json
+          python - <<'PY'
+          import json
+          body = json.load(open('/tmp/gate.json'))
+          assert body['ok'] is True, body
+          assert body['data']['status'] == 'ready_for_signoff', body['data']['status']
+          PY
+
+      - name: Start local API and web servers
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PCBAI_API_TOKEN=screenshot-token
+          pcbai serve --host 127.0.0.1 --port 8765 >/tmp/pcbai-api.log 2>&1 &
+          echo $! >/tmp/pcbai-api.pid
+          pnpm --filter @pcbai/web dev --host 127.0.0.1 --port 5173 >/tmp/pcbai-web.log 2>&1 &
+          echo $! >/tmp/pcbai-web.pid
+          python3 - <<'PY'
+          import pathlib
+          import sys
+          import time
+          import urllib.request
+
+          failed = None
+          for url in ("http://127.0.0.1:8765/health", "http://127.0.0.1:5173/projects"):
+              for _ in range(60):
+                  try:
+                      with urllib.request.urlopen(url, timeout=1):
+                          break
+                  except Exception:
+                      time.sleep(1)
+              else:
+                  failed = url
+                  break
+          if failed:
+              print(f"server did not start: {failed}")
+              for log in ("/tmp/pcbai-api.log", "/tmp/pcbai-web.log"):
+                  path = pathlib.Path(log)
+                  if path.exists():
+                      print(path.read_text(errors="replace"))
+              sys.exit(1)
+          PY
+
+      - name: Capture all nine web screens with Playwright
+        env:
+          PCBAI_API_TOKEN: screenshot-token
+          PCBAI_API_URL: http://127.0.0.1:8765
+          PCBAI_WEB_URL: http://127.0.0.1:5173
+          PCBAI_SCREENSHOT_DIR: /tmp/pcbai-screenshots
+        working-directory: packages/web
+        run: node scripts/capture-example-screenshots.mjs
+
+      - name: Upload web screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-screenshots
+          path: /tmp/pcbai-screenshots
+          if-no-files-found: error
+
+      - name: Stop local servers
+        if: always()
+        shell: bash
+        run: |
+          for pidfile in /tmp/pcbai-api.pid /tmp/pcbai-web.pid; do
+            if [ -f "$pidfile" ]; then kill "$(cat "$pidfile")" 2>/dev/null || true; fi
+          done

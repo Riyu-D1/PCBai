@@ -1,0 +1,16 @@
+block: swd_uart_header
+spec_version: 1
+description: 6-pin debug header defaulting to 3V3/GND/TXD/RXD/EN/IO0; power pins auto-connect,
+  the rest are ports.
+ports:
+  pinN: header pin N
+params:
+  pins: list of pin names
+layout_hints:
+  placement: edge_bottom
+parts:
+- role: connector
+  value: Conn_01x06
+  footprint: PinHeader_1x06_P2.54mm_Vertical
+  lcsc: null
+rationale: programming and serial console access

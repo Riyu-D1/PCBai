@@ -1,0 +1,370 @@
+"""Fabrication gate report, explicit signoff, and invalidation."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from pcbai_core.models import (
+    ArtifactSet,
+    FitStatus,
+    GateReport,
+    GateStatus,
+    Part,
+    Project,
+    Severity,
+)
+from pcbai_core.parts.provider import PartsProvider
+
+
+def evaluate_gate(report: GateReport) -> GateReport:
+    blocking = [
+        f
+        for f in report.erc.findings + report.drc.findings + report.parity.findings + report.dfm
+        if f.severity == Severity.error
+    ]
+    unfitted = [
+        line
+        for line in report.bom
+        if line.fit.status in {FitStatus.unfitted, FitStatus.mismatch, FitStatus.out_of_stock}
+    ]
+    report.unfitted = unfitted
+    report.blocking = blocking
+    report.status = GateStatus.blocked if (blocking or unfitted or not report.stock_ok) else GateStatus.ready_for_signoff
+    return report
+
+
+def write_gate_report(report: GateReport, output: str | Path) -> Path:
+    out = Path(output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    return out
+
+
+def _canonical_report_hash(report: dict[str, Any]) -> str:
+    clone = dict(report)
+    clone.pop("status", None)
+    encoded = json.dumps(clone, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _artifact_hashes(report: dict[str, Any], report_path: Path) -> dict[str, str]:
+    artifacts = report.get("artifacts") or {}
+    hashes: dict[str, str] = {}
+    for value in artifacts.values():
+        if not value:
+            continue
+        path = Path(value)
+        if not path.is_absolute():
+            path = report_path.parent / path
+        if path.exists() and path.is_file():
+            hashes[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
+        else:
+            hashes[str(path)] = "missing"
+    return hashes
+
+
+
+def _source_file_hashes(report: dict[str, Any]) -> dict[str, str]:
+    """sha256 of the project's KiCad source files (schematic + pcb).
+
+    A signoff is only meaningful for the exact source files it reviewed; any
+    later edit must invalidate it. Missing files are simply absent from the
+    mapping — both at signing and validation time — so renaming a project file
+    shows up as a hash change rather than a crash.
+    """
+    hashes: dict[str, str] = {}
+    project = Path(report.get("project") or "")
+    if not project.is_dir():
+        return hashes
+    for pattern in ("*.kicad_sch", "*.kicad_pcb"):
+        for file in sorted(project.glob(pattern)):
+            if file.is_file():
+                hashes[file.name] = hashlib.sha256(file.read_bytes()).hexdigest()
+    return hashes
+
+
+def _source_files_match_report(report: dict[str, Any]) -> bool:
+    expected = report.get("source_file_sha256") or {}
+    return not expected or expected == _source_file_hashes(report)
+
+
+def _require_source_files_current(report: dict[str, Any]) -> None:
+    if not _source_files_match_report(report):
+        raise ValueError(
+            "source KiCad files changed after the gate report and fabrication artifacts were generated; rerun the gate before signing"
+        )
+
+
+def _write_signoff(report_path: Path, signer: str, output: Path) -> Path:
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    _require_source_files_current(report)
+    payload = {
+        "signer": signer,
+        "signed_at": datetime.now(timezone.utc).isoformat(),
+        "report": str(report_path),
+        "canonical_report_sha256": _canonical_report_hash(report),
+        "artifact_sha256": _artifact_hashes(report, report_path),
+        "source_file_sha256": _source_file_hashes(report),
+    }
+    output.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    return output
+
+
+def signoff_gate(
+    report_path: str | Path, signer: str, signoff_path: str | Path | None = None
+) -> Path:
+    """Record explicit human signoff for a ready gate."""
+    rp = Path(report_path)
+    report = json.loads(rp.read_text(encoding="utf-8"))
+    if report.get("status") != GateStatus.ready_for_signoff.value:
+        raise ValueError("gate is not ready for signoff")
+    out = Path(signoff_path) if signoff_path else rp.with_suffix(".signoff.json")
+    return _write_signoff(rp, signer, out)
+
+
+def apply_signoff(report_path: str | Path, signer: str) -> GateReport:
+    report = GateReport.model_validate_json(Path(report_path).read_text(encoding="utf-8"))
+    if report.status != GateStatus.ready_for_signoff:
+        raise ValueError("gate is not ready for signoff")
+    _require_source_files_current(report.model_dump(mode="json"))
+    report.status = GateStatus.signed_off
+    write_gate_report(report, report_path)
+    rp = Path(report_path)
+    _write_signoff(rp, signer, rp.with_suffix(".signoff.json"))
+    return report
+
+
+def validate_signoff(report_path: str | Path) -> bool:
+    """Return whether the signoff still matches report content and referenced artifacts."""
+    rp = Path(report_path)
+    sp = rp.with_suffix(".signoff.json")
+    if not sp.exists() or not rp.exists():
+        return False
+    try:
+        signoff = json.loads(sp.read_text(encoding="utf-8"))
+        report = json.loads(rp.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return False
+    valid = (
+        signoff.get("canonical_report_sha256") == _canonical_report_hash(report)
+        and signoff.get("artifact_sha256") == _artifact_hashes(report, rp)
+        and signoff.get("source_file_sha256", {}) == _source_file_hashes(report)
+        and _source_files_match_report(report)
+        and report.get("status") == GateStatus.signed_off.value
+    )
+    return bool(valid)
+
+
+def invalidate_signoff(report_path: str | Path) -> GateReport:
+    """Invalidate a stale signoff and move the gate out of signed-off state."""
+    rp = Path(report_path)
+    report = GateReport.model_validate_json(rp.read_text(encoding="utf-8"))
+    if report.status == GateStatus.signed_off and not validate_signoff(rp):
+        report.status = (
+            GateStatus.ready_for_signoff
+            if not report.blocking and not report.unfitted
+            else GateStatus.blocked
+        )
+        write_gate_report(report, rp)
+        rp.with_suffix(".signoff.json").unlink(missing_ok=True)
+    return report
+
+
+def artifact_set_from_paths(**kwargs: str | None) -> ArtifactSet:
+    return ArtifactSet(**kwargs)
+
+
+def _price_for_qty(part: Part, qty: int) -> float | None:
+    if not part.price_tiers:
+        return None
+    tiers = sorted(part.price_tiers, key=lambda tier: tier.qty)
+    unit = None
+    for tier in tiers:
+        if qty >= tier.qty:
+            unit = tier.usd
+        else:
+            break
+    if unit is None:
+        unit = tiers[0].usd
+    return round(unit * qty, 6)
+
+
+def run_gate(
+    project: Project,
+    boards: int = 5,
+    margin: float = 0.2,
+    provider: PartsProvider | None = None,
+    write_artifacts: bool = True,
+    version: str | None = None,
+) -> GateReport:
+    """Run the real pre-order gate for a KiCad project.
+
+    ERC/DRC remain delegated to external kicad-cli. Parts data comes only from
+    the configured provider and keeps fixture/snapshot provenance. Artifacts are
+    exported only when the first gate evaluation is not blocked.
+    """
+    from pcbai_core.graph.build import build_design_graph
+    from pcbai_core.kicad.cli import KiCadCli
+    from pcbai_core.models import CostEstimate, LibraryType, Summary
+    from pcbai_core.parts import (
+        bom_lines_from_graph,
+        fit_bom,
+        provider_from_environment,
+        provider_from_project,
+    )
+    from pcbai_core.validators import check_dfm, check_parity, run_drc, run_erc
+
+    from .project import export_bom, export_cpl, export_gerbers
+
+    # Capture the exact source files this gate run starts from. If a designer
+    # saves while validations or BOM fitting are running, signoff must compare
+    # against these hashes rather than silently blessing the newer board.
+    source_hashes = _source_file_hashes({"project": str(project.path)})
+    graph = build_design_graph(project)
+    reports_dir = project.path / "build" / "pcbai" / "reports"
+    cli = KiCadCli.discover()
+    erc = run_erc(cli, project.sch_path, reports_dir)
+    drc = run_drc(cli, project.pcb_path, reports_dir, schematic_parity=True)
+    parity = check_parity(graph)
+    dfm = check_dfm(project.pcb_path, graph)
+    provider_error: str | None = None
+    if provider is None:
+        try:
+            provider = provider_from_project(project)
+        except Exception as project_provider_error:
+            try:
+                provider = provider_from_environment()
+            except Exception as env_provider_error:
+                provider_error = (
+                    f"no parts provider is configured in pcbai.yaml or the environment: "
+                    f"{project_provider_error}; {env_provider_error}"
+                )
+    if provider is None:
+        bom = bom_lines_from_graph(graph)
+        for line in bom:
+            line.fit.notes.append(f"parts provider unavailable: {provider_error}")
+    else:
+        bom = fit_bom(graph, provider, boards=boards, margin=margin)
+
+    total_cost: float | None = 0.0
+    for line in bom:
+        if line.part is None:
+            continue
+        qty = int(line.qty * boards * (1 + margin) + 0.999)
+        line_cost = _price_for_qty(line.part, qty)
+        if line_cost is None:
+            total_cost = None
+        elif total_cost is not None:
+            total_cost += line_cost
+    if total_cost == 0.0 and not any(line.part and line.part.price_tiers for line in bom):
+        total_cost = None
+
+    report = GateReport(
+        project=str(project.path),
+        kicad_version=str(project.kicad_version) if project.kicad_version else None,
+        erc=Summary.from_findings(erc),
+        drc=Summary.from_findings(drc),
+        parity=Summary.from_findings(parity),
+        dfm=dfm,
+        bom=bom,
+        stock_ok=all(
+            line.fit.status in {FitStatus.fitted, FitStatus.dnp}
+            and line.part is not None
+            and line.part.stock is not None
+            for line in bom
+        ) if bom else True,
+        extended_part_count=sum(1 for line in bom if line.part and line.part.library_type == LibraryType.extended),
+        source_file_sha256=source_hashes,
+        estimated_parts_cost=(
+            CostEstimate(qty=boards, usd=round(total_cost, 4), source=f"{provider.name if provider else 'unavailable'}; supplier price tiers captured at provider fetch/snapshot time")
+            if total_cost is not None
+            else None
+        ),
+    )
+    evaluate_gate(report)
+    if write_artifacts and report.status == GateStatus.ready_for_signoff:
+        artifact_dir = project.path / "build" / "pcbai" / "order"
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        bom_result = export_bom(project, artifact_dir / "jlc-bom.csv", provider, boards, margin)
+        cpl_result = export_cpl(project, artifact_dir / "jlc-cpl.csv")
+        gerbers = export_gerbers(project, artifact_dir)
+        report.artifacts = ArtifactSet(
+            gerbers_zip=str(gerbers["zip"]),
+            bom_csv=str(bom_result["bom_csv"]),
+            cpl_csv=str(cpl_result["cpl_csv"]),
+        )
+
+        # Pin-1 visual-check artifacts and the versioned release package.
+        from .pin1 import generate_pin1_artifacts
+        from .project import corrections_for_placements
+        from .release import build_order_release
+
+        footprints = {
+            ref: comp.footprint for ref, comp in graph.components.items() if comp.footprint
+        }
+        placements = list(graph.placements.values())
+        corrections = corrections_for_placements(placements, footprints)
+        pin1 = generate_pin1_artifacts(
+            graph,
+            project.pcb_path,
+            bom,
+            artifact_dir / "pin1",
+            rotation_corrections=corrections,
+        )
+        if version is None:
+            version = datetime.now(timezone.utc).strftime("v%Y%m%d-%H%M%S")
+        release = build_order_release(
+            project.path / "order",
+            version,
+            gerbers_zip=gerbers["zip"],
+            bom_csv=bom_result["bom_csv"],
+            cpl_csv=cpl_result["cpl_csv"],
+            gate_report=report,
+            pcb_path=project.pcb_path,
+            cli=cli,
+            pin1_dir=pin1["output_dir"],
+        )
+        report.artifacts = ArtifactSet(
+            gerbers_zip=str(gerbers["zip"]),
+            bom_csv=str(bom_result["bom_csv"]),
+            cpl_csv=str(cpl_result["cpl_csv"]),
+            manifest=str(release["manifest"]),
+        )
+        # The manifest hashes must cover the final report, so rebuild the
+        # release report copies now that artifacts are fully populated.
+        build_order_release(
+            project.path / "order",
+            version,
+            gerbers_zip=gerbers["zip"],
+            bom_csv=bom_result["bom_csv"],
+            cpl_csv=cpl_result["cpl_csv"],
+            gate_report=report,
+            pcb_path=project.pcb_path,
+            cli=cli,
+            pin1_dir=pin1["output_dir"],
+        )
+    gate_dir = project.path / "build" / "pcbai" / "gate"
+    write_gate_report(report, gate_dir / "gate-report.json")
+    return report
+
+
+def gate_status(report_path: str | Path) -> dict[str, Any]:
+    rp = Path(report_path)
+    if not rp.exists():
+        return {"status": "missing", "signed_off": False, "invalidated_by": "no gate report"}
+    if not validate_signoff(rp):
+        report = invalidate_signoff(rp)
+        invalidated = "report or artifacts changed" if report.status != GateStatus.signed_off else None
+    else:
+        report = GateReport.model_validate_json(rp.read_text(encoding="utf-8"))
+        invalidated = None
+    return {
+        "status": report.status.value,
+        "signed_off": report.status == GateStatus.signed_off,
+        "invalidated_by": invalidated,
+        "report": str(rp),
+    }

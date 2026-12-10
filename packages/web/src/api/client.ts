@@ -1,0 +1,236 @@
+// Typed API client for the PCBai FastAPI server.
+//
+// Local-first: the client talks only to a locally running API server
+// (proxied at /api in dev). No accounts, no cloud endpoints.
+
+import type {
+  BomLine,
+  DesignGraph,
+  FabReviewFinding,
+  GateReport,
+  JournalEntry,
+  Project,
+  ValidationReport,
+} from "./types";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+    this.name = "ApiError";
+  }
+}
+
+export class ApiUnavailable extends Error {
+  constructor() {
+    super("API server unreachable");
+    this.name = "ApiUnavailable";
+  }
+}
+
+const BASE = "/api";
+const TOKEN_KEY = "pcbai-api-token";
+
+export function storedToken(): string | null {
+  return window.localStorage.getItem(TOKEN_KEY);
+}
+
+export async function login(token: string): Promise<void> {
+  const res = await fetch(`${BASE}/auth/session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
+  if (!res.ok) throw new ApiError(res.status, "Invalid API token");
+  window.localStorage.setItem(TOKEN_KEY, token);
+}
+
+export async function hasSession(token: string | null = storedToken()): Promise<boolean> {
+  if (!token) return false;
+  try {
+    const res = await fetch(`${BASE}/auth/session`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export function logout(): void {
+  window.localStorage.removeItem(TOKEN_KEY);
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    const token = storedToken();
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    res = await fetch(`${BASE}${path}`, {
+      ...init,
+      headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
+    });
+  } catch {
+    throw new ApiUnavailable();
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      if (body && typeof body.detail === "string") detail = body.detail;
+      if (body?.error && typeof body.error.message === "string") detail = body.error.message;
+    } catch {
+      // keep statusText
+    }
+    throw new ApiError(res.status, detail);
+  }
+  const body = await res.json();
+  if (body && typeof body === "object" && body.ok === true && "data" in body) {
+    return body.data as T;
+  }
+  return body as T;
+}
+
+export const api = {
+  listProjects: () => request<Project[]>("/projects"),
+  openProject: (path: string) =>
+    request<Project>(`/projects/open?path=${encodeURIComponent(path)}`, {
+      method: "POST",
+    }),
+  initFromSpec: (path: string, spec: string, intent: string) =>
+    request<Project & { generation?: { ok?: boolean; unrouted_nets?: string[] } }>(`/projects/init-spec`, {
+      method: "POST",
+      body: JSON.stringify({ path, spec, intent }),
+    }),
+  getProject: (name: string) =>
+    request<Project>(`/projects/${encodeURIComponent(name)}`),
+  getGraph: (name: string) =>
+    request<DesignGraph>(`/projects/${encodeURIComponent(name)}/graph`),
+  getBom: (name: string) =>
+    request<BomLine[]>(`/projects/${encodeURIComponent(name)}/bom`),
+  getValidation: (name: string) =>
+    request<ValidationReport>(
+      `/projects/${encodeURIComponent(name)}/validation`,
+    ),
+  runDrc: (name: string) =>
+    request<{ report: string; exit_code: number; stderr: string }>(
+      `/projects/${encodeURIComponent(name)}/drc`,
+      { method: "POST", body: "{}" },
+    ),
+  getGate: (name: string) =>
+    request<GateReport>(`/projects/${encodeURIComponent(name)}/gate`),
+  runGate: (name: string, boards = 5, margin = 0.2) =>
+    request<GateReport>(`/projects/${encodeURIComponent(name)}/gate/run`, {
+      method: "POST",
+      body: JSON.stringify({ boards, margin }),
+    }),
+  getFabReview: (name: string, notes: string) =>
+    request<FabReviewFinding[]>(
+      `/projects/${encodeURIComponent(name)}/fab-review?notes=${encodeURIComponent(notes)}`,
+    ),
+  getFabReviewDraft: (name: string, notes: string) =>
+    request<{ draft_reply_md: string; findings: FabReviewFinding[] }>(
+      `/projects/${encodeURIComponent(name)}/fab-review/draft?notes=${encodeURIComponent(notes)}`,
+    ),
+  getJournal: (name: string) =>
+    request<JournalEntry[]>(`/projects/${encodeURIComponent(name)}/journal`),
+  getPlan: (name: string) =>
+    request<{ path: string; markdown: string }>(
+      `/projects/${encodeURIComponent(name)}/plan`,
+    ),
+  applyCommands: (
+    name: string,
+    commands: Array<{ type: string; params: Record<string, unknown> }>,
+    actor = "human",
+  ) =>
+    request<{ applied: number; entries: JournalEntry[] }>(
+      `/projects/${encodeURIComponent(name)}/commands`,
+      { method: "POST", body: JSON.stringify({ commands, actor }) },
+    ),
+  undo: (name: string, n = 1) =>
+    request<{ entries: JournalEntry[] }>(
+      `/projects/${encodeURIComponent(name)}/undo`,
+      { method: "POST", body: JSON.stringify({ n, actor: "human" }) },
+    ),
+  getGateStatus: (name: string) =>
+    request<{
+      status: string;
+      signed_off: boolean;
+      invalidated_by: string | null;
+      report?: string;
+    }>(`/projects/${encodeURIComponent(name)}/gate/status`),
+  signGate: (name: string, signer: string) =>
+    request<GateReport>(`/projects/${encodeURIComponent(name)}/gate/sign`, {
+      method: "POST",
+      body: JSON.stringify({ actor: "human", name: signer }),
+    }),
+  saveVisualCheck: (name: string, ref: string, status: string) =>
+    request<{ ref: string; status: string; at: string; method: string }>(
+      `/projects/${encodeURIComponent(name)}/visual-checks`,
+      { method: "POST", body: JSON.stringify({ ref, status }) },
+    ),
+  getAlternatives: (name: string, lineIndex: number) =>
+    request<Array<{ part: import("./types").Part; fit: import("./types").FitResult; approval: string }>>(
+      `/projects/${encodeURIComponent(name)}/bom/${lineIndex}/alternatives`,
+    ),
+  export3dModel: (name: string) =>
+    request<{ artifact: string; exists: boolean }>(
+      `/projects/${encodeURIComponent(name)}/3d-model/export`,
+      { method: "POST", body: "{}" },
+    ),
+  artifactUrl: (name: string, kind: string) =>
+    `${BASE}/projects/${encodeURIComponent(name)}/artifacts/${encodeURIComponent(kind)}`,
+  pin1Url: (name: string, ref: string) =>
+    `${BASE}/projects/${encodeURIComponent(name)}/pin1/${encodeURIComponent(ref)}.svg`,
+  modelUrl: (name: string) =>
+    `${BASE}/projects/${encodeURIComponent(name)}/3d-model`,
+  eventsUrl: (name: string) =>
+    `${BASE}/projects/${encodeURIComponent(name)}/events`,
+  // Binary/asset URLs (schematic SVG, board render inputs) are consumed
+  // directly by viewers; these helpers only build the URLs.
+  schematicUrl: (name: string) =>
+    `${BASE}/projects/${encodeURIComponent(name)}/schematic`,
+  boardUrl: (name: string) =>
+    `${BASE}/projects/${encodeURIComponent(name)}/board`,
+};
+
+export async function fetchAuthorized(url: string): Promise<Response> {
+  const token = storedToken();
+  const res = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+  if (!res.ok) throw new ApiError(res.status, `asset request failed (${res.status})`);
+  return res;
+}
+
+export async function watchProject(
+  name: string,
+  onChange: () => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const token = storedToken();
+  const res = await fetch(api.eventsUrl(name), {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    signal,
+  });
+  if (!res.ok || !res.body) return;
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (!signal.aborted) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary !== -1) {
+      const message = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      if (message.split("\n").some((line) => line === "event: project-change")) {
+        onChange();
+      }
+      boundary = buffer.indexOf("\n\n");
+    }
+  }
+}

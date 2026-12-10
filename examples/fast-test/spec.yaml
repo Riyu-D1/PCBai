@@ -1,0 +1,41 @@
+spec_version: 1
+board:
+  name: fast-test
+  size_mm:
+  - 40
+  - 30
+  layers: 2
+  shape: rect
+power:
+  input: usbc_5v
+  rails:
+  - name: 3V3
+    v: 3.3
+    i_max_a: 0.2
+    source: ldo
+blocks:
+- type: usbc_sink_5v
+  id: usb
+- type: ldo_3v3
+  id: reg
+  params:
+    i_max_a: 0.2
+- type: led_indicator
+  id: led
+  params:
+    color: red
+    r_ohms: 1k
+connections:
+- from: usb.VBUS
+  to: reg.VIN
+- from: led.a
+  to: reg.VOUT
+- from: led.k
+  to: usb.GND
+constraints:
+  fab: jlcpcb
+  prefer_basic_parts: true
+
+parts:
+  provider: fixture
+  database: fixture-parts.sqlite

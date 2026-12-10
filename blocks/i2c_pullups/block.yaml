@@ -1,0 +1,17 @@
+block: i2c_pullups
+spec_version: 1
+description: I2C pull-up pair to +3V3 (default 4.7k).
+ports:
+  sda: SDA line
+  scl: SCL line
+params:
+  r_ohms: pull-up value, default 4.7k
+layout_hints:
+  placement: free
+parts:
+- role: pullup
+  value: 4.7k
+  footprint: R_0603_1608Metric
+  package: '0603'
+  qty: 2
+rationale: I2C buses need exactly one pull-up pair; 4.7k suits 100-400kHz short buses

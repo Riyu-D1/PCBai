@@ -1,0 +1,200 @@
+version: 1
+name: esp32s3-usbc-breakout
+spec:
+  spec_version: 1
+  board:
+    name: esp32s3-usbc-breakout
+    size_mm:
+    - 90
+    - 70
+    layers: 2
+    shape: rect
+    mounting_holes:
+      count: 4
+      diameter_mm: 3.2
+    stackup_preset: jlcpcb_2layer
+  power:
+    input: usbc_5v
+    rails:
+    - name: 3V3
+      v: 3.3
+      i_max_a: 0.6
+      source: ldo
+  blocks:
+  - type: usbc_sink_5v
+    id: usb
+  - type: ldo_3v3
+    id: reg
+    params:
+      i_max_a: 0.6
+  - type: esp32s3_wroom1
+    id: mcu
+  - type: header_gpio
+    id: hdr1
+    params:
+      pins:
+      - IO4
+      - IO5
+      - IO6
+      - IO7
+      - IO15
+      - IO16
+      - IO17
+      - IO18
+      - IO3
+      - IO46
+      - IO10
+      - IO11
+      - IO12
+      - IO13
+      - GND
+  - type: header_gpio
+    id: hdr2
+    params:
+      pins:
+      - IO14
+      - IO21
+      - IO47
+      - IO45
+      - IO8
+      - IO9
+      - IO48
+      - IO38
+      - IO39
+      - IO40
+      - IO41
+      - IO42
+      - IO2
+      - IO1
+      - 3V3
+      - GND
+  - type: led_indicator
+    id: pwrled
+    params:
+      color: red
+      r_ohms: 1k
+  - type: led_indicator
+    id: userled
+    params:
+      color: green
+  - type: button
+    id: boot
+    params:
+      function: boot
+  - type: button
+    id: reset
+    params:
+      function: reset
+  - type: i2c_pullups
+    id: i2c
+    params:
+      r_ohms: 4.7k
+  - type: swd_uart_header
+    id: uart
+  - type: mounting_holes
+    id: mh
+    params:
+      count: 4
+      diameter_mm: 3.2
+  connections:
+  - from: usb.VBUS
+    to: reg.VIN
+  - from: usb.D+
+    to: mcu.USB_D+
+  - from: usb.D-
+    to: mcu.USB_D-
+  - from: pwrled.a
+    to: reg.VOUT
+  - from: pwrled.k
+    to: usb.GND
+  - from: userled.a
+    to: mcu.IO48
+  - from: userled.k
+    to: usb.GND
+  - from: boot.p1
+    to: mcu.IO0
+  - from: boot.p2
+    to: usb.GND
+  - from: reset.p1
+    to: mcu.EN
+  - from: reset.p2
+    to: usb.GND
+  - from: i2c.sda
+    to: mcu.IO8
+  - from: i2c.scl
+    to: mcu.IO9
+  - from: uart.TXD
+    to: mcu.RXD0
+  - from: uart.RXD
+    to: mcu.TXD0
+  - from: uart.EN
+    to: mcu.EN
+  - from: uart.IO0
+    to: mcu.IO0
+  - from: hdr1.IO4
+    to: mcu.IO4
+  - from: hdr1.IO5
+    to: mcu.IO5
+  - from: hdr1.IO6
+    to: mcu.IO6
+  - from: hdr1.IO7
+    to: mcu.IO7
+  - from: hdr1.IO15
+    to: mcu.IO15
+  - from: hdr1.IO16
+    to: mcu.IO16
+  - from: hdr1.IO17
+    to: mcu.IO17
+  - from: hdr1.IO18
+    to: mcu.IO18
+  - from: hdr1.IO3
+    to: mcu.IO3
+  - from: hdr1.IO46
+    to: mcu.IO46
+  - from: hdr1.IO10
+    to: mcu.IO10
+  - from: hdr1.IO11
+    to: mcu.IO11
+  - from: hdr1.IO12
+    to: mcu.IO12
+  - from: hdr1.IO13
+    to: mcu.IO13
+  - from: hdr2.IO14
+    to: mcu.IO14
+  - from: hdr2.IO21
+    to: mcu.IO21
+  - from: hdr2.IO47
+    to: mcu.IO47
+  - from: hdr2.IO45
+    to: mcu.IO45
+  - from: hdr2.IO8
+    to: mcu.IO8
+  - from: hdr2.IO9
+    to: mcu.IO9
+  - from: hdr2.IO48
+    to: mcu.IO48
+  - from: hdr2.IO38
+    to: mcu.IO38
+  - from: hdr2.IO39
+    to: mcu.IO39
+  - from: hdr2.IO40
+    to: mcu.IO40
+  - from: hdr2.IO41
+    to: mcu.IO41
+  - from: hdr2.IO42
+    to: mcu.IO42
+  - from: hdr2.IO2
+    to: mcu.IO2
+  - from: hdr2.IO1
+    to: mcu.IO1
+  constraints:
+    fab: jlcpcb
+    assembly: economic
+    prefer_basic_parts: true
+    max_extended_parts: 5
+  parts: &id001
+    provider: fixture
+    database: fixture-parts.sqlite
+generated: true
+generator: pcbai_core.gen
+parts: *id001

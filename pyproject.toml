@@ -1,0 +1,58 @@
+[project]
+name = "pcbai"
+version = "0.1.0"
+description = "Orderability engine and agent toolkit for KiCad + JLCPCB"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+  "pydantic>=2.6,<3",
+  "pyyaml>=6.0,<7",
+  "typer>=0.9,<1",
+  "rich>=13,<14",
+  "fastapi>=0.110,<1",
+  "uvicorn>=0.27,<1",
+  "mcp>=2,<3",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8,<9",
+  "pytest-asyncio>=0.23,<1",
+  "ruff>=0.5,<1",
+  "mypy>=1.8,<2",
+  "types-PyYAML>=6.0,<7",
+  "httpx>=0.27,<1",
+]
+
+[project.scripts]
+pcbai = "pcbai_cli.main:app"
+pcbai-mcp = "pcbai_mcp.server:main"
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "packages"]
+pythonpath = ["packages/core", "packages/cli", "packages/mcp", "packages/api"]
+markers = [
+  "integration: tests requiring kicad-cli",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+mypy_path = "packages/core:packages/cli:packages/mcp:packages/api"
+packages = ["pcbai_core", "pcbai_cli", "pcbai_mcp", "pcbai_api"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

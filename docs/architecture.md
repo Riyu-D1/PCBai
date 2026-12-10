@@ -1,0 +1,195 @@
+# PCBai architecture
+
+Architecture decision date: 2026-12-09. The package boundaries and trust model below describe the implemented v1 architecture; remaining unproven hardware/process limitations are tracked in `docs/progress.md` rather than represented as missing architecture.
+
+PCBai is a local-first orderability engine for KiCad projects. The architecture separates deterministic project mutation and validation from agent orchestration and user interfaces. KiCad remains the source of truth for board semantics; PCBai files and models are working views, not replacements for KiCad files.
+
+## System overview
+
+```mermaid
+flowchart LR
+    subgraph User surfaces
+        CLI[pcbai CLI]
+        MCP[MCP stdio server]
+        API[local FastAPI]
+        Web[local web app]
+    end
+
+    subgraph Core[packages/core deterministic engine]
+        Project[Project loader]
+        Sexpr[S-expression layer]
+        Graph[DesignGraph]
+        Commands[Command journal / undo]
+        Validators[Validators]
+        Parts[Parts providers]
+        Fab[Fabrication outputs]
+        Gate[Human release gate]
+    end
+
+    KiCad[KiCad files\n.kicad_sch / .kicad_pcb]
+    KicadCli[kicad-cli external process]
+    Router[Router bridge\nexternal/Node process]
+    Providers[(fixture / snapshot / live part data)]
+    Release[(draft release artifacts)]
+
+    CLI --> Core
+    MCP --> Core
+    API --> Core
+    Web --> API
+
+    Project --> KiCad
+    Project --> Sexpr
+    Sexpr --> Graph
+    Graph --> Commands
+    Commands --> Sexpr
+    Commands --> Validators
+    Validators --> KicadCli
+    Validators --> Parts
+    Parts --> Providers
+    Commands --> Router
+    Router --> Commands
+    Validators --> Fab
+    Fab --> Gate
+    Gate --> Release
+```
+
+## Trust boundaries
+
+```mermaid
+flowchart TB
+    Human[Human reviewer\nordering and sign-off authority]
+    Agent[Agent roles\nmanager/hardware/coder/cost/firmware/reviewer]
+    Engine[PCBai core engine\nsingle writer]
+    Files[KiCad project files]
+    External[External tools and services\nkicad-cli, routers, providers]
+
+    Human -->|explicit command or approval| Engine
+    Agent -->|proposed command| Engine
+    Engine -->|atomic validated mutation| Files
+    Engine -->|subprocess invocation| External
+    External -->|reports/data| Engine
+    Engine -->|evidence-bearing findings| Agent
+    Engine -->|draft package, never an order| Human
+```
+
+The core engine is the only writer. Agents can propose commands, inspect evidence, and review outputs, but they do not independently edit project files. Ordering, payment, credentials, and fabrication sign-off are outside the agent authority boundary.
+
+## Command and undo model
+
+```mermaid
+sequenceDiagram
+    participant A as Agent or human
+    participant E as Core engine
+    participant J as Journal
+    participant S as S-expression document
+    participant V as Validators
+
+    A->>E: submit Command(type, params)
+    E->>S: parse current project
+    E->>E: validate preconditions
+    E->>S: apply mutation
+    E->>V: run narrow invariant checks
+    alt mutation valid
+        E->>J: append command + inverse + actor + result
+        E-->>A: success with evidence
+    else mutation invalid
+        E->>S: restore pre-command bytes/state
+        E->>J: append failed command without inverse
+        E-->>A: failure with findings
+    end
+```
+
+Undo applies recorded inverse commands in reverse order. It is not implemented by rolling back arbitrary file bytes, because that would erase later independent work. Undo across external side effects is forbidden: external actions must be represented as gated proposals, not hidden mutations.
+
+## Generation and validation pipeline
+
+```mermaid
+flowchart LR
+    Spec[Human-approved block spec]
+    Blocks[Versioned deterministic block library]
+    Compose[Composition engine]
+    Project[KiCad schematic + PCB]
+    Sync[Schematic/PCB parity]
+    ERC[KiCad ERC]
+    DRC[KiCad DRC]
+    Order[Orderability checks]
+    Parts[Parts fit + availability evidence]
+    Outputs[BOM/CPL/Gerber package]
+    Gate[Human sign-off gate]
+
+    Spec --> Compose
+    Blocks --> Compose
+    Compose --> Project
+    Project --> Sync
+    Sync --> ERC
+    Sync --> DRC
+    ERC --> Order
+    DRC --> Order
+    Order --> Parts
+    Parts --> Outputs
+    Outputs --> Gate
+```
+
+Generation is deterministic for a fixed spec, block versions, rules, random seeds, and input data. A green pipeline means only that the checks actually run passed; it does not mean the board is manufacturable, electrically correct, or proven on hardware.
+
+## KiCad integration and IPC detection
+
+PCBai v1 treats KiCad files as the source of truth. It parses/writes the documented S-expression files directly, invokes `kicad-cli` as an external process for ERC/DRC/render/export work, and uses the legacy `pcbnew` Python module only inside a separate helper process for zone refill. The helper is external because KiCad's Python bindings are GPL-licensed; PCBai does not import or link them into package code.
+
+KiCad's newer IPC API is not required for v1 and is not used to mutate boards. `pcbai doctor --json` still reports an honest `kicad_ipc` detection block with three independent facts: whether `kicad-cli --help` advertises `api-server`, whether the official `kicad-python` package's `kipy` module is importable, and whether `KICAD_API_SOCKET` is configured. This is detection only, so `used_by_pcbai` remains `false`. On the 2026-12-09 development machine, KiCad 10.0.8 did not advertise `api-server` and `kipy` was not installed.
+
+References fetched 2026-12-09: [KiCad IPC API for add-on developers](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/) and the [`kicad-python` PyPI project](https://pypi.org/project/kicad-python/). The IPC transport is a Unix socket on macOS/Linux and a named pipe on Windows; the official Python binding module is `kipy`.
+
+## Package boundaries
+
+```mermaid
+flowchart TB
+    Core[packages/core\nPython 3.10-compatible]
+    Cli[packages/cli]
+    Mcp[packages/mcp]
+    Api[packages/api]
+    WebPkg[packages/web\nReact/TypeScript]
+    Bridge[packages/router-bridge\nNode TypeScript]
+    BlocksDir[blocks/]
+    RulesDir[rules/]
+    SkillsDir[skills/]
+
+    Cli --> Core
+    Mcp --> Core
+    Api --> Core
+    WebPkg --> Api
+    Bridge --> Core
+    BlocksDir --> Core
+    RulesDir --> Core
+    SkillsDir --> AgentHosts[host agent runtimes]
+```
+
+- `packages/core` owns parsing, graph construction, mutation commands, validation adapters, parts-provider interfaces, fabrication file generation, and release gating.
+- `packages/cli`, `packages/mcp`, and `packages/api` are thin adapters over core use cases.
+- `packages/web` is a local UI and never calls live supplier services directly.
+- `packages/router-bridge` isolates Node/TypeScript autorouting dependencies behind JSON input/output. Optional GPL-licensed Freerouting is invoked only as an external executable through Specctra DSN/SES files.
+- `blocks` and `rules` are versioned data/code inputs with tests and provenance.
+- `skills` teach host agents how to use the CLI/MCP interfaces; skills do not bypass the core engine.
+
+## Data model principles
+
+The shared pydantic models in `packages/core/pcbai_core/models.py` are the interchange format for CLI, MCP, API, and web results. Important properties:
+
+- Findings carry severity, rule, message, location, evidence, confidence, and source.
+- Parts carry source metadata including provider, fetch time, fixture status, and snapshot date.
+- Commands and journal entries carry actor and timestamp metadata.
+- Optional numeric fields remain `None` when unknown; code must not fabricate stock, prices, pin counts, coordinates, or validation results.
+
+## Failure handling
+
+- KiCad subprocess failure is represented as an execution error, not silently converted into passing validation.
+- Provider failure leaves availability unknown unless a cached response is explicitly reused and labelled with its original fetch time.
+- Router output is tentative until re-imported into KiCad files and validated.
+- Fabrication output generation stops at the human gate unless a valid signed gate record exists for the exact artifact hash set.
+
+## Non-goals
+
+- No autonomous purchasing or credential use.
+- No claim that ERC/DRC-clean output is a correct product.
+- No vendoring or linking of GPL/AGPL tools.
+- No hidden network dependency in core deterministic operations.

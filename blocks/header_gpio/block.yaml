@@ -1,0 +1,17 @@
+block: header_gpio
+spec_version: 1
+description: generic 2.54mm pin header; pins listed in params.pins. Pins named GND/3V3/5V
+  tie to power nets automatically, everything else is an exposed port.
+ports:
+  pinN: header pin N
+  <name>: named pins from params
+params:
+  pins: list of pin names (or count via integer)
+layout_hints:
+  placement: edge_right
+parts:
+- role: connector
+  value: Conn_01xNN
+  footprint: PinHeader_1xNN_P2.54mm_Vertical
+  lcsc: null
+rationale: breakout of module pins in dev-board style

@@ -1,0 +1,324 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import shutil
+from pathlib import Path
+
+import yaml
+from fastapi.testclient import TestClient
+
+
+def fixture_module():
+    path = Path(__file__).parents[1] / "core" / "conftest.py"
+    spec = importlib.util.spec_from_file_location("pcbai_core_test_fixtures", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def make_client(tmp_path: Path, monkeypatch) -> TestClient:
+    monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    from pcbai_api.app import app
+
+    return TestClient(app)
+
+
+def auth() -> dict[str, str]:
+    return {"Authorization": "Bearer test-token"}
+
+
+def test_commands_apply_and_undo_through_api(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    response = client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth())
+    assert response.status_code == 200
+    fixtures = fixture_module()
+    (project / "demo.kicad_sch").write_text(fixtures.SCH_WITH_PARTS, encoding="utf-8")
+    (project / "demo.kicad_pcb").write_text(fixtures.PCB_WITH_PARTS, encoding="utf-8")
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+
+    response = client.post(
+        f"/projects/{key}/commands",
+        json={"actor": "human", "commands": [{"type": "set_value", "params": {"ref": "R1", "value": "4k7"}}]},
+        headers=auth(),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["applied"] == 1
+    assert '(property "Value" "4k7"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+
+    response = client.post(f"/projects/{key}/undo", json={"actor": "human", "n": 1}, headers=auth())
+    assert response.status_code == 200, response.text
+    assert '(property "Value" "10k"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    journal = client.get(f"/projects/{key}/journal", headers=auth()).json()["data"]
+    assert [entry["command"]["type"] for entry in journal] == ["set_symbol_property", "undo"]
+
+
+def test_commands_reject_multi_project_directories_instead_of_editing_wrong_board(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    response = client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth())
+    assert response.status_code == 200
+    for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro"):
+        source = project / f"demo.{suffix}"
+        source.write_bytes(source.read_bytes())
+        (project / f"other.{suffix}").write_bytes(source.read_bytes())
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+
+    response = client.post(
+        f"/projects/{key}/commands",
+        json={"actor": "human", "commands": [{"type": "set_value", "params": {"ref": "R1", "value": "4k7"}}]},
+        headers=auth(),
+    )
+    assert response.status_code == 400
+    assert "multiple KiCad projects" in response.text
+
+    undo = client.post(f"/projects/{key}/undo", json={"actor": "human", "n": 1}, headers=auth())
+    assert undo.status_code == 400
+    assert "multiple KiCad projects" in undo.text
+
+
+def test_missing_glb_is_explicit_structured_state(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    response = client.get(f"/projects/{key}/3d-model", headers=auth())
+    assert response.status_code == 404
+    body = response.json()
+    assert body["error"]["code"] == "missing_artifact"
+    assert body["error"]["details"]["artifact"] == "board.glb"
+
+
+def test_init_from_spec_generates_real_project(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    spec_text = (Path(__file__).parents[2] / "examples" / "fast-test" / "spec.yaml").read_text(encoding="utf-8")
+    response = client.post(
+        "/projects/init-spec",
+        json={"path": str(tmp_path / "specdemo"), "intent": "test board", "spec": spec_text},
+        headers=auth(),
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["generation"]["ok"] is True
+    assert (tmp_path / "specdemo" / "fast-test.kicad_sch").exists()
+    assert (tmp_path / "specdemo" / "fast-test.kicad_pcb").exists()
+    saved = yaml.safe_load((tmp_path / "specdemo" / "pcbai.yaml").read_text(encoding="utf-8"))
+    assert saved["spec"]["spec_version"] == 1
+    assert saved["intent"] == "test board"
+
+    bad = client.post(
+        "/projects/init-spec",
+        json={"path": str(tmp_path / "bad"), "spec": "- not\n- a mapping\n"},
+        headers=auth(),
+    )
+    assert bad.status_code == 400
+
+
+def test_gate_signoff_requires_human_name_and_artifact_uses_authorization(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    gate_dir = project / "build" / "pcbai" / "gate"
+    order_dir = project / "build" / "pcbai" / "order"
+    gate_dir.mkdir(parents=True)
+    order_dir.mkdir(parents=True)
+    bom = order_dir / "jlc-bom.csv"
+    bom.write_text("Comment,Designator,Footprint,LCSC Part #\n", encoding="utf-8")
+    report = {
+        "project": str(project),
+        "generated_at": "2026-01-01T00:00:00Z",
+        "kicad_version": "10",
+        "erc": {"errors": 0, "warnings": 0, "infos": 0, "findings": []},
+        "drc": {"errors": 0, "warnings": 0, "infos": 0, "findings": []},
+        "parity": {"errors": 0, "warnings": 0, "infos": 0, "findings": []},
+        "dfm": [],
+        "bom": [],
+        "unfitted": [],
+        "stock_ok": True,
+        "extended_part_count": 0,
+        "estimated_parts_cost": None,
+        "artifacts": {"gerbers_zip": None, "bom_csv": str(bom), "cpl_csv": None, "manifest": None},
+        "blocking": [],
+        "status": "ready_for_signoff",
+    }
+    (gate_dir / "gate-report.json").write_text(json.dumps(report), encoding="utf-8")
+
+    loaded = client.get(f"/projects/{key}/gate", headers=auth())
+    assert loaded.status_code == 200
+    assert loaded.json()["data"]["status"] == "ready_for_signoff"
+    unsigned_status = client.get(f"/projects/{key}/gate/status", headers=auth())
+    assert unsigned_status.status_code == 200
+    assert unsigned_status.json()["data"]["invalidated_by"] is None
+
+    missing = client.post(f"/projects/{key}/gate/sign", json={"actor": "human", "name": ""}, headers=auth())
+    assert missing.status_code == 400
+    agent = client.post(f"/projects/{key}/gate/sign", json={"actor": "agent:reviewer", "name": "Not Human"}, headers=auth())
+    assert agent.status_code == 400
+    signed = client.post(f"/projects/{key}/gate/sign", json={"actor": "human", "name": "Riyu"}, headers=auth())
+    assert signed.status_code == 200, signed.text
+    assert signed.json()["data"]["status"] == "signed_off"
+    saved = yaml.safe_load((project / "pcbai.yaml").read_text(encoding="utf-8"))
+    assert saved["gate"]["signed_off_by"] == "Riyu"
+
+    assert client.get(f"/projects/{key}/artifacts/bom_csv").status_code == 401
+    artifact = client.get(f"/projects/{key}/artifacts/bom_csv", headers=auth())
+    assert artifact.status_code == 200
+    assert artifact.text.startswith("Comment,Designator")
+
+    pin1_dir = order_dir / "pin1"
+    pin1_dir.mkdir()
+    (pin1_dir / "pin1-U1.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
+    pin1 = client.get(f"/projects/{key}/pin1/U1.svg", headers=auth())
+    assert pin1.status_code == 200
+    assert pin1.headers["content-type"].startswith("image/svg+xml")
+    assert client.get(f"/projects/{key}/pin1/ZZ9.svg", headers=auth()).status_code == 404
+
+    sch = project / "demo.kicad_sch"
+    sch.write_text(sch.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    invalidated = client.get(f"/projects/{key}/gate/status", headers=auth())
+    assert invalidated.status_code == 200
+    assert invalidated.json()["data"]["signed_off"] is False
+    assert invalidated.json()["data"]["invalidated_by"] == "source files changed after signoff"
+
+
+def test_visual_check_persists_to_project_yaml(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    response = client.post(
+        f"/projects/{key}/visual-checks",
+        json={"ref": "U1", "status": "looks_right"},
+        headers=auth(),
+    )
+    assert response.status_code == 200, response.text
+    saved = yaml.safe_load((project / "pcbai.yaml").read_text(encoding="utf-8"))
+    assert saved["gate"]["visual_checks"]["U1"]["status"] == "looks_right"
+    assert saved["gate"]["visual_checks"]["U1"]["method"] == "manual_no_rendered_comparison"
+
+
+
+def test_bom_uses_configured_fixture_provider_and_preserves_provenance(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    fixtures = fixture_module()
+    sch = fixtures.SCH_WITH_PARTS
+    needle = '    (property "LCSC" "C25804" (at 100 106 0))\n'
+    sch = sch.replace(needle, needle + '''    (instances
+      (project "demo"
+        (path "/11111111-1111-1111-1111-111111111111"
+          (reference "R1")
+          (unit 1)
+          (variant (name "alt")
+            (field (name "LCSC") (value "C999999"))))))
+''', 1)
+    (project / "demo.kicad_sch").write_text(sch, encoding="utf-8")
+    (project / "demo.kicad_pcb").write_text(fixtures.PCB_WITH_PARTS, encoding="utf-8")
+    db = tmp_path / "parts.db"
+    from pcbai_core.parts.fixture import initialize_fixture_db
+
+    initialize_fixture_db(db, [{
+        "lcsc": "C25804", "mpn": "RC0603FR-0710KL", "manufacturer": "YAGEO",
+        "description": "10k fixture resistor", "package": "0603", "category": "Resistors",
+        "library_type": "Basic", "stock": 123, "price_tiers_json": '[{"qty":1,"usd":0.001}]',
+        "datasheet_url": "https://example.invalid/datasheet.pdf", "pin_count": 2,
+        "fetched_at": "2026-01-01T00:00:00+00:00", "source_url": "https://example.invalid/provenance",
+    }])
+    monkeypatch.setenv("PCBAI_PARTS_FIXTURE", str(db))
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+
+    response = client.get(f"/projects/{key}/bom", headers=auth())
+    assert response.status_code == 200, response.text
+    r1 = next(line for line in response.json()["data"] if line["designators"] == ["R1"])
+    assert r1["fit"]["status"] == "fitted"
+    assert r1["part"]["source"]["fixture"] is True
+    assert r1["part"]["source"]["provider"] == "fixture-sqlite"
+
+    variant_response = client.get(f"/projects/{key}/bom?variant=alt", headers=auth())
+    assert variant_response.status_code == 200, variant_response.text
+    variant_r1 = next(line for line in variant_response.json()["data"] if line["designators"] == ["R1"])
+    assert variant_r1["lcsc"] == "C999999"
+    assert variant_r1["fit"]["status"] == "unfitted"
+
+
+def test_legacy_route_accepts_kicad_file_path_and_journals_undo(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "fast-test"
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("build", "order", "fixture-parts.sqlite"))
+
+    response = client.post("/route", params={"path": str(target / "fast-test.kicad_pcb")}, headers=auth())
+    assert response.status_code == 200, response.text
+    journal = target / ".pcbai" / "journal.jsonl"
+    assert journal.exists()
+    assert "route_net" in journal.read_text(encoding="utf-8")
+
+
+def test_legacy_route_file_hint_selects_nondefault_project(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "shared"
+    target.mkdir()
+    for stem in ("alpha", "zeta"):
+        for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro", "kicad_prl"):
+            src_file = source / f"fast-test.{suffix}"
+            if src_file.exists():
+                shutil.copyfile(src_file, target / f"{stem}.{suffix}")
+    shutil.copyfile(source / "pcbai.yaml", target / "pcbai.yaml")
+    shutil.copyfile(source / "fp-lib-table", target / "fp-lib-table")
+    alpha_before = (target / "alpha.kicad_pcb").read_bytes()
+
+    response = client.post("/route", params={"path": str(target / "zeta.kicad_pcb")}, headers=auth())
+    assert response.status_code == 200, response.text
+    assert (target / "alpha.kicad_pcb").read_bytes() == alpha_before
+    journal = (target / ".pcbai" / "journal.jsonl").read_text(encoding="utf-8")
+    assert "zeta.kicad_pcb" in journal
+
+
+def test_legacy_pinmap_library_and_fab_review_endpoints_are_real(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    example = Path(__file__).parents[2] / "examples" / "esp32s3-usbc-breakout"
+
+    pinmap = client.get("/pinmap", params={"path": str(example)}, headers=auth())
+    assert pinmap.status_code == 200, pinmap.text
+    pin_rows = pinmap.json()["data"]["rows"]
+    assert pin_rows
+    assert {"net", "mcu_ref", "pin", "pin_name"} <= set(pin_rows[0])
+
+    no_mcu = client.get("/pinmap", params={"path": str(Path(__file__).parents[2] / "examples" / "fast-test")}, headers=auth())
+    assert no_mcu.status_code == 200, no_mcu.text
+    assert no_mcu.json()["data"]["mcu_ref"] is None
+    assert no_mcu.json()["data"]["rows"] == []
+
+    library = client.get("/library", params={"action": "list"}, headers=auth())
+    assert library.status_code == 200, library.text
+    assert "usbc_sink_5v" in library.json()["data"]["block_types"]
+    ports = client.get("/library", params={"action": "ports", "query": "usbc_sink_5v"}, headers=auth())
+    assert ports.status_code == 200, ports.text
+    assert "VBUS" in ports.json()["data"]["ports"]
+    unknown = client.get("/library", params={"action": "ports", "query": "not-a-block"}, headers=auth())
+    assert unknown.status_code == 400
+    assert "unknown block type" in unknown.text
+
+    review = client.post(
+        "/fab-review",
+        params={"path": str(example), "notes": "Minimum trace is too small near U1."},
+        headers=auth(),
+    )
+    assert review.status_code == 200, review.text
+    findings = review.json()["data"]
+    assert findings[0]["proposed_action"]
+
+    long_notes = "spacing violation " + "x" * 300 + " near U1"
+    long_review = client.post(
+        "/fab-review",
+        params={"path": str(example), "notes": long_notes},
+        headers=auth(),
+    )
+    assert long_review.status_code == 200, long_review.text
+    assert long_review.json()["data"][0]["message"] == long_notes

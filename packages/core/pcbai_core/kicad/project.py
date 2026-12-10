@@ -1,0 +1,275 @@
+"""KiCad project discovery, creation, and lightweight file access."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from ..models import Project as Project
+from .sexpr import child_value, children, first_child, parse_file
+
+TEMPLATE_DIR = Path(__file__).parent / "templates"
+
+
+class ProjectError(RuntimeError):
+    pass
+
+
+def project_file_template(name: str) -> dict[str, Any]:
+    return {
+        "board": {
+            "design_settings": {
+                "defaults": {},
+                "diff_pair_dimensions": [],
+                "drc_exclusions": [],
+                "rules": {
+                    "max_error": 0.005,
+                    "min_clearance": 0.1,
+                    "min_connection": 0.0,
+                    "min_copper_edge_clearance": 0.2,
+                    "min_groove_width": 0.0,
+                    "min_hole_clearance": 0.15,
+                    "min_hole_to_hole": 0.15,
+                    "min_microvia_diameter": 0.2,
+                    "min_microvia_drill": 0.1,
+                    "min_resolved_spokes": 2,
+                    "min_silk_clearance": 0.0,
+                    "min_text_height": 0.8,
+                    "min_text_thickness": 0.08,
+                    "min_through_hole_diameter": 0.15,
+                    "min_track_width": 0.15,
+                    "min_via_annular_width": 0.1,
+                    "min_via_diameter": 0.5,
+                    "solder_mask_to_copper_clearance": 0.0,
+                    "use_height_for_length_calcs": True,
+                },
+                "track_widths": [],
+                "via_dimensions": [],
+            }
+        },
+        "boards": [],
+        "libraries": {"pinned_footprint_libs": [], "pinned_symbol_libs": []},
+        "meta": {"filename": f"{name}.kicad_pro", "version": 1},
+        "net_settings": {
+            "classes": [
+                {
+                    "bus_width": 12,
+                    "clearance": 0.1,
+                    "diff_pair_gap": 0.25,
+                    "diff_pair_via_gap": 0.25,
+                    "diff_pair_width": 0.2,
+                    "line_style": 0,
+                    "microvia_diameter": 0.3,
+                    "microvia_drill": 0.1,
+                    "name": "Default",
+                    "pcb_color": "rgba(0, 0, 0, 0.000)",
+                    "priority": 2147483647,
+                    "schematic_color": "rgba(0, 0, 0, 0.000)",
+                    "track_width": 0.15,
+                    "tuning_profile": "",
+                    "via_diameter": 0.6,
+                    "via_drill": 0.3,
+                    "wire_width": 6,
+                }
+            ],
+            "meta": {"version": 5},
+            "net_colors": {},
+            "netclass_assignments": {},
+            "netclass_patterns": [],
+        },
+        "pcbnew": {"page_layout_descr_file": ""},
+        "sheets": [],
+        "text_variables": {},
+    }
+
+
+def project_local_template(name: str) -> dict[str, Any]:
+    return {"meta": {"filename": f"{name}.kicad_prl", "version": 5}, "project": {"files": []}}
+
+
+def default_pcbai_yaml(name: str) -> dict[str, Any]:
+    return {
+        "version": 1,
+        "name": name,
+        "intent": "",
+        "spec": None,
+        "fab": {
+            "vendor": "jlcpcb",
+            "layers": 2,
+            "thickness": 1.6,
+            "surface_finish": "HASL",
+            "assembly_sides": "top",
+        },
+        "parts": {"provider": "fixture", "snapshot_date": None},
+        "gate": {"signed_off_by": None, "at": None, "artifact_sha256": None},
+        "blocks": [],
+    }
+
+
+def init_project(path: str | Path, name: str | None = None, overwrite: bool = False) -> Project:
+    root = Path(path).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    board_name = name or root.name
+    sch = root / f"{board_name}.kicad_sch"
+    pcb = root / f"{board_name}.kicad_pcb"
+    pro = root / f"{board_name}.kicad_pro"
+    pcbai_yaml = root / "pcbai.yaml"
+    for target in (sch, pcb, pro, pcbai_yaml):
+        if target.exists() and not overwrite:
+            raise ProjectError(f"refusing to overwrite existing file: {target}")
+    shutil.copyfile(TEMPLATE_DIR / "blank.kicad_sch", sch)
+    shutil.copyfile(TEMPLATE_DIR / "blank.kicad_pcb", pcb)
+    pro.write_text(json.dumps(project_file_template(board_name), indent=2) + "\n", encoding="utf-8")
+    (root / f"{board_name}.kicad_prl").write_text(
+        json.dumps(project_local_template(board_name), indent=2) + "\n", encoding="utf-8"
+    )
+    (root / "pcbai.yaml").write_text(
+        yaml.safe_dump(default_pcbai_yaml(board_name), sort_keys=False), encoding="utf-8"
+    )
+    (root / ".pcbai").mkdir(exist_ok=True)
+    return open_project(root)
+
+
+
+def project_file_stems(root: Path) -> set[str]:
+    """Return plausible KiCad project stems without counting child sheets.
+
+    A hierarchical child sheet is only a ``.kicad_sch`` file. Treat a stem as
+    a project when it has a project file or a matching schematic/board pair.
+    """
+    path = Path(root)
+    pros = {item.name[: -len(".kicad_pro")] for item in path.glob("*.kicad_pro")}
+    schematics = {item.name[: -len(".kicad_sch")] for item in path.glob("*.kicad_sch")}
+    boards = {item.name[: -len(".kicad_pcb")] for item in path.glob("*.kicad_pcb")}
+    return pros | (schematics & boards)
+
+def find_project_files(root: Path, hint: Path | None = None) -> tuple[Path, Path, Path]:
+    if hint is not None and hint.suffix in {".kicad_sch", ".kicad_pcb", ".kicad_pro"}:
+        suffix = hint.suffix
+        stem = hint.name[: -len(suffix)]
+        return root / f"{stem}.kicad_sch", root / f"{stem}.kicad_pcb", root / f"{stem}.kicad_pro"
+    pros = sorted(root.glob("*.kicad_pro"))
+    if pros:
+        pro = pros[0]
+        stem = pro.name[: -len(".kicad_pro")]
+        return root / f"{stem}.kicad_sch", root / f"{stem}.kicad_pcb", pro
+    schs = {path.name[: -len(".kicad_sch")]: path for path in sorted(root.glob("*.kicad_sch"))}
+    pcbs = {path.name[: -len(".kicad_pcb")]: path for path in sorted(root.glob("*.kicad_pcb"))}
+    matches = sorted(set(schs) & set(pcbs))
+    if len(matches) == 1:
+        stem = matches[0]
+        return schs[stem], pcbs[stem], root / f"{stem}.kicad_pro"
+    if len(matches) > 1:
+        names = ", ".join(matches)
+        raise ProjectError(f"ambiguous KiCad projects in {root}: {names}; pass a project file path")
+    raise ProjectError(f"no KiCad project with matching schematic and board filenames found in {root}")
+
+
+def read_pcbai_yaml(root: Path) -> dict[str, Any]:
+    path = root / "pcbai.yaml"
+    if not path.exists():
+        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+def write_pcbai_yaml(root: Path, data: dict[str, Any]) -> None:
+    (root / "pcbai.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+def open_project(path: str | Path) -> Project:
+    # abspath normalizes relative segments without following symlinks. The
+    # selected filename is part of the KiCad project identity in directories
+    # containing sibling projects; resolving a symlinked schematic here would
+    # silently switch zeta.kicad_sch to alpha.kicad_sch on refresh.
+    supplied = Path(os.path.abspath(Path(path).expanduser()))
+    hint = supplied if supplied.suffix in {".kicad_sch", ".kicad_pcb", ".kicad_pro"} else None
+    root = supplied.parent if hint is not None else supplied
+    sch, pcb, pro = find_project_files(root, hint)
+    if not sch.exists() or not pcb.exists():
+        resolved = supplied.resolve()
+        if resolved != supplied:
+            resolved_hint = resolved if resolved.suffix in {".kicad_sch", ".kicad_pcb", ".kicad_pro"} else None
+            resolved_root = resolved.parent if resolved_hint is not None else resolved
+            resolved_sch, resolved_pcb, resolved_pro = find_project_files(resolved_root, resolved_hint)
+            if resolved_sch.exists() and resolved_pcb.exists():
+                root, hint = resolved_root, resolved_hint
+                sch, pcb, pro = resolved_sch, resolved_pcb, resolved_pro
+    if not sch.exists() or not pcb.exists():
+        raise ProjectError(f"incomplete KiCad project in {root}: expected {sch.name} and {pcb.name}")
+    version = None
+    try:
+        root_node = parse_file(sch)[0]
+        if isinstance(root_node, list):
+            raw = child_value(root_node, "version")
+            version = int(raw) if raw.isdigit() else None
+    except Exception:
+        version = None
+    return Project(
+        path=root,
+        name=sch.name[: -len(".kicad_sch")],
+        kicad_version=version,
+        sch_path=sch,
+        pcb_path=pcb,
+        pro_path=pro,
+        pcbai_yaml=read_pcbai_yaml(root),
+    )
+
+
+def root_node(path: Path) -> list[Any]:
+    parsed = parse_file(path)
+    if not parsed or not isinstance(parsed[0], list):
+        raise ProjectError(f"{path} does not contain a root S-expression node")
+    return parsed[0]
+
+
+def schematic_symbols(sch_path: Path) -> list[list[Any]]:
+    return children(root_node(sch_path), "symbol")
+
+
+def pcb_footprints(pcb_path: Path) -> list[list[Any]]:
+    return children(root_node(pcb_path), "footprint")
+
+
+def property_value(node: list[Any], key: str, default: str = "") -> str:
+    for prop in children(node, "property"):
+        if len(prop) >= 3 and prop[1] == key and isinstance(prop[2], str):
+            return prop[2]
+    return default
+
+
+def symbol_reference(symbol: list[Any]) -> str:
+    return property_value(symbol, "Reference")
+
+
+def footprint_reference(footprint: list[Any]) -> str:
+    value = property_value(footprint, "Reference")
+    if value:
+        return value
+    # Older/newer files can use fp_text rather than property.
+    for text in children(footprint, "fp_text"):
+        if len(text) >= 3 and text[1] == "reference" and isinstance(text[2], str):
+            return text[2]
+    return ""
+
+
+def footprint_name(footprint: list[Any]) -> str:
+    return str(footprint[1]) if len(footprint) > 1 and isinstance(footprint[1], str) else ""
+
+
+def position(node: list[Any]) -> tuple[float, float, float]:
+    at = first_child(node, "at")
+    if not at or len(at) < 3:
+        return (0.0, 0.0, 0.0)
+    try:
+        x = float(str(at[1]))
+        y = float(str(at[2]))
+        rot = float(str(at[3])) if len(at) > 3 else 0.0
+        return (x, y, rot)
+    except (TypeError, ValueError):
+        return (0.0, 0.0, 0.0)

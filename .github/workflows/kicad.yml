@@ -1,0 +1,94 @@
+name: kicad
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  example-acceptance:
+    runs-on: ubuntu-latest
+    container:
+      image: kicad/kicad:10.0-full
+      options: --user root
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify KiCad executable
+        run: |
+          kicad-cli version
+          kicad-cli sch erc --help >/dev/null
+          kicad-cli pcb drc --help >/dev/null
+          kicad-cli pcb export pos --help >/dev/null
+
+      - name: Install PCBai packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e packages/core -e packages/cli
+
+      - name: Exercise reusable PCBai check action
+        uses: ./
+        with:
+          project: examples/fast-test
+          extra-args: --json
+
+      - name: Build labelled fixture databases
+        run: |
+          python scripts/build-fixture-db.py examples/fast-test/fixture-parts.sql examples/fast-test/fixture-parts.sqlite
+          python scripts/build-fixture-db.py examples/esp32s3-usbc-breakout/fixture-parts.sql examples/esp32s3-usbc-breakout/fixture-parts.sqlite
+
+      - name: Validate ESP32 example with KiCad acceptance commands
+        working-directory: examples/esp32s3-usbc-breakout
+        shell: bash
+        run: |
+          set -euo pipefail
+          kicad-cli sch erc --severity-error --exit-code-violations esp32s3-usbc-breakout.kicad_sch --output erc.json --format json
+          kicad-cli pcb drc --schematic-parity --severity-error --exit-code-violations esp32s3-usbc-breakout.kicad_pcb --output drc.json --format json
+          python - <<'PY'
+          import json
+          erc = json.load(open('erc.json'))
+          drc = json.load(open('drc.json'))
+          assert len(drc.get('unconnected_items', [])) == 0, drc.get('unconnected_items')
+          assert len(drc.get('schematic_parity', [])) == 0, drc.get('schematic_parity')
+          print('ERC/DRC acceptance passed; warning-severity items are not hidden by this check.')
+          PY
+
+      - name: Run order gate and pinmap on ESP32 example
+        shell: bash
+        run: |
+          set -euo pipefail
+          pcbai gate run examples/esp32s3-usbc-breakout --boards 5 --json | tee /tmp/gate.json
+          python - <<'PY'
+          import json
+          body = json.load(open('/tmp/gate.json'))
+          assert body['ok'] is True, body
+          assert body['data']['status'] == 'ready_for_signoff', body['data']['status']
+          assert body['data']['unfitted'] == [], body['data']['unfitted']
+          PY
+          pcbai pinmap examples/esp32s3-usbc-breakout --json >/tmp/pinmap.json
+
+      - name: Verify order artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest="$(ls -td examples/esp32s3-usbc-breakout/order/v* | head -1)"
+          echo "latest_order=$latest" >> "$GITHUB_ENV"
+          for file in BOM.csv CPL.csv esp32s3-usbc-breakout-gerbers.zip manifest.json preview-top.png preview-bottom.png board.glb gate-report.json; do
+            test -s "$latest/$file" || { echo "missing $file"; exit 1; }
+          done
+
+      - name: Upload order artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32s3-order
+          path: ${{ env.latest_order }}
+          if-no-files-found: error

@@ -1,0 +1,1052 @@
+# ruff: noqa: B008
+"""Local FastAPI shell for PCBai.
+
+The API intentionally mirrors the CLI/MCP surfaces and returns structured errors
+when a core backend is not present. It binds to localhost by default via the CLI.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import json
+import os
+import re
+import secrets
+import threading
+from collections.abc import AsyncIterator, Callable
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import yaml
+from fastapi import Body, FastAPI, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pcbai_core.graph.build import build_design_graph
+from pcbai_core.kicad.cli import KiCadCli
+from pcbai_core.kicad.project import init_project, open_project, project_file_stems
+from pcbai_core.models import Project
+from pcbai_core.parts import provider_from_environment, provider_from_project
+from pcbai_core.parts.select import PartsProviderError
+from pydantic import BaseModel
+
+app = FastAPI(title="PCBai local API", version="0.1.0")
+
+_MUTATION_LOCKS: dict[str, threading.Lock] = {}
+_MUTATION_LOCKS_GUARD = threading.Lock()
+
+
+def mutation_lock_for(path: Path) -> threading.Lock:
+    key = str(path.resolve())
+    with _MUTATION_LOCKS_GUARD:
+        return _MUTATION_LOCKS.setdefault(key, threading.Lock())
+
+
+def serialize(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(k): serialize(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [serialize(v) for v in value]
+    return value
+
+
+def ok(data: Any = None) -> dict[str, Any]:
+    payload: dict[str, Any] = {"ok": True}
+    if data is not None:
+        payload["data"] = serialize(data)
+    return payload
+
+
+def err(code: str, message: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"ok": False, "error": {"code": code, "message": message, "details": serialize(details or {})}}
+
+
+def respond(fn: Callable[[], Any]) -> JSONResponse:
+    try:
+        return JSONResponse(ok(fn()))
+    except FileNotFoundError as exc:
+        return JSONResponse(err("not_found", str(exc)), status_code=404)
+    except ValueError as exc:
+        return JSONResponse(err("bad_request", str(exc)), status_code=400)
+    except Exception as exc:
+        if str(exc).startswith("not_implemented:"):
+            code, status = "not_implemented", 501
+        else:
+            code = "not_found" if exc.__class__.__name__ == "ProjectError" else "backend_error"
+            status = 404 if code == "not_found" else 500
+        return JSONResponse(err(code, str(exc), {"type": exc.__class__.__name__}), status_code=status)
+
+
+def project(path: str | Path) -> Project:
+    return open_project(Path(path).expanduser())
+
+
+def project_id_for(path: Path) -> str:
+    return hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:16]
+
+
+def project_payload(path: str) -> dict[str, Any]:
+    p = project(path)
+    register_project(p)
+    return {
+        "id": project_id_for(p.sch_path),
+        "path": p.path,
+        "name": p.name,
+        "kicad_version": p.kicad_version,
+        "sch_path": p.sch_path,
+        "pcb_path": p.pcb_path,
+        "pro_path": p.pro_path,
+        "pcbai_yaml": p.pcbai_yaml,
+    }
+
+
+def registry_file() -> Path:
+    return Path.home() / ".pcbai" / "projects.json"
+
+
+def load_registry() -> list[dict[str, Any]]:
+    path = registry_file()
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return []
+    return data if isinstance(data, list) else []
+
+
+def write_registry(entries: list[dict[str, Any]]) -> None:
+    path = registry_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(entries, indent=2), encoding="utf-8")
+
+
+def register_project(p: Project) -> None:
+    project_id = project_id_for(p.sch_path)
+    entries = [entry for entry in load_registry() if entry.get("id") != project_id]
+    entries.append(
+        {
+            "id": project_id,
+            "path": str(p.path),
+            "open_path": str(p.sch_path),
+            "name": p.name,
+            "opened_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    write_registry(entries)
+
+
+def list_registered_projects() -> list[dict[str, Any]]:
+    payloads = []
+    kept = []
+    for entry in load_registry():
+        try:
+            payloads.append(project_payload(str(entry.get("open_path") or entry["path"])))
+            kept.append(entry)
+        except Exception:
+            continue
+    if len(kept) != len(load_registry()):
+        write_registry(kept)
+    return payloads
+
+
+def project_from_key(key: str) -> Project:
+    for entry in load_registry():
+        if key in {entry.get("id"), entry.get("name"), entry.get("path")}:
+            return project(str(entry.get("open_path") or entry["path"]))
+    candidate = Path(key).expanduser()
+    if candidate.exists():
+        return project(candidate)
+    raise FileNotFoundError(f"unknown or unopened project: {key}")
+
+
+def api_token() -> str:
+    configured = os.environ.get("PCBAI_API_TOKEN")
+    if configured:
+        return configured
+    token_file = Path.home() / ".pcbai" / "api-token"
+    if token_file.exists():
+        return token_file.read_text(encoding="utf-8").strip()
+    token_file.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        token_file.parent.chmod(0o700)
+    token = secrets.token_urlsafe(32)
+    try:
+        fd = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return token_file.read_text(encoding="utf-8").strip()
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(token + "\n")
+    return token
+
+
+def token_matches(candidate: str | None) -> bool:
+    return candidate is not None and bool(candidate) and secrets.compare_digest(candidate, api_token())
+
+
+class BearerTokenMiddleware:
+    """Pure ASGI bearer auth middleware; BaseHTTPMiddleware would buffer SSE bodies."""
+
+    def __init__(self, app: Any):
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+        if path in {"/health", "/auth/session"}:
+            await self.app(scope, receive, send)
+            return
+        headers = {k.decode("latin1").lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
+        auth = headers.get("authorization", "")
+        bearer = auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else None
+        if token_matches(bearer):
+            await self.app(scope, receive, send)
+            return
+        response = JSONResponse(err("unauthorized", "A valid PCBai API token is required."), status_code=401)
+        await response(scope, receive, send)
+
+
+app.add_middleware(BearerTokenMiddleware)
+
+
+@app.get("/auth/session")
+def read_auth_session(request: Request) -> JSONResponse:
+    auth = request.headers.get("authorization", "")
+    bearer = auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else None
+    if not token_matches(bearer):
+        return JSONResponse(err("unauthorized", "No authenticated PCBai session."), status_code=401)
+    return JSONResponse(ok({"authenticated": True}))
+
+
+@app.post("/auth/session")
+async def create_auth_session(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not token_matches(str(body.get("token", ""))):
+        return JSONResponse(err("unauthorized", "Invalid PCBai API token."), status_code=401)
+    return JSONResponse(ok({"authenticated": True}))
+
+
+@app.get("/health")
+def health() -> dict[str, Any]:
+    return ok({"service": "pcbai-api", "version": "0.1.0"})
+
+
+@app.post("/projects")
+def create_project(path: str, name: str | None = None, overwrite: bool = False) -> JSONResponse:
+    return respond(lambda: project_payload(str(init_project(path, name, overwrite).path)))
+
+
+@app.get("/projects")
+def list_projects() -> JSONResponse:
+    return respond(list_registered_projects)
+
+
+@app.post("/projects/open")
+def open_existing_project(path: str) -> JSONResponse:
+    return respond(lambda: project_payload(path))
+
+
+@app.post("/projects/init-spec")
+def create_project_from_spec(payload: dict[str, Any] = Body(...)) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        path = str(payload.get("path", "")).strip()
+        if not path:
+            raise ValueError("path is required")
+        spec_text = str(payload.get("spec", ""))
+        try:
+            parsed_spec = yaml.safe_load(spec_text) if spec_text.strip() else None
+        except yaml.YAMLError as exc:
+            raise ValueError(f"spec is not valid YAML: {exc}") from exc
+        if parsed_spec is not None and not isinstance(parsed_spec, dict):
+            raise ValueError("spec YAML must be a mapping")
+        overwrite = bool(payload.get("overwrite", False))
+        if parsed_spec is not None:
+            from pcbai_core.commands.generation import GenerateProjectCommand
+            from pcbai_core.commands.journal import apply_command
+            from pcbai_core.kicad.project import write_pcbai_yaml
+
+            command = GenerateProjectCommand(spec_text, overwrite=overwrite)
+            try:
+                with mutation_lock_for(Path(path).expanduser().resolve()):
+                    entry = apply_command(Path(path), command, actor="human:api")
+            except Exception as exc:
+                raise ValueError(f"generation failed: {exc}") from exc
+            generated = dict(command.result or {})
+            p = project(path)
+            data = dict(p.pcbai_yaml)
+            data["intent"] = str(payload.get("intent") or data.get("intent") or "")
+            write_pcbai_yaml(p.path, data)
+            payload_out = project_payload(str(p.path))
+            payload_out["generation"] = {
+                "ok": generated.get("ok"),
+                "warnings": generated.get("warnings", []),
+                "unrouted_nets": generated.get("unrouted_nets", []),
+                "router": generated.get("router"),
+                "journal_entry_id": entry.command.id,
+            }
+            return payload_out
+
+        p = init_project(path, payload.get("name"), overwrite)
+        data = dict(p.pcbai_yaml)
+        data["spec"] = parsed_spec
+        from pcbai_core.kicad.project import write_pcbai_yaml
+
+        write_pcbai_yaml(p.path, data)
+        return project_payload(str(p.path))
+
+    return respond(work)
+
+
+@app.get("/projects/{key}")
+def get_registered_project(key: str) -> JSONResponse:
+    return respond(lambda: project_payload(str(project_from_key(key).path)))
+
+
+@app.get("/projects/{key}/graph")
+def get_registered_graph(key: str) -> JSONResponse:
+    return respond(lambda: build_design_graph(project_from_key(key)))
+
+
+@app.post("/projects/{key}/drc")
+def run_registered_drc(key: str) -> JSONResponse:
+    return kicad_report(str(project_from_key(key).path), "drc")
+
+
+@app.get("/projects/{key}/validation")
+def get_registered_validation(key: str) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.models import Finding, FindingSource, Location, Severity
+
+        p = project_from_key(key)
+        graph = build_design_graph(p)
+        findings = []
+        for ref, comp in sorted(graph.components.items()):
+            if not comp.footprint and not comp.dnp:
+                findings.append(
+                    Finding(
+                        id=f"missing-footprint-{ref}",
+                        severity=Severity.warning,
+                        rule="missing-footprint",
+                        message=f"{ref} has no footprint",
+                        location=Location(ref=ref),
+                        source=FindingSource.pcbai,
+                    )
+                )
+            if ref not in graph.placements and comp.in_pos and not comp.dnp:
+                findings.append(
+                    Finding(
+                        id=f"missing-placement-{ref}",
+                        severity=Severity.warning,
+                        rule="missing-placement",
+                        message=f"{ref} is absent from the PCB",
+                        location=Location(ref=ref),
+                        source=FindingSource.pcbai,
+                    )
+                )
+        return {"project": str(p.path), "generated_at": datetime.now(timezone.utc), "findings": findings}
+
+    return respond(work)
+
+
+def configured_parts_provider(p: Project) -> Any:
+    try:
+        return provider_from_project(p)
+    except Exception as project_error:
+        try:
+            return provider_from_environment()
+        except Exception as env_error:
+            raise PartsProviderError(f"{project_error}; environment fallback: {env_error}") from env_error
+
+
+def fitted_bom_lines(p: Project, variant: str | None = None) -> list[Any]:
+    from pcbai_core.parts import bom_lines_from_graph, fit_bom
+
+    graph = build_design_graph(p)
+    try:
+        provider = configured_parts_provider(p)
+    except PartsProviderError as provider_error:
+        lines = bom_lines_from_graph(graph, variant=variant)
+        return [
+            line.model_copy(update={"fit": line.fit.model_copy(update={"notes": [str(provider_error)]})})
+            for line in lines
+        ]
+    return fit_bom(graph, provider, variant=variant)
+
+
+@app.get("/projects/{key}/bom")
+def get_registered_bom(key: str, variant: str | None = None) -> JSONResponse:
+    def work() -> Any:
+        return fitted_bom_lines(project_from_key(key), variant=variant)
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/gate")
+def get_registered_gate(key: str) -> JSONResponse:
+    def work() -> Any:
+        try:
+            from pcbai_core.models import GateReport
+        except ImportError as exc:
+            raise RuntimeError("not_implemented: order gate backend is not present") from exc
+        p = project_from_key(key)
+        report_path = _gate_report_path(p)
+        if not report_path.exists():
+            raise FileNotFoundError("no gate report exists; use POST /projects/{key}/gate/run to evaluate the project")
+        return GateReport.model_validate_json(report_path.read_text(encoding="utf-8"))
+
+    return respond(work)
+
+
+@app.post("/projects/{key}/gate/run")
+def run_registered_gate(key: str, payload: dict[str, Any] = Body(default={})) -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.fab.gate import run_gate
+
+        boards = int(payload.get("boards", 5))
+        margin = float(payload.get("margin", 0.2))
+        if boards < 1:
+            raise ValueError("boards must be at least 1")
+        if margin < 0:
+            raise ValueError("margin must not be negative")
+        return run_gate(project_from_key(key), boards=boards, margin=margin, write_artifacts=True)
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/fab-review")
+def get_registered_fab_review(key: str, notes: str | None = None) -> JSONResponse:
+    def work() -> Any:
+        if notes is None or not notes.strip():
+            raise ValueError("fab review requires the fab message text or a path to it")
+        try:
+            from pcbai_core.review.fab_review import parse_fab_review, parse_fab_review_file
+        except ImportError as exc:
+            raise RuntimeError("not_implemented: fab review backend is not present") from exc
+        candidate = Path(notes).expanduser()
+        try:
+            is_file = candidate.exists()
+        except OSError:
+            is_file = False
+        if is_file:
+            return parse_fab_review_file(candidate)
+        return parse_fab_review(notes)
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/plan")
+def get_registered_plan(key: str) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        path = project_from_key(key).path / ".pcbai" / "PLAN.md"
+        if not path.exists():
+            raise FileNotFoundError("no .pcbai/PLAN.md exists for this project")
+        return {"path": path, "markdown": path.read_text(encoding="utf-8")}
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/fab-review/draft")
+def get_registered_fab_review_draft(key: str, notes: str) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.review.fab_review import generate_draft_reply, parse_fab_review
+
+        findings = parse_fab_review(notes)
+        return {"draft_reply_md": generate_draft_reply(findings), "findings": findings}
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/journal")
+def get_registered_journal(key: str) -> JSONResponse:
+    def work() -> list[dict[str, Any]]:
+        p = project_from_key(key)
+        jp = p.path / ".pcbai" / "journal.jsonl"
+        return [json.loads(line) for line in jp.read_text(encoding="utf-8").splitlines() if line.strip()] if jp.exists() else []
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/schematic")
+def get_registered_schematic(key: str) -> FileResponse:
+    return FileResponse(project_from_key(key).sch_path, media_type="text/plain")
+
+
+@app.get("/projects/{key}/board")
+def get_registered_board(key: str) -> FileResponse:
+    return FileResponse(project_from_key(key).pcb_path, media_type="text/plain")
+
+
+def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
+    from pcbai_core.commands import MoveFootprintCommand, SetSymbolPropertyCommand
+
+    command_type = str(item.get("type", ""))
+    raw_params = item.get("params")
+    params = raw_params if isinstance(raw_params, dict) else {}
+    ref = str(params.get("ref", ""))
+    if not ref:
+        raise ValueError(f"{command_type or 'command'} requires params.ref")
+    if command_type == "set_field":
+        key = str(params.get("key", ""))
+        if not key:
+            raise ValueError("set_field requires params.key")
+        return SetSymbolPropertyCommand(ref=ref, key=key, value=str(params.get("value", "")))
+    if command_type == "set_value":
+        return SetSymbolPropertyCommand(ref=ref, key="Value", value=str(params.get("value", "")))
+    if command_type in {"assign_lcsc", "swap_part"}:
+        lcsc = str(params.get("lcsc", "")).strip()
+        if not lcsc:
+            raise ValueError(f"{command_type} requires params.lcsc")
+        return SetSymbolPropertyCommand(ref=ref, key="LCSC", value=lcsc)
+    if command_type == "move_footprint":
+        return MoveFootprintCommand(
+            ref=ref,
+            x=float(params.get("x", 0)),
+            y=float(params.get("y", 0)),
+            rotation=float(params["rotation"]) if params.get("rotation") is not None else None,
+        )
+    if command_type == "rotate_footprint":
+        placement = graph.placements.get(ref) if graph is not None else None
+        if placement is None:
+            raise ValueError(f"cannot rotate {ref}: no placement in the design graph")
+        delta = float(params.get("delta_deg", 90))
+        return MoveFootprintCommand(
+            ref=ref,
+            x=placement.x_mm,
+            y=placement.y_mm,
+            rotation=(placement.rotation_deg + delta) % 360,
+        )
+    raise ValueError(f"unsupported structured edit type: {command_type}")
+
+
+def require_unambiguous_command_target(p: Any) -> None:
+    """Reject command application in a directory containing multiple KiCad projects.
+
+    Command journals are directory-scoped today. Applying them in a multi-project
+    directory risks reopening the first project rather than the registered one,
+    so the safe behavior is an explicit error until commands carry a project
+    hint through the journal layer.
+    """
+    stems = sorted(project_file_stems(p.path))
+    if len(stems) > 1:
+        names = ", ".join(stems)
+        raise ValueError(
+            f"commands are disabled in a directory with multiple KiCad projects ({names}); "
+            "move each project into its own directory before editing through PCBai"
+        )
+
+
+@app.post("/projects/{key}/commands")
+def apply_registered_commands(key: str, payload: dict[str, Any] = Body(...)) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.commands import apply_command
+
+        p = project_from_key(key)
+        require_unambiguous_command_target(p)
+        raw_commands = payload.get("commands")
+        if not isinstance(raw_commands, list) or not raw_commands:
+            raise ValueError("commands must be a non-empty list")
+        actor = str(payload.get("actor") or "human")
+        with mutation_lock_for(p.path):
+            graph = build_design_graph(p)
+            entries = []
+            for raw in raw_commands:
+                if not isinstance(raw, dict):
+                    raise ValueError("each command must be an object")
+                entries.append(apply_command(p.sch_path, _command_for_payload(raw, graph), actor=actor, git_commit=True))
+        return {"applied": len(entries), "entries": entries}
+
+    return respond(work)
+
+
+@app.post("/projects/{key}/undo")
+def undo_registered_project(key: str, payload: dict[str, Any] = Body(default={})) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.commands import undo_last
+
+        p = project_from_key(key)
+        require_unambiguous_command_target(p)
+        actor = str(payload.get("actor") or "human")
+        count = int(payload.get("n", 1))
+        if count < 1 or count > 20:
+            raise ValueError("undo count must be between 1 and 20")
+        with mutation_lock_for(p.path):
+            return {"entries": [undo_last(p.sch_path, actor=actor) for _ in range(count)]}
+
+    return respond(work)
+
+
+def _gate_report_path(p: Project) -> Path:
+    return p.path / "build" / "pcbai" / "gate" / "gate-report.json"
+
+
+def _source_file_hashes(p: Project) -> dict[str, str]:
+    hashes: dict[str, str] = {}
+    for path in (p.sch_path, p.pcb_path, p.pro_path):
+        if path.exists():
+            hashes[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashes
+
+
+@app.get("/projects/{key}/gate/status")
+def registered_gate_status(key: str) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.fab.gate import gate_status
+        from pcbai_core.kicad.project import read_pcbai_yaml
+
+        p = project_from_key(key)
+        report_path = _gate_report_path(p)
+        yaml_gate = (read_pcbai_yaml(p.path).get("gate") or {})
+        had_signoff = report_path.with_suffix(".signoff.json").exists() or bool(yaml_gate.get("signed_off_by"))
+        if not had_signoff and report_path.exists():
+            try:
+                had_signoff = json.loads(report_path.read_text(encoding="utf-8")).get("status") == "signed_off"
+            except json.JSONDecodeError:
+                had_signoff = False
+        status = gate_status(report_path)
+        if not had_signoff:
+            status["invalidated_by"] = None
+        recorded = (yaml_gate.get("source_sha256") or {})
+        if recorded and recorded != _source_file_hashes(p):
+            report = status.get("report")
+            current_status = "ready_for_signoff"
+            if report and Path(report).exists():
+                try:
+                    data = json.loads(Path(report).read_text(encoding="utf-8"))
+                    if data.get("blocking") or data.get("unfitted"):
+                        current_status = "blocked"
+                except json.JSONDecodeError:
+                    pass
+            status.update({"status": current_status, "signed_off": False, "invalidated_by": "source files changed after signoff"})
+        return status
+
+    return respond(work)
+
+
+@app.post("/projects/{key}/gate/sign")
+def sign_registered_gate(key: str, payload: dict[str, Any] = Body(...)) -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.fab.gate import apply_signoff
+        from pcbai_core.kicad.project import read_pcbai_yaml, write_pcbai_yaml
+
+        name = str(payload.get("name", "")).strip()
+        actor = str(payload.get("actor", "human"))
+        if actor != "human" or not name:
+            raise ValueError("gate signoff requires actor='human' and a non-empty human name")
+        p = project_from_key(key)
+        report_path = _gate_report_path(p)
+        if not report_path.exists():
+            raise FileNotFoundError("no gate report exists; run the order gate first")
+        report = apply_signoff(report_path, name)
+        data = read_pcbai_yaml(p.path)
+        gate = dict(data.get("gate") or {})
+        gate.update(
+            {
+                "signed_off_by": name,
+                "at": datetime.now(timezone.utc).isoformat(),
+                "artifact_sha256": hashlib.sha256(report_path.read_bytes()).hexdigest(),
+                "source_sha256": _source_file_hashes(p),
+            }
+        )
+        data["gate"] = gate
+        write_pcbai_yaml(p.path, data)
+        return report
+
+    return respond(work)
+
+
+def _artifact_path_for(p: Project, kind: str) -> Path:
+    report_path = _gate_report_path(p)
+    if not report_path.exists():
+        raise FileNotFoundError("no gate report exists; artifacts have not been generated")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    raw = (report.get("artifacts") or {}).get(kind)
+    if not raw:
+        raise FileNotFoundError(f"artifact is absent from the gate report: {kind}")
+    path = Path(raw)
+    if not path.is_absolute():
+        path = report_path.parent / path
+    path = path.resolve()
+    project_root = p.path.resolve()
+    if project_root not in (path, *path.parents):
+        raise ValueError("artifact path escapes the project directory")
+    if not path.exists() or not path.is_file():
+        raise FileNotFoundError(f"artifact file does not exist: {kind}")
+    return path
+
+
+@app.post("/projects/{key}/visual-checks")
+def save_visual_check(key: str, payload: dict[str, Any] = Body(...)) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.kicad.project import read_pcbai_yaml, write_pcbai_yaml
+
+        ref = str(payload.get("ref", "")).strip().upper()
+        status = str(payload.get("status", "")).strip()
+        if not ref:
+            raise ValueError("ref is required")
+        if status not in {"looks_right", "looks_wrong", "unchecked"}:
+            raise ValueError("status must be looks_right, looks_wrong, or unchecked")
+        p = project_from_key(key)
+        data = read_pcbai_yaml(p.path)
+        gate = dict(data.get("gate") or {})
+        checks = dict(gate.get("visual_checks") or {})
+        checks[ref] = {"status": status, "at": datetime.now(timezone.utc).isoformat(), "method": "manual_no_rendered_comparison"}
+        gate["visual_checks"] = checks
+        data["gate"] = gate
+        write_pcbai_yaml(p.path, data)
+        return {"ref": ref, **checks[ref]}
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/pin1/{ref}.svg")
+def get_pin1_artifact(key: str, ref: str) -> Any:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", ref):
+        return JSONResponse(err("bad_request", "invalid reference designator"), status_code=400)
+    p = project_from_key(key)
+    filename = f"pin1-{ref.upper()}.svg"
+    candidates = [p.path / "build" / "pcbai" / "order" / "pin1" / filename]
+    order_dir = p.path / "order"
+    if order_dir.exists():
+        candidates.extend(sorted(order_dir.glob(f"*/pin1/{filename}")))
+    for candidate in candidates:
+        if candidate.exists() and candidate.is_file():
+            return FileResponse(candidate, media_type="image/svg+xml")
+    return JSONResponse(err("not_found", f"pin-1 artifact missing for {ref.upper()}; run the order gate"), status_code=404)
+
+
+@app.get("/projects/{key}/artifacts/{kind}")
+def get_registered_artifact(key: str, kind: str) -> Any:
+    allowed = {"gerbers_zip", "bom_csv", "cpl_csv", "manifest"}
+    if kind not in allowed:
+        return JSONResponse(err("not_found", f"unknown artifact kind: {kind}"), status_code=404)
+    p = project_from_key(key)
+    try:
+        return FileResponse(_artifact_path_for(p, kind))
+    except FileNotFoundError as exc:
+        return JSONResponse(err("not_found", str(exc)), status_code=404)
+    except Exception as exc:
+        return JSONResponse(err("backend_error", str(exc)), status_code=500)
+
+
+def _board_glb_path(p: Project) -> Path:
+    candidates = [
+        p.path / "build" / "pcbai" / "order" / "board.glb",
+        p.path / "build" / "pcbai" / "board.glb",
+    ]
+    candidates.extend(sorted((p.path / "order").glob("*/board.glb")) if (p.path / "order").exists() else [])
+    for candidate in candidates:
+        if candidate.exists() and candidate.is_file():
+            return candidate
+    raise FileNotFoundError("board.glb has not been exported for this project")
+
+
+@app.get("/projects/{key}/3d-model")
+def get_registered_board_glb(key: str) -> Any:
+    try:
+        return FileResponse(_board_glb_path(project_from_key(key)), media_type="model/gltf-binary")
+    except FileNotFoundError as exc:
+        return JSONResponse(err("missing_artifact", str(exc), {"artifact": "board.glb"}), status_code=404)
+
+
+@app.post("/projects/{key}/3d-model/export")
+def export_registered_board_glb(key: str) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        p = project_from_key(key)
+        target = p.path / "build" / "pcbai" / "board.glb"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        proc = KiCadCli.discover().export_glb(p.pcb_path, target)
+        return {"artifact": target, "exit_code": proc.returncode, "exists": target.exists()}
+
+    return respond(work)
+
+
+@app.get("/projects/{key}/bom/{line_index}/alternatives")
+def get_bom_alternatives(key: str, line_index: int, variant: str | None = None) -> JSONResponse:
+    def work() -> list[dict[str, Any]]:
+        from pcbai_core.parts import (
+            alternatives_for_line,
+            bom_lines_from_graph,
+        )
+
+        graph = build_design_graph(project_from_key(key))
+        lines = bom_lines_from_graph(graph, variant=variant)
+        if line_index < 0 or line_index >= len(lines):
+            raise FileNotFoundError(f"no BOM line at index {line_index}")
+        try:
+            provider = provider_from_project(project_from_key(key))
+        except PartsProviderError:
+            provider = provider_from_environment()
+        return [
+            {"part": part, "fit": fit, "approval": "proposed_only"}
+            for part, fit in alternatives_for_line(lines[line_index], provider)
+        ]
+
+    return respond(work)
+
+
+def _watch_signature(p: Project) -> str:
+    paths = [p.sch_path, p.pcb_path, p.path / "pcbai.yaml", p.path / ".pcbai" / "journal.jsonl"]
+    chunks = []
+    for path in paths:
+        try:
+            stat = path.stat()
+            chunks.append(f"{path.name}:{stat.st_mtime_ns}:{stat.st_size}")
+        except FileNotFoundError:
+            chunks.append(f"{path.name}:missing")
+    return hashlib.sha256("|".join(chunks).encode()).hexdigest()
+
+
+@app.get("/projects/{key}/events")
+async def registered_project_events(key: str) -> StreamingResponse:
+    p = project_from_key(key)
+
+    async def stream() -> AsyncIterator[str]:
+        last = _watch_signature(p)
+        yield "event: connected\ndata: {}\n\n"
+        while True:
+            signature = _watch_signature(p)
+            if signature != last:
+                payload = json.dumps({"signature": signature, "at": datetime.now(timezone.utc).isoformat()})
+                yield f"event: project-change\ndata: {payload}\n\n"
+                last = signature
+            await asyncio.sleep(1.0)
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/project")
+def get_project(path: str = Query(...)) -> JSONResponse:
+    return respond(lambda: project_payload(path))
+
+
+@app.get("/project/status")
+def get_status(path: str = Query(...)) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        graph = build_design_graph(project(path))
+        return {**project_payload(path), "components": len(graph.components), "nets": len(graph.nets)}
+
+    return respond(work)
+
+
+@app.get("/project/check")
+def check_project(path: str = Query(...)) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        graph = build_design_graph(project(path))
+        findings = []
+        for ref, comp in sorted(graph.components.items()):
+            if not comp.footprint and not comp.dnp:
+                findings.append({"severity": "warning", "rule": "missing-footprint", "message": f"{ref} has no footprint", "ref": ref})
+            if ref not in graph.placements and comp.in_pos and not comp.dnp:
+                findings.append({"severity": "warning", "rule": "missing-placement", "message": f"{ref} is absent from the PCB", "ref": ref})
+        return {"summary": {"errors": 0, "warnings": len(findings), "infos": 0}, "findings": findings}
+
+    return respond(work)
+
+
+@app.post("/erc")
+def run_erc(path: str) -> JSONResponse:
+    return kicad_report(path, "erc")
+
+
+@app.post("/drc")
+def run_drc(path: str) -> JSONResponse:
+    return kicad_report(path, "drc")
+
+
+def kicad_report(path: str, kind: str) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        p = project(path)
+        cli = KiCadCli.discover()
+        outdir = p.path / "build" / "pcbai" / "reports"
+        outdir.mkdir(parents=True, exist_ok=True)
+        report = outdir / f"{kind}.json"
+        proc = cli.erc(p.sch_path, report) if kind == "erc" else cli.drc(p.pcb_path, report, schematic_parity=True)
+        return {"report": report, "exit_code": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr}
+
+    return respond(work)
+
+
+@app.get("/graph")
+def get_graph(path: str = Query(...)) -> JSONResponse:
+    return respond(lambda: build_design_graph(project(path)))
+
+
+@app.post("/render")
+def render(path: str, side: str = "top", width: int = 1600, output: str | None = None) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        p = project(path)
+        target = Path(output) if output else p.path / "build" / "pcbai" / "renders" / f"{p.name}-{side}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        KiCadCli.discover().render(p.pcb_path, target, side=side, width=width)
+        return {"render": target, "side": side}
+
+    return respond(work)
+
+
+@app.post("/gerbers")
+def export_gerbers(path: str, output: str | None = None) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        p = project(path)
+        target = Path(output) if output else p.path / "build" / "pcbai" / "gerbers"
+        target.mkdir(parents=True, exist_ok=True)
+        cli = KiCadCli.discover()
+        cli.export_gerbers(p.pcb_path, target)
+        cli.export_drill(p.pcb_path, target)
+        return {"directory": target, "files": sorted(x.name for x in target.iterdir())}
+
+    return respond(work)
+
+
+@app.post("/parts")
+def resolve_parts(path: str) -> JSONResponse:
+    return respond(lambda: fitted_bom_lines(project(path)))
+
+
+@app.post("/bom")
+def generate_bom(path: str, output: str | None = None) -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.fab.project import export_bom
+
+        p = project(path)
+        target = Path(output) if output else p.path / "build" / "pcbai" / "order" / "BOM.csv"
+        return export_bom(p, target, configured_parts_provider(p))
+
+    return respond(work)
+
+
+@app.post("/cpl")
+def generate_cpl(path: str, output: str | None = None) -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.fab.project import export_cpl
+
+        p = project(path)
+        target = Path(output) if output else p.path / "build" / "pcbai" / "order" / "CPL.csv"
+        return export_cpl(p, target)
+
+    return respond(work)
+
+
+@app.post("/gate")
+def evaluate_gate(path: str, boards: int = 5, margin: float = 0.2) -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.fab.gate import run_gate
+
+        if boards < 1:
+            raise ValueError("boards must be at least 1")
+        if margin < 0:
+            raise ValueError("margin must not be negative")
+        return run_gate(project(path), boards=boards, margin=margin, write_artifacts=True)
+
+    return respond(work)
+
+
+@app.post("/generate")
+def generate_design(path: str, spec_file: str, overwrite: bool = False) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.commands.generation import GenerateProjectCommand
+        from pcbai_core.commands.journal import apply_command
+
+        spec_path = Path(spec_file).expanduser()
+        if not spec_path.exists():
+            raise FileNotFoundError(f"spec file not found: {spec_path}")
+        command = GenerateProjectCommand(spec_path.read_text(encoding="utf-8"), overwrite=overwrite)
+        target = Path(path).expanduser().resolve()
+        with mutation_lock_for(target):
+            entry = apply_command(target, command, actor="human:api")
+        result = dict(command.result or {})
+        result["journal_entry_id"] = entry.command.id
+        return result
+
+    return respond(work)
+
+
+@app.post("/route")
+def route_board(path: str, router: str = "auto") -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.commands.journal import apply_command
+        from pcbai_core.commands.pcb import RouteNetCommand
+
+        p = project(path)
+        command = RouteNetCommand(router=router, target_path=p.pcb_path.name)
+        with mutation_lock_for(p.path):
+            entry = apply_command(p.path, command, actor="human:api")
+        result = dict(command.result or {})
+        result["journal_entry_id"] = entry.command.id
+        return result
+
+    return respond(work)
+
+
+@app.get("/pinmap")
+def pinmap(path: str = Query(...)) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.firmware.pinmap import build_pinmap, infer_mcu_ref
+
+        graph = build_design_graph(project(path))
+        rows = build_pinmap(graph)
+        return {"mcu_ref": infer_mcu_ref(graph), "rows": rows}
+
+    return respond(work)
+
+
+@app.post("/fab-review")
+def fab_review(path: str, notes: str) -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.review.fab_review import parse_fab_review, parse_fab_review_file
+
+        candidate = Path(notes).expanduser()
+        try:
+            is_file = candidate.exists()
+        except OSError:
+            is_file = False
+        if is_file:
+            return parse_fab_review_file(candidate)
+        return parse_fab_review(notes)
+
+    return respond(work)
+
+
+@app.get("/library")
+def inspect_library(action: str = "list", query: str | None = None) -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.gen.blocks import GENERATORS, block_ports, expand_block
+
+        if action == "list":
+            return {"block_types": sorted(GENERATORS)}
+        if not query:
+            raise ValueError("query is required for library ports/expand actions")
+        if query not in GENERATORS:
+            raise ValueError(f"unknown block type {query!r}")
+        if action == "ports":
+            return {"block_type": query, "ports": sorted(block_ports(query, {}))}
+        if action == "expand":
+            return asdict(expand_block(query, "api", {}))
+        raise ValueError("action must be one of list, ports, or expand")
+
+    return respond(work)
+
+
+@app.get("/journal")
+def read_journal(path: str = Query(...)) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        p = project(path)
+        jp = p.path / ".pcbai" / "journal.jsonl"
+        import json
+
+        entries = [json.loads(line) for line in jp.read_text(encoding="utf-8").splitlines() if line.strip()] if jp.exists() else []
+        return {"journal": jp, "entries": entries}
+
+    return respond(work)

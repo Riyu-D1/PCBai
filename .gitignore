@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+dist/
+build/
+
+# Node
+node_modules/
+.pnpm-store/
+coverage/
+playwright-report/
+test-results/
+
+# PCBai runtime state and generated outputs
+**/.pcbai/journal.jsonl
+order/
+*.zip
+*.glb
+*.gltfpack.tmp
+
+# Downloaded parts databases / large data
+*.sqlite
+*.sqlite3
+cache.zip
+!tests/fixtures/parts/*.sqlite
+!tests/fixtures/parts/*.sqlite3
+
+# Local secrets
+.env
+.env.local
+
+# OS/editor
+.DS_Store
+.vscode/
+.idea/
+*.kicad_prl
+*-backups/
+fp-info-cache

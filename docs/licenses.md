@@ -1,0 +1,39 @@
+# Licensing and third-party use
+
+PCBai original code is MIT-licensed. This document records how external projects may be used. URLs and license-file observations were checked on 2026-12-09. It is not legal advice.
+
+## Copyleft boundary
+
+KiCad and Freerouting are GPL-licensed external programs. They may be executed as separate processes, with inputs and outputs passed through files or process pipes. PCBai must not vendor, import, link, or derive code from them.
+
+The same process-isolation pattern is acceptable for optional conversion tools even when their license is permissive: process boundaries make provenance, failure, and replacement easier to audit.
+
+## Verified project/license table
+
+| Project | Verified use in PCBai | License observed | Source |
+|---|---|---|---|
+| KiCad | External validation/export executable (`kicad-cli`) | GPL-3.0-or-later family; verify exact notices before redistribution | <https://www.kicad.org/> and <https://docs.kicad.org/10.0/en/cli/cli.html> |
+| Bouni/kicad-jlcpcb-tools | Format/workflow reference only | MIT (`master/LICENSE`) | <https://github.com/Bouni/kicad-jlcpcb-tools> |
+| bennymeg/Fabrication-Toolkit | Format/workflow reference only | Apache-2.0 (`master/LICENSE`) | <https://github.com/bennymeg/Fabrication-Toolkit> |
+| yaqwsx/jlcparts | Snapshot-schema inspiration | MIT (`master/LICENSE`) | <https://github.com/yaqwsx/jlcparts> |
+| freerouting/freerouting | Optional external autorouter executable | GPL-3.0 (`master/LICENSE`) | <https://github.com/freerouting/freerouting> |
+| tscircuit/tscircuit-autorouter | Optional autorouting implementation behind bridge | MIT (`main/LICENSE`) | <https://github.com/tscircuit/tscircuit-autorouter> |
+| wokwi/easyeda2kicad | Optional external conversion executable | MIT (`master/LICENSE`) | <https://github.com/wokwi/easyeda2kicad> |
+| yaqwsx/KiKit | Optional external panelization executable | MIT (PyPI classifier, checked 2026-12-09) | <https://github.com/yaqwsx/KiKit> |
+| openscopeproject/InteractiveHtmlBom | Optional external interactive-BOM executable | MIT (`master/LICENSE` and PyPI metadata, checked 2026-12-09) | <https://github.com/openscopeproject/InteractiveHtmlBom> |
+| theacodes/kicanvas | Bundled browser viewer build at upstream commit `b031159eb74aaa7eef2b026fd85d35bc05ff2095` | MIT (`LICENSE.md`) | <https://github.com/theacodes/kicanvas> |
+| aklofas/kicad-happy | Agent-workflow/reference ideas only | MIT (`main/LICENSE`) | <https://github.com/aklofas/kicad-happy> |
+| John-owo/pcb-agent-workflow | Workflow/reference ideas only | MIT (`main/LICENSE`) | <https://github.com/John-owo/pcb-agent-workflow> |
+
+## Dependency policy
+
+1. Record every direct runtime dependency in the relevant package manifest and in `THIRD_PARTY_NOTICES.md`.
+2. Prefer permissively licensed dependencies for imported or linked code.
+3. Do not commit supplier databases, large part snapshots, proprietary datasheets, credentials, or generated fabrication archives.
+4. Do not copy nontrivial code from reference projects unless its license permits copying and the copied portion carries attribution. Prefer clean-room implementation for narrow CSV formats.
+5. Keep license conclusions verifiable: cite the exact upstream license file path or page and the date checked.
+
+## Distribution consequences
+
+PCBai distributions may include instructions for installing KiCad or Freerouting but must not bundle those programs unless licensing obligations are deliberately handled. The CI container use of a KiCad image is testing infrastructure, not redistribution of a combined work.
+

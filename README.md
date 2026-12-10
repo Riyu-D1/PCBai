@@ -1,1 +1,77 @@
 # PCBai
+
+> Status: early development. PCBai's workflow is modelled on the owner's VitalQ wearable project, whose boards have not yet been powered up. Nothing here is proven on hardware. Treat every output as a draft that a human must check before ordering.
+
+PCBai is an orderability engine and agent toolkit for KiCad + JLCPCB. It reads and writes KiCad projects, generates simple boards from a tested block library, checks parts against JLCPCB/LCSC data, gates fabrication outputs behind explicit human sign-off, and helps review fabrication pushback against the board files.
+
+## What it does
+
+- Parses KiCad schematic and PCB S-expression files without making them a second source of truth.
+- Runs KiCad ERC/DRC through `kicad-cli` and adds JLCPCB-oriented orderability checks.
+- Maps BOM lines to LCSC parts through snapshot, fixture, or Open API providers.
+- Produces JLCPCB-format BOM/CPL files and fabrication release packages.
+- Exposes the same engine through a CLI, an MCP stdio server, a local FastAPI server, and a local web app.
+- Provides agent skills for manager, hardware, coder, cost, firmware, and reviewer roles.
+
+## What it does not do
+
+- It does not order boards, contact JLCPCB, or use your credentials.
+- It does not sign off on fabrication output autonomously.
+- It does not claim generated boards are correct or proven.
+- It does not vendor GPL/AGPL KiCad ecosystem code; external tools are invoked as separate processes where licensing requires that.
+
+## Quickstart
+
+```bash
+python3.12 -m venv .venv
+. .venv/bin/activate
+pip install -e packages/core -e packages/cli -e packages/mcp -e packages/api
+pcbai doctor
+pcbai init examples/my-board --name my-board
+pcbai check examples/my-board --json
+```
+
+KiCad 10 is required for ERC/DRC/exports. Set `PCBAI_KICAD_CLI` if `kicad-cli` is not on `PATH`.
+
+For the MCP server:
+
+```bash
+claude mcp add pcbai -- pcbai-mcp
+```
+
+See `docs/cli.md`, `docs/mcp-tools.md`, and `docs/agents.md` for details.
+
+
+## Local web app evidence
+
+The React web app is local-first and uses bearer-token authentication for API and file assets. The images below are Playwright captures of the routed ESP32-S3 USB-C breakout example; they are evidence of the software UI, not proof that the board works.
+
+| Projects | Overview | Schematic |
+|---|---|---|
+| ![Projects](docs/screenshots/web-01-projects.png) | ![Overview](docs/screenshots/web-02-overview.png) | ![Schematic](docs/screenshots/web-03-schematic.png) |
+
+| Board | 3D | BOM and parts |
+|---|---|---|
+| ![Board](docs/screenshots/web-04-board.png) | ![3D](docs/screenshots/web-05-3d.png) | ![BOM and parts](docs/screenshots/web-06-bom-parts.png) |
+
+| Order gate | Fab review | Journal |
+|---|---|---|
+| ![Order gate](docs/screenshots/web-07-order-gate.png) | ![Fab review](docs/screenshots/web-08-fab-review.png) | ![Journal](docs/screenshots/web-09-journal.png) |
+
+## Repository layout
+
+- `packages/core` — deterministic engine and data model
+- `packages/cli` — `pcbai` command line interface
+- `packages/mcp` — MCP stdio server
+- `packages/api` — local FastAPI service
+- `packages/web` — local React/TypeScript web app
+- `packages/router-bridge` — Node JSON bridge to autorouting libraries
+- `blocks` — deterministic design block library
+- `rules` — fabrication rules, package aliases, rotation corrections
+- `examples` — generated example projects
+- `skills` — host-agent role skills
+- `docs` — architecture, research, decisions, progress, and operator documentation
+
+## License
+
+MIT. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.

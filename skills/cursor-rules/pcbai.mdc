@@ -1,0 +1,15 @@
+---
+description: PCBai evidence-first KiCad/JLCPCB agent rules
+alwaysApply: true
+---
+
+# PCBai workflow rules
+
+- Start with `pcbai doctor --json`, `pcbai status <project> --json`, and `pcbai check <project> --json`.
+- Use the PCBai CLI or MCP tools for design facts and mutations. Do not guess net, pin, package, stock, price, or orientation facts.
+- Missing core functionality must remain a structured `not_implemented` error; never fabricate output.
+- KiCad S-expressions are not hand-edited when a PCBai command/API path exists.
+- Supplier fixture/snapshot data is not live data; preserve provenance in every claim.
+- Agents never sign fabrication gates. Only an explicitly confirmed human may run `pcbai gate sign`.
+- Stop for a human before ordering, spending, vendor changes, destructive operations, or release packaging.
+- Review evidence before completion: relevant `erc`, `drc`, `bom fit`, `gate run/status`, artifact paths, and journal entries.

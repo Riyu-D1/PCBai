@@ -1,0 +1,42 @@
+block: esp32s3_wroom1
+spec_version: 1
+description: ESP32-S3-WROOM-1 module with decoupling (100nF + 10uF on 3V3), EN pull-up
+  (10k) with RC delay (1uF), all GPIO/USB pins exposed as ports.
+ports:
+  3V3: supply
+  GND: ground
+  EN: chip enable (reset)
+  USB_D+: USB data plus
+  USB_D-: USB data minus
+  IOx: GPIO pins by module pin name
+params: {}
+layout_hints:
+  placement: center
+  keep_near:
+  - decoupling
+  notes: module antenna area must overhang or stay clear of copper per Espressif guidance
+    — human must verify
+parts:
+- role: module
+  value: ESP32-S3-WROOM-1
+  footprint: ESP32-S3-WROOM-1
+  lcsc: null
+  datasheet: https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf
+- role: decoupling
+  value: 100nF
+  footprint: C_0603_1608Metric
+  package: '0603'
+- role: bulk
+  value: 10uF
+  footprint: C_0603_1608Metric
+  package: '0603'
+- role: en_pullup
+  value: 10k
+  footprint: R_0603_1608Metric
+  package: '0603'
+- role: en_rc
+  value: 1uF
+  footprint: C_0603_1608Metric
+  package: '0603'
+rationale: standard dev-board support circuitry for the S3 module per Espressif hardware
+  design guidelines

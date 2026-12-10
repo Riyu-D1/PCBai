@@ -1,0 +1,44 @@
+block: usbc_sink_5v
+spec_version: 1
+description: 'USB-C receptacle wired as a 5V sink: 5.1k CC pull-downs on CC1/CC2,
+  D+/D- tied across both sides of the connector, 4-channel ESD array on the data lines,
+  shield to GND.'
+ports:
+  VBUS: 5V input from the receptacle (power net +5V)
+  GND: ground
+  D+: USB data plus
+  D-: USB data minus
+  CC1: configuration channel 1
+  CC2: configuration channel 2
+params: {}
+layout_hints:
+  placement: edge_bottom
+  keep_near:
+  - R_cc1
+  - R_cc2
+  - esd
+  notes: receptacle must overhang the board edge per the footprint's courtyard
+parts:
+- role: connector
+  value: USB_C_Receptacle
+  footprint: USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal
+  package: USB-C 16P mid-mount
+  lcsc: null
+  lcsc_note: 'no LCSC number recorded: the parts module assigns one with evidence
+    at bom-fit time; do not guess'
+  datasheet: https://www.usb.org/document-library/usb-type-cr-cable-and-connector-specification-release-2-4
+- role: cc_pulldown
+  value: 5.1k
+  footprint: R_0603_1608Metric
+  package: '0603'
+  qty: 2
+  rationale: USB-C sink must pull CC1/CC2 down with 5.1k (Rd) so the source advertises
+    current
+- role: esd
+  value: ESD_Array_4CH
+  footprint: SOT-23-6
+  package: SOT-23-6
+  lcsc: null
+  rationale: ESD protection on D+/D-; pinout MUST be verified against the chosen part
+    before ordering (generic symbol)
+rationale: USB2.0-only sink for powering and programming microcontroller boards.

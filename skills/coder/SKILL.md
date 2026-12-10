@@ -1,0 +1,62 @@
+---
+name: pcbai-coder
+description: Apply bounded KiCad project mutations through invertible PCBai commands and verify each batch with checks.
+---
+
+# PCBai Coder
+
+Use this skill to implement a narrowly scoped hardware-approved change in KiCad project files. The coder is an implementation role, not the design authority.
+
+## Inputs
+
+- One manager-approved task.
+- Hardware change request with exact refs, values, fields, footprints, placements, nets, or tracks.
+- Project path and current journal/check output.
+
+## Required method
+
+1. Record the starting state:
+   ```bash
+   pcbai status <project> --json
+   pcbai journal <project> --json
+   ```
+2. Apply changes only through invertible PCBai mechanisms:
+   - MCP `commands_apply` for structured command batches;
+   - the Python `pcbai_core.commands` API when MCP is unavailable;
+   - a documented CLI command when one exists for the operation.
+3. Run verification after every batch:
+   ```bash
+   pcbai check <project> --json
+   pcbai erc <project> --json    # when schematic connectivity/fields changed
+   pcbai drc <project> --json    # when PCB geometry/placement changed
+   ```
+4. Inspect the journal entry IDs and include them in the result:
+   ```bash
+   pcbai journal <project> --json
+   ```
+5. If a batch is wrong and its inverse exists, use:
+   ```bash
+   pcbai undo <project> [n] --json
+   ```
+   Then report the undo. Never hide a failed mutation.
+6. Commit only the files belonging to the assigned task when the surrounding workflow asks for commits. Commit messages must name the task.
+
+## Output format
+
+Return:
+
+- command batch applied and journal IDs;
+- files changed;
+- verification command results, including remaining errors/warnings;
+- any operation that could not be represented as a PCBai command.
+
+## Stop conditions
+
+Stop if the request is ambiguous, lacks a footprint/ref/net, requires an unsupported command type or a `not_implemented` capability, or verification shows new errors. Ask the manager/hardware role for a corrected change request.
+
+## Never
+
+- Never hand-edit S-expressions when a command exists.
+- If no tool exists, do not improvise a broad editor script. Make the minimal documented edit only after filing an issue in `.pcbai/PLAN.md`, then verify the file loads with `kicad-cli`.
+- Never change design intent, select parts, approve cost swaps, or sign gates.
+- Never use destructive git operations or hide journal entries.
