@@ -440,24 +440,27 @@ def parts_legacy(path: Path = typer.Argument(...), json_output: bool = JsonOpt) 
 
 
 @parts_app.command()
-def update(url: str = typer.Option("https://z2amiller.github.io/kicad-jlcpcb-tools", "--url", help="Published snapshot base URL."), variant: str = typer.Option("current-parts", "--variant", help="current-parts, all-parts, basic-preferred, or empty."), sha256: str | None = typer.Option(None), cache_dir: Path = typer.Option(Path("~/.cache/pcbai"), "--cache-dir"), force: bool = typer.Option(False), json_output: bool = JsonOpt) -> None:
+def update(url: str = typer.Option("https://z2amiller.github.io/kicad-jlcpcb-tools", "--url", help="Published snapshot base URL."), variant: str = typer.Option("current-parts", "--variant", help="current-parts, all-parts, basic-preferred, or empty."), sha256: str | None = typer.Option(None), cache_dir: Path | None = typer.Option(None, "--cache-dir", help="Snapshot cache directory; defaults to PCBAI_CACHE_DIR or the user cache."), force: bool = typer.Option(False), json_output: bool = JsonOpt) -> None:
     """Download, reassemble, and verify a parts-provider snapshot."""
 
     def work() -> dict[str, Any]:
+        from pcbai_core.parts.snapshot import default_cache_dir
+
+        cache_root = cache_dir.expanduser() if cache_dir else default_cache_dir()
         direct = url.startswith("file:") or url.lower().endswith((".sqlite", ".sqlite3", ".db"))
         if direct:
             from pcbai_core.parts.snapshot import SnapshotSpec, update_snapshot
 
             result = update_snapshot(
                 SnapshotSpec(url=url, sha256=sha256, filename="parts_snapshot.sqlite", description="direct snapshot URL"),
-                cache_dir=cache_dir.expanduser(),
+                cache_dir=cache_root,
                 force=force,
                 validate_rows=True,
             )
             result["variant"] = "direct"
             result["url"] = url
         else:
-            result = download_bouni_snapshot(cache_dir.expanduser(), force=force, sha256=sha256, base_url=url, variant=variant)
+            result = download_bouni_snapshot(cache_root, force=force, sha256=sha256, base_url=url, variant=variant)
         return {
             "snapshot": result["path"],
             "sha256": result["sha256"],
@@ -466,7 +469,7 @@ def update(url: str = typer.Option("https://z2amiller.github.io/kicad-jlcpcb-too
             "variant": result["variant"],
             "url": result["url"],
             "provenance": result["provenance"],
-            "cache_dir": cache_dir.expanduser(),
+            "cache_dir": cache_root,
             "published_at": result.get("published_at"),
         }
 
