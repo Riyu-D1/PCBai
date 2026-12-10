@@ -8,7 +8,7 @@
 # non-plated slot width 1.0 mm; minimum via 0.15 mm hole / 0.25 mm diameter;
 # via-to-via hole spacing 0.2 mm; pad hole spacing 0.45 mm; 2-layer
 # 1 oz PTH annular-ring absolute minimum 0.18 mm; copper clearance from routed
-# board edges 0.2 mm; silkscreen line width 0.15 mm;
+# board edges 0.2 mm; pad-to-silkscreen 0.15 mm; silkscreen line width 0.15 mm;
 # silkscreen text height 1.0 mm. JLC notes that 0.2 mm is the preferred minimum
 # via hole and that some smallest geometries can cost more; these rules encode
 # manufacturability minimums, not recommended design targets.
@@ -16,11 +16,6 @@
 # Note: kicad-cli applies custom rules only when the board project has a
 # same-named .kicad_dru file; copy or rename this file for manual review.
 (version 1)
-
-# JLC also publishes pad-to-silkscreen 0.15 mm. KiCad's silk_clearance
-# constraint is silkscreen-to-silkscreen, so encoding that JLC value there
-# would create false violations between unrelated legends. That capability is
-# therefore documented here but intentionally not encoded as a custom rule.
 
 (rule jlcpcb_min_clearance
   (constraint clearance (min 0.10mm)))
@@ -74,6 +69,12 @@
 (rule jlcpcb_edge_clearance_copper
   (constraint edge_clearance (min 0.2mm)))
 
+
+(rule jlcpcb_silk_clearance
+  # KiCad applies this both to solder-mask openings and to neighboring
+  # silkscreen. PCBai accepts the extra legend-to-legend strictness as a
+  # conservative readability constraint; generated boards must satisfy both.
+  (constraint silk_clearance (min 0.15mm)))
 
 (rule jlcpcb_silk_text_height_front
   (layer F.Silkscreen)
