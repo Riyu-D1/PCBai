@@ -28,6 +28,7 @@ from pcbai_core.fab.threed import footprint_model_report
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
 from pcbai_core.kicad.project import (
+    ProjectError,
     init_project,
     open_project,
     project_file_stems,
@@ -178,12 +179,19 @@ def list_registered_projects() -> list[dict[str, Any]]:
 
 
 def project_from_key(key: str) -> Project:
+    first_error: ProjectError | None = None
     for entry in load_registry():
         if key in {entry.get("id"), entry.get("name"), entry.get("path")}:
-            return project(str(entry.get("open_path") or entry["path"]))
+            try:
+                return project(str(entry.get("open_path") or entry["path"]))
+            except ProjectError as exc:
+                if first_error is None:
+                    first_error = exc
     candidate = Path(key).expanduser()
     if candidate.exists():
         return project(candidate)
+    if first_error is not None:
+        raise first_error
     raise FileNotFoundError(f"unknown or unopened project: {key}")
 
 
