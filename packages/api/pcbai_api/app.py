@@ -492,13 +492,16 @@ def get_registered_schematic(key: str) -> FileResponse:
 @app.get("/projects/{key}/schematic/files")
 def get_registered_schematic_files(key: str) -> JSONResponse:
     def work() -> dict[str, Any]:
-        root = project_from_key(key).sch_path
-        return {
-            "files": [
-                {"name": path.name, "content": path.read_text(encoding="utf-8")}
-                for path in schematic_hierarchy_files(root)
-            ]
-        }
+        project = project_from_key(key)
+        project_root = project.path.resolve()
+        files = []
+        for path in schematic_hierarchy_files(project.sch_path):
+            try:
+                path.resolve().relative_to(project_root)
+            except ValueError:
+                continue
+            files.append({"name": path.name, "content": path.read_text(encoding="utf-8")})
+        return {"files": files}
 
     return respond(work)
 

@@ -242,12 +242,12 @@ def schematic_hierarchy_files(sch_path: Path) -> list[Path]:
         resolved = path.resolve()
         if resolved in seen or not resolved.exists():
             return
-        seen.add(resolved)
-        out.append(resolved)
         try:
             root = root_node(resolved)
         except Exception:
             return
+        seen.add(resolved)
+        out.append(resolved)
         for sheet in children(root, "sheet"):
             filename = property_value(sheet, "Sheetfile")
             if filename:
