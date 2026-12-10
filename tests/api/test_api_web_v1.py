@@ -68,6 +68,20 @@ def test_commands_apply_and_undo_through_api(tmp_path: Path, monkeypatch) -> Non
     assert [entry["command"]["type"] for entry in journal] == ["set_value", "undo"]
 
 
+def test_duplicate_registered_project_names_are_rejected_as_ambiguous(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    assert client.post("/projects", params={"path": str(first), "name": "demo"}, headers=auth()).status_code == 200
+    assert client.post("/projects", params={"path": str(second), "name": "demo"}, headers=auth()).status_code == 200
+
+    response = client.get("/projects/demo", headers=auth())
+
+    assert response.status_code == 400
+    assert "ambiguous" in response.json()["error"]["message"]
+    assert "id" in response.json()["error"]["message"]
+
+
 def test_commands_reject_multi_project_directories_instead_of_editing_wrong_board(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     project = tmp_path / "demo"

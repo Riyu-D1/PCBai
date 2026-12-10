@@ -231,14 +231,24 @@ def list_registered_projects() -> list[dict[str, Any]]:
 
 
 def project_from_key(key: str) -> Project:
-    first_error: ProjectError | None = None
+    direct_matches = []
+    name_matches = []
     for entry in load_registry():
-        if key in {entry.get("id"), entry.get("name"), entry.get("path")}:
-            try:
-                return project(str(entry.get("open_path") or entry["path"]))
-            except ProjectError as exc:
-                if first_error is None:
-                    first_error = exc
+        if key in {entry.get("id"), entry.get("path")}:
+            direct_matches.append(entry)
+        elif key == entry.get("name"):
+            name_matches.append(entry)
+    matches = direct_matches or name_matches
+    ids = {entry.get("id") for entry in matches}
+    if len(ids) > 1:
+        raise ValueError(f"project key is ambiguous; use the unique project id instead of the display name: {key}")
+    first_error: ProjectError | None = None
+    for entry in matches:
+        try:
+            return project(str(entry.get("open_path") or entry["path"]))
+        except ProjectError as exc:
+            if first_error is None:
+                first_error = exc
     candidate = Path(key).expanduser()
     if candidate.exists():
         return project(candidate)
