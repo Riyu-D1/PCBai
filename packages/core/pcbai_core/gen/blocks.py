@@ -392,6 +392,9 @@ def _swd_uart_header(bid: str, params: dict[str, Any]) -> BlockExpansion:
 
 def _mounting_holes(bid: str, params: dict[str, Any]) -> BlockExpansion:
     count = int(params.get("count", 4))
+    diameter = float(params.get("diameter_mm", 3.2))
+    if abs(diameter - 3.2) > 1e-9:
+        raise ValueError(f"mounting_holes {bid}: only the tested 3.2 mm M3 footprint is supported, got {diameter:g} mm")
     if count < 1 or count > 12:
         raise ValueError(f"mounting_holes {bid}: count {count} out of range 1..12")
     comps = [
