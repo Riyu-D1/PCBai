@@ -694,3 +694,33 @@ def test_add_component_resolves_kicad_configured_path_variable(project_dir, monk
 
     apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
     assert (project_dir / "custom.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+
+
+def test_add_component_prefers_newest_kicad_configured_path_variable(project_dir, monkeypatch, tmp_path):
+    fake_home = tmp_path / "home"
+    for version, value in [("9.0", str(tmp_path / "wrong")), ("10.0", str(project_dir))]:
+        config = fake_home / ".config" / "kicad" / version / "kicad_common.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"environment": {"vars": {"PCBAI_CONFIG_FP_ROOT": value}}}), encoding="utf-8")
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("KICAD_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("PCBAI_CONFIG_FP_ROOT", raising=False)
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_CONFIG_FP_ROOT}/custom.pretty") (options "") (descr "Configured variable")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert (project_dir / "custom.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+
+
+def test_add_component_honors_kicad_config_home(project_dir, monkeypatch, tmp_path):
+    config_home = tmp_path / "kicad-config"
+    config = config_home / "10.0" / "kicad_common.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"environment": {"vars": {"PCBAI_CONFIG_HOME_FP_ROOT": str(project_dir)}}}), encoding="utf-8")
+    monkeypatch.setenv("KICAD_CONFIG_HOME", str(config_home))
+    monkeypatch.delenv("PCBAI_CONFIG_HOME_FP_ROOT", raising=False)
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_CONFIG_HOME_FP_ROOT}/custom.pretty") (options "") (descr "Configured variable")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert (project_dir / "custom.pretty" / "R_0603_1608Metric.kicad_mod").exists()

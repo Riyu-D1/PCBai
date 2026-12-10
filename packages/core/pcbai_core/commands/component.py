@@ -64,14 +64,23 @@ def _fp_table_pcbai_entry(table: Path) -> list[Node] | None:
 def _configured_kicad_path_variables() -> dict[str, str]:
     """Read user-defined KiCad path variables without inventing defaults."""
     home = Path.home()
-    if os.name == "nt":
+    if os.environ.get("KICAD_CONFIG_HOME"):
+        config_root = Path(os.environ["KICAD_CONFIG_HOME"])
+    elif os.name == "nt":
         config_root = Path(os.environ.get("APPDATA", str(home / "AppData" / "Roaming"))) / "kicad"
     elif os.uname().sysname == "Darwin":
         config_root = home / "Library" / "Preferences" / "kicad"
     else:
         config_root = Path(os.environ.get("XDG_CONFIG_HOME", str(home / ".config"))) / "kicad"
+
+    def version_key(config: Path) -> tuple[int, ...]:
+        try:
+            return tuple(int(part) for part in config.parent.name.split("."))
+        except ValueError:
+            return (0,)
+
     variables: dict[str, str] = {}
-    for config in sorted(config_root.glob("*/kicad_common.json"), reverse=True):
+    for config in sorted(config_root.glob("*/kicad_common.json"), key=version_key, reverse=True):
         try:
             data = json.loads(config.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
