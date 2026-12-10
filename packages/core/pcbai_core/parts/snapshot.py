@@ -329,12 +329,15 @@ BOUNI_VARIANT_MIN_ROWS = {"current-parts": MIN_SNAPSHOT_ROWS, "all-parts": MIN_S
 DEFAULT_BOUNI_VARIANT = "current-parts"
 
 
-def _download_to_file(url: str, dest: Path) -> None:
+def _download_to_file(url: str, dest: Path) -> str | None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".tmp")
     with urllib.request.urlopen(url, timeout=120) as response, tmp.open("wb") as out:
         shutil.copyfileobj(response, out)
+        last_modified_value = response.headers.get("Last-Modified")
+        last_modified = str(last_modified_value) if last_modified_value else None
     tmp.replace(dest)
+    return last_modified
 
 
 def combine_split_zip_chunks(chunk_paths: list[Path], output_zip: Path) -> Path:
@@ -398,6 +401,7 @@ def download_bouni_snapshot(
     work = cache_root / key
     output = work / filename
     row_count: int | None = None
+    published_at: str | None = None
 
     def validate_database(path: Path) -> int | None:
         if not validate_rows:
@@ -422,7 +426,8 @@ def download_bouni_snapshot(
         chunks = []
         for index in range(1, chunk_count + 1):
             chunk = work / f"{archive_name}.{index:03d}"
-            _download_to_file(f"{base_url.rstrip('/')}/{archive_name}.{index:03d}", chunk)
+            last_modified = _download_to_file(f"{base_url.rstrip('/')}/{archive_name}.{index:03d}", chunk)
+            published_at = published_at or last_modified
             chunks.append(chunk)
         combined = combine_split_zip_chunks(chunks, work / archive_name)
         candidate = work / f"{filename}.candidate"
@@ -443,14 +448,17 @@ def download_bouni_snapshot(
         digest,
         row_count,
         fetched_at=_existing_fetch_time(cache_root, output, digest) if output.exists() and not force else None,
+        published_at=published_at,
     )
     return {
         "path": str(output),
         "sha256": digest,
+        "size_bytes": output.stat().st_size,
         "row_count": row_count,
         "provenance": str(provenance),
         "url": base_url,
         "variant": variant,
+        "published_at": (read_provenance(cache_root) or {}).get("published_at"),
     }
 
 
@@ -474,6 +482,7 @@ def write_provenance(
     sha256: str,
     row_count: int | None = None,
     fetched_at: str | None = None,
+    published_at: str | None = None,
 ) -> Path:
     """Record provenance for a downloaded snapshot next to the cache.
 
@@ -483,14 +492,25 @@ def write_provenance(
     """
     from datetime import datetime, timezone
 
+    existing = read_provenance(cache_dir)
+    if (
+        published_at is None
+        and existing
+        and str(existing.get("path")) == str(path)
+        and str(existing.get("sha256")) == sha256
+    ):
+        published_at = existing.get("published_at")
+
     record = {
         "url": spec.url,
         "filename": spec.filename,
         "description": spec.description,
         "path": str(path),
         "sha256": sha256,
+        "size_bytes": path.stat().st_size if path.exists() else None,
         "fetched_at": fetched_at or datetime.now(timezone.utc).isoformat(),
         "row_count": row_count,
+        "published_at": published_at,
         "note": (
             "supplier data as captured by the snapshot publisher at snapshot time; "
             "not live stock or pricing"
@@ -517,13 +537,60 @@ def snapshot_age_days(cache_dir: str | Path) -> float | None:
     from datetime import datetime, timezone
 
     record = read_provenance(cache_dir)
-    if not record or not record.get("fetched_at"):
+    if not record:
+        return None
+    date_text = snapshot_date_from_provenance(record)
+    if not date_text:
         return None
     try:
-        fetched = datetime.fromisoformat(str(record["fetched_at"]).replace("Z", "+00:00"))
+        snapshot_time = datetime.fromisoformat(str(date_text).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return (datetime.now(timezone.utc) - fetched).total_seconds() / 86400.0
+    if snapshot_time.tzinfo is None:
+        snapshot_time = snapshot_time.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - snapshot_time).total_seconds() / 86400.0
+
+
+def snapshot_date_from_provenance(record: dict[str, Any] | None) -> str | None:
+    """Best available supplier-data date in YYYY-MM-DD form."""
+    if not record:
+        return None
+    value = record.get("published_at") or record.get("fetched_at")
+    if not value:
+        return None
+    text = str(value)
+    try:
+        from email.utils import parsedate_to_datetime
+
+        parsed = parsedate_to_datetime(text)
+        return parsed.date().isoformat()
+    except (TypeError, ValueError):
+        pass
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).date().isoformat()
+    except ValueError:
+        return text[:10]
+
+
+def default_snapshot_provider(
+    cache_dir: str | Path | None = None,
+    auto_download: bool = False,
+    variant: str = DEFAULT_BOUNI_VARIANT,
+) -> SnapshotPartsProvider:
+    """Use the cached dated snapshot, optionally bootstrapping it on first use."""
+    cache_root = Path(cache_dir) if cache_dir else default_cache_dir()
+    record = read_provenance(cache_root)
+    path = Path(str(record.get("path", ""))).expanduser() if record else None
+    if path is not None and path.exists():
+        return SnapshotPartsProvider(path, snapshot_date_from_provenance(record))
+    if not auto_download:
+        raise ValueError(
+            "no dated parts snapshot is cached; run `pcbai parts update` first "
+            "or allow the first-run download"
+        )
+    result = download_bouni_snapshot(cache_root, variant=variant)
+    record = read_provenance(cache_root)
+    return SnapshotPartsProvider(result["path"], snapshot_date_from_provenance(record))
 
 
 def update_snapshot(
@@ -560,6 +627,8 @@ def update_snapshot(
     return {
         "path": str(path),
         "sha256": digest,
+        "size_bytes": path.stat().st_size,
         "row_count": row_count,
         "provenance": str(provenance),
+        "published_at": (read_provenance(cache_dir) or {}).get("published_at"),
     }

@@ -469,3 +469,69 @@ def test_generate_pin1_removes_stale_svg_cards(tmp_path):
 
     assert not stale.exists()
 
+
+
+def test_default_snapshot_provider_bootstraps_first_run_and_uses_publish_date(tmp_path, monkeypatch):
+    from pcbai_core.parts.snapshot import default_snapshot_provider
+
+    cache = tmp_path / "cache"
+    db = tmp_path / "snapshot.sqlite"
+    make_snapshot_db(db, MIN_SNAPSHOT_ROWS)
+
+    def fake_download(cache_root, variant="current-parts", **kwargs):
+        write_provenance(
+            cache_root,
+            SnapshotSpec(url="https://snapshot.invalid/base", filename="snapshot.sqlite"),
+            db,
+            sha256_file(db),
+            row_count=MIN_SNAPSHOT_ROWS,
+            published_at="Wed, 03 Dec 2026 04:05:06 GMT",
+        )
+        return {"path": str(db)}
+
+    monkeypatch.setattr("pcbai_core.parts.snapshot.download_bouni_snapshot", fake_download)
+    with pytest.raises(ValueError, match="pcbai parts update"):
+        default_snapshot_provider(cache, auto_download=False)
+
+    provider = default_snapshot_provider(cache, auto_download=True)
+
+    assert provider.name == "snapshot-sqlite"
+    assert provider.snapshot_date == "2026-12-03"
+    assert provider.db_path == db
+
+
+def test_default_snapshot_provider_reuses_cached_provenance_without_download(tmp_path):
+    from pcbai_core.parts.snapshot import default_snapshot_provider
+
+    cache = tmp_path / "cache"
+    db = tmp_path / "snapshot.sqlite"
+    make_snapshot_db(db, MIN_SNAPSHOT_ROWS)
+    write_provenance(
+        cache,
+        SnapshotSpec(url="https://snapshot.invalid/base", filename="snapshot.sqlite"),
+        db,
+        sha256_file(db),
+        row_count=MIN_SNAPSHOT_ROWS,
+        fetched_at="2026-12-01T10:00:00+00:00",
+    )
+
+    provider = default_snapshot_provider(cache, auto_download=False)
+
+    assert provider.db_path == db
+    assert provider.snapshot_date == "2026-12-01"
+
+
+def test_rewrite_provenance_preserves_publish_date_for_same_snapshot(tmp_path):
+    cache = tmp_path / "cache"
+    db = tmp_path / "snapshot.sqlite"
+    make_snapshot_db(db, MIN_SNAPSHOT_ROWS)
+    digest = sha256_file(db)
+    spec = SnapshotSpec(url="https://snapshot.invalid/base", filename="snapshot.sqlite")
+    write_provenance(cache, spec, db, digest, row_count=MIN_SNAPSHOT_ROWS, published_at="Wed, 03 Dec 2026 04:05:06 GMT")
+
+    write_provenance(cache, spec, db, digest, row_count=MIN_SNAPSHOT_ROWS)
+
+    record = read_provenance(cache)
+    assert record is not None
+    assert record["published_at"] == "Wed, 03 Dec 2026 04:05:06 GMT"
+    assert snapshot_age_days(cache) is not None

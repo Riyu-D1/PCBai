@@ -9,7 +9,7 @@ from typing import Any
 from .fixture import FixturePartsProvider
 from .jlc_api import JlcOpenApiClient
 from .provider import PartsProvider
-from .snapshot import SnapshotPartsProvider
+from .snapshot import SnapshotPartsProvider, default_snapshot_provider
 
 
 class PartsProviderError(RuntimeError):
@@ -23,7 +23,7 @@ def _provider_path(project_path: Path, raw_path: Any) -> Path:
     return path
 
 
-def provider_from_project(project: Any) -> PartsProvider:
+def provider_from_project(project: Any, auto_download_snapshot: bool = False) -> PartsProvider:
     """Select the parts provider configured by a project's pcbai.yaml.
 
     Supported local-first providers are fixture/snapshot SQLite databases. The
@@ -33,7 +33,7 @@ def provider_from_project(project: Any) -> PartsProvider:
     config = project.pcbai_yaml.get("parts") or {}
     if not isinstance(config, dict):
         raise PartsProviderError("project pcbai.yaml parts section must be an object")
-    provider_name = str(config.get("provider") or "fixture")
+    provider_name = str(config.get("provider") or "snapshot")
     raw_path = (
         config.get("database")
         or config.get("db_path")
@@ -50,9 +50,10 @@ def provider_from_project(project: Any) -> PartsProvider:
 
     if provider_name in {"snapshot", "snapshot-sqlite"}:
         if not raw_path:
-            raise PartsProviderError(
-                "the snapshot parts provider requires parts.database (or snapshot_db) in pcbai.yaml"
-            )
+            try:
+                return default_snapshot_provider(auto_download=auto_download_snapshot)
+            except ValueError as exc:
+                raise PartsProviderError(str(exc)) from exc
         return SnapshotPartsProvider(
             _provider_path(project.path, raw_path), config.get("snapshot_date")
         )
@@ -84,6 +85,6 @@ def provider_from_environment() -> PartsProvider:
     if snapshot:
         return SnapshotPartsProvider(Path(snapshot).expanduser())
     raise PartsProviderError(
-        "no parts provider configured; set PCBAI_PARTS_SNAPSHOT to a downloaded sqlite snapshot "
-        "or PCBAI_PARTS_FIXTURE for labelled fixture data"
+        "no explicit environment parts provider configured; project configuration or the default "
+        "snapshot cache may still provide one"
     )
