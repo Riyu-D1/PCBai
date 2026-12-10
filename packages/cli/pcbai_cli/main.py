@@ -654,7 +654,7 @@ def interactive_bom(path: Path = PathArg, output_dir: Path | None = typer.Option
 
 @events_app.command(name="add")
 def events_add(event: str = typer.Argument(...), path: Path = PathArg, note: str = typer.Option(..., "--note"), json_output: bool = JsonOpt) -> None:
-    """Record that a human confirmed ordered/received/powered/working in reality."""
+    """Record that a human confirmed a hardware or fab-preview event in reality."""
 
     def work() -> dict[str, Any]:
         project = project_at(path)

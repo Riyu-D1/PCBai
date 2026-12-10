@@ -242,6 +242,11 @@ def test_events_add_writes_yaml_and_project_readme(tmp_path: Path) -> None:
     assert readme.index("powered — first power applied by human") < readme.index("## Later section")
     assert "Keep me last." in readme
 
+    preview = runner.invoke(app, ["events", "add", "dfm_preview_checked", str(project), "--note", "JLCPCB preview accepted files; no payment or order", "--json"])
+    assert preview.exit_code == 0, preview.output
+    assert payload(preview)["data"]["event"]["type"] == "dfm_preview_checked"
+    assert len(yaml.safe_load((project / "pcbai.yaml").read_text(encoding="utf-8"))["events"]) == 3
+
     invalid = runner.invoke(app, ["events", "add", "works", str(project), "--note", "wrong wording", "--json"])
     assert invalid.exit_code == 1
     assert payload(invalid)["error"]["code"] == "invalid_arguments"
