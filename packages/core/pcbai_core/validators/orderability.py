@@ -60,6 +60,10 @@ def orientation_checks_for_bom(
     from pcbai_core.fab.project import correction_for_footprint
 
     checks: list[OrientationCheck] = []
+    footprint_identities: dict[str, set[str]] = {}
+    for line in bom:
+        identity = line.lcsc or line.value
+        footprint_identities.setdefault(line.footprint.split(":")[-1], set()).add(identity)
     for line in bom:
         ref0 = line.designators[0] if line.designators else ""
         comp = graph.components.get(ref0)
@@ -77,7 +81,7 @@ def orientation_checks_for_bom(
                 source=rule.source if rule else "",
                 verified_by=rule.verified_by if rule else "",
                 verified_at=rule.verified_at if rule else "",
-                visual_check_required=status != "verified",
+                visual_check_required=status != "verified" or len(footprint_identities.get(footprint, set())) > 1,
             )
         )
     return checks
@@ -102,6 +106,10 @@ def check_orderability(
     corrections = rotation_corrections or {}
     states = rotation_states or {}
     needed_multiple = boards * (1 + margin)
+    footprint_identities: dict[str, set[str]] = {}
+    for line in bom:
+        identity = line.lcsc or line.value
+        footprint_identities.setdefault(line.footprint.split(":")[-1], set()).add(identity)
 
     # Components that should be in the BOM but never made it into a line.
     grouped_refs = {ref for line in bom for ref in line.designators}
@@ -240,7 +248,8 @@ def check_orderability(
 
         if is_polarized(line):
             line_states = [states.get(ref, "community" if ref in corrections else "none") for ref in line.designators]
-            if line_states and all(state == "verified" for state in line_states):
+            shared_footprint = len(footprint_identities.get(line.footprint.split(":")[-1], set())) > 1
+            if line_states and all(state == "verified" for state in line_states) and not shared_footprint:
                 continue
             correction_known = any(ref in corrections for ref in line.designators)
             state_text = "community (unverified)" if correction_known else "none"
