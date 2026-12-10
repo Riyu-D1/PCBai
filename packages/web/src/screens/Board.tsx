@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useProject } from "../App";
 import { api } from "../api/client";
 import type { DesignGraph } from "../api/types";
 import KiCanvasEmbed from "../components/KiCanvasEmbed";
+import OpenInKiCad from "../components/OpenInKiCad";
 import { Async, EmptyState } from "../components/states";
 import { useProjectEvents } from "../useProjectEvents";
 
@@ -11,6 +13,7 @@ type BoardCommand = { type: string; params: Record<string, unknown> };
 export default function Board() {
   const project = useProject();
   const eventVersion = useProjectEvents(project);
+  const [searchParams] = useSearchParams();
   const graphRef = useRef<DesignGraph | null>(null);
   const selectionVersionRef = useRef(0);
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
@@ -169,8 +172,17 @@ export default function Board() {
               graphRef.current = graph;
               const placements = Object.values(graph.placements).sort((a, b) => a.ref.localeCompare(b.ref));
               const selected = selectedRef ? graph.placements[selectedRef] : undefined;
+              const requestedNet = searchParams.get("net");
+              const net = requestedNet ? graph.nets[requestedNet] : undefined;
               return (
                 <div>
+                  <OpenInKiCad kind="board" />
+                  {requestedNet && (
+                    <div className="card" data-testid="net-find-result">
+                      <strong>Net {requestedNet}</strong>
+                      {net ? <p className="muted">{net.pins.length} pins: {net.pins.slice(0, 10).map((pin) => `${pin.component_ref}.${pin.number}`).join(", ")}{net.pins.length > 10 ? "…" : ""}</p> : <p className="muted">No exact net match in the design graph.</p>}
+                    </div>
+                  )}
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <h2>Placements</h2>
                     <div className="button-row" style={{ margin: 0 }}>

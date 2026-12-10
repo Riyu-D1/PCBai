@@ -197,6 +197,24 @@ export const api = {
       `/projects/${encodeURIComponent(name)}/visual-checks`,
       { method: "POST", body: JSON.stringify({ ref, status }) },
     ),
+  getLibraryComponents: (name: string) =>
+    request<Array<{
+      lib_id: string;
+      value: string;
+      footprint: string;
+      prefix: string;
+      lcsc: string | null;
+      mpn: string | null;
+      datasheet: string | null;
+      dnp: boolean;
+      placement: string;
+      source_blocks: string[];
+    }>>(`/projects/${encodeURIComponent(name)}/library/components`),
+  addLcscComponent: (name: string, payload: { ref: string; lcsc: string; value?: string; x?: number; y?: number }) =>
+    request<{ ref: string; lcsc: string; lib_id: string; footprint: string; imported: boolean; note: string }>(
+      `/projects/${encodeURIComponent(name)}/components/add-lcsc`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
   searchParts: (name: string, query: string, packageName?: string) =>
     request<import("./types").Part[]>(
       `/projects/${encodeURIComponent(name)}/parts/search?q=${encodeURIComponent(query)}${packageName ? `&package=${encodeURIComponent(packageName)}` : ""}`,
