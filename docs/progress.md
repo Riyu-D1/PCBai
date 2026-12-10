@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-10 19:36 UTC
+Last updated: 2026-12-10 21:20 UTC
 
 Legend:
 
@@ -150,6 +150,35 @@ Legend:
 - [x] Human-recorded hardware events are implemented as the only supported source of ordered/received/powered/working claims. `pcbai events add ordered|received|powered|working <project> --note ...` writes the event into `pcbai.yaml` with `recorded_by: human` and appends it under `## Hardware events` in the project README. Positive validation used a temporary copy only, with the note `validation copy only; no physical order was placed`; command output was `ok: true` and both files contained the event. Agent instructions explicitly prohibit running these commands unless the user confirms the physical event already happened.
 - [x] Full local validation after the printable-report fix: `python3 -m pytest -q` → **520 passed, 1 skipped, 2 warnings** in 215.56 s; `python3 -m ruff check .` → **passed**; `mypy` across core/CLI/MCP/API → **clean, 68 source files**; `cd packages/web && pnpm test` → **21 passed**; `cd packages/web && pnpm build` → **passed** with the existing Vite chunk-size warning.
 - [~] B5 is software/file validation only. The positive release validation did not order a board, sign a real gate, contact JLCPCB, or prove hardware. The temporary `ordered` event was explicitly labelled validation-only and was not written to any committed example.
+
+## Part C product UI
+
+- [x] The design system is documented in `docs/design/system.md` and implemented as one tokenized styling approach in `packages/web/src/index.css` plus the internal primitives in `packages/web/src/ui/` (`Button`, `Card`, `PageHeader`, `Pill`, `StateBlock`, form controls, and formatting helpers). ADR 0019 records the decision not to add Tailwind/Radix as a parallel styling system; native controls remain, but they are token-styled rather than browser-default. Light/dark contrast pairs documented in the design system all meet WCAG AA 4.5:1.
+- [x] The product information architecture is implemented: left project rail, project switcher, command palette, Overview/Schematic/Board/3D/Parts/Gate/Agents/Journal/Settings/Fab-review navigation, top-bar project/KiCad/git/gate state, Undo/Run-DRC/Run-gate actions, viewport-filling viewer routes, and right-side inspectors. Viewer layout regressions found in screenshots were fixed: KiCanvas columns no longer collapse controls, and the Three.js canvas now resizes to the real host instead of remaining a fixed 800×480 rectangle.
+- [x] First-run onboarding and local serving are implemented. Projects shows Open/New/Examples with the three-step flow; `pcbai serve` prints one local `/app/?token=...` URL when the web build exists. FastAPI serves the static shell without exposing project APIs: manual verification returned `/health` **200**, `/app/` **200**, `/` **200**, a built asset **200**, and unauthenticated `/projects` **401**. The query token is moved into local storage and removed from the URL by `AuthGate`; uvicorn access logs are disabled because URLs can initially carry the token.
+- [x] User-facing screens use designed empty/loading/error states, formatted numbers/dates, exact timestamps in tooltips where humanised, and no raw JSON. Project paths are not primary card content; Overview/Projects show names or basenames with the path only in a tooltip/Settings, and the KiCad path card hides the absolute path behind an explicit reveal/copy affordance. DRC status messages no longer print absolute report paths into cards/toasts.
+- [x] Keyboard/accessibility smoke validation ran in a real Chromium page: the first twelve Tab stops reached branded/navigational controls with visible 2–3 px focus outlines, and Ctrl+K opened then Escape closed the labelled command palette. Result: `focus visible pass`, `command palette keyboard pass`. The command shortcut label is platform-aware (`Ctrl+K` here rather than a hard-coded macOS glyph).
+- [x] The SSE project-event stream now writes heartbeat comments and checks client disconnection. Before this fix, closed browser tabs could leave one one-second polling task per opened project alive indefinitely because an idle stream never wrote again. Manual stream verification used `timeout 12 curl -N .../projects/esp32s3-usbc-breakout/events`; output included `event: connected` and `: heartbeat` before the intentional timeout exit **124**.
+- [x] Final capture command run on 2026-12-10:
+
+  ```bash
+  cd packages/web
+  PCBAI_API_TOKEN=screenshot-token node scripts/capture.mjs
+  ```
+
+  Result, exit 0: all eleven screens captured in light and dark at 1440×900 (`web-light-01` through `web-dark-11`) plus `new-board-flow.webm` (**25.96 s**). The frames were reviewed after capture: the flow shows New board/spec generation, the generated board viewer loading, top-bar KiCad/git/gate state resolving to `missing`, and the Gate empty state. PNGs are committed under `docs/screenshots/`; the WebM remains local evidence and is intentionally ignored.
+- [x] GUI validation commands rerun after the Part C fixes:
+
+  ```bash
+  node scripts/validate-new-board.mjs
+  node scripts/validate-web-edit.mjs
+  node scripts/validate-viewer-interactions.mjs
+  node scripts/validate-agents-screen.mjs
+  ```
+
+  Results, all exit 0: `new board flow passed`; `web edit validation passed`; all 17 viewer interaction checks passed; Agents navigation/PLAN/questions/actor grouping/brief copy passed. The validation scripts were updated for intentional product copy changes and to scope inspector `Undo`/value selectors so they do not confuse top-bar or component-add controls with inspector controls.
+- [x] Final Part C validation on this branch: `python3 -m pytest tests -q` → **529 passed, 1 skipped, 2 warnings** in 219.13 s; `python3 -m ruff check packages tests` → **passed**; `python3 -m mypy packages` → **clean, 68 source files**; `cd packages/web && pnpm test` → **21 passed**; `cd packages/web && pnpm build` → **passed** with the existing Vite chunk-size warning.
+- [~] The screenshots are truthful local-product evidence using the committed example and snapshot/fixture-backed services available in this environment. They are not evidence of human-approved design quality, ordering, fabrication acceptance, or working hardware. KiCanvas's canvas internals keep their own rendering colors/interactions; the surrounding product shell is tokenized.
 
 ## Merge state
 
