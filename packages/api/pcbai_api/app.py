@@ -499,6 +499,7 @@ def kicanvas_schematic_content(path: Path) -> str:
     if not parsed or not isinstance(parsed[0], list):
         return path.read_text(encoding="utf-8")
     root = parsed[0]
+    changed = False
     for sheet in children(root, "sheet"):
         uuid_node = first_child(sheet, "uuid")
         if uuid_node is None or len(uuid_node) < 2:
@@ -514,6 +515,9 @@ def kicanvas_schematic_content(path: Path) -> str:
                     if value.endswith(suffix):
                         parent = value[: -len(suffix)] or "/"
                         path_node[1] = SAtom(parent, quoted=True)
+                        changed = True
+    if not changed:
+        return path.read_text(encoding="utf-8")
     return write_node(root) + "\n"
 
 
