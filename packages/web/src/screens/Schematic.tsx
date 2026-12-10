@@ -67,9 +67,20 @@ export default function Schematic() {
 
   async function refreshComponent(ref: string | null) {
     if (!project || !ref) return;
+    const drafts = { value, footprint, lcsc, dnp };
+    const dirty = {
+      value: value !== originalValue,
+      footprint: footprint !== originalFootprint,
+      lcsc: lcsc !== originalLcsc,
+      dnp: dnp !== originalDnp,
+    };
     const graph = await api.getGraph(project);
     graphRef.current = graph;
     populateComponent(ref, graph);
+    if (dirty.value) setValue(drafts.value);
+    if (dirty.footprint) setFootprint(drafts.footprint);
+    if (dirty.lcsc) setLcsc(drafts.lcsc);
+    if (dirty.dnp) setDnp(drafts.dnp);
   }
 
   async function applyCommands(commands: EditCommand[], success: string) {
