@@ -275,6 +275,16 @@ class GateStatus(str, Enum):
     signed_off = "signed_off"
 
 
+class RoutingMetrics(PCBaiModel):
+    vias: int = 0
+    segments: int = 0
+    track_length_mm: float = 0.0
+    longest_net: str = ""
+    longest_net_length_mm: float = 0.0
+    nets_on_both_layers: int = 0
+    unrouted_items: int = 0
+
+
 class GateReport(PCBaiModel):
     project: str
     generated_at: datetime = Field(default_factory=utcnow)
@@ -282,6 +292,7 @@ class GateReport(PCBaiModel):
     erc: Summary = Field(default_factory=Summary)
     drc: Summary = Field(default_factory=Summary)
     parity: Summary = Field(default_factory=Summary)
+    routing: RoutingMetrics = Field(default_factory=RoutingMetrics)
     dfm: list[Finding] = Field(default_factory=list)
     bom: list[BomLine] = Field(default_factory=list)
     unfitted: list[BomLine] = Field(default_factory=list)

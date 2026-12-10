@@ -6,6 +6,7 @@ board:
   - 30
   layers: 2
   shape: rect
+  stackup_preset: jlcpcb_2layer
 power:
   input: usbc_5v
   rails:
@@ -35,7 +36,6 @@ connections:
 constraints:
   fab: jlcpcb
   prefer_basic_parts: true
-
 parts:
   provider: fixture
   database: fixture-parts.sqlite
