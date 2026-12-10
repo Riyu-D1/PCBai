@@ -336,7 +336,10 @@ def run_gate(
         bom = fit_bom(graph, provider, boards=boards, margin=margin)
         for line in bom:
             if line.fit.status in {FitStatus.unfitted, FitStatus.mismatch, FitStatus.out_of_stock}:
-                line.alternatives = [part for part, _fit in alternatives_for_line(line, provider, limit=3)]
+                try:
+                    line.alternatives = [part for part, _fit in alternatives_for_line(line, provider, limit=3)]
+                except NotImplementedError as exc:
+                    line.fit.notes.append(f"alternative search unavailable: {exc}")
 
     total_cost: float | None = 0.0
     for line in bom:
