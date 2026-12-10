@@ -8,6 +8,7 @@ data the fit already produced, keeping its fixture/snapshot provenance.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from pcbai_core.models import (
     BomLine,
@@ -17,6 +18,7 @@ from pcbai_core.models import (
     FitStatus,
     LibraryType,
     Location,
+    OrientationCheck,
     Severity,
 )
 
@@ -43,6 +45,44 @@ def is_polarized(line: BomLine) -> bool:
     return bool(re.search(r"(SOT|SOIC|SOP|TSSOP|QFN|QFP|LQFP|SOD|SMA|SMB|SMC|TO-)", line.footprint, re.I))
 
 
+def orientation_checks_for_bom(
+    graph: DesignGraph,
+    bom: list[BomLine],
+    rules_path: str | Path | None = None,
+) -> list[OrientationCheck]:
+    """Describe rotation-correction evidence for every polarized BOM line.
+
+    ``verified`` means a named human recorded that exact footprint through
+    ``pcbai rotations verify``; ``community`` means an unverified community
+    pattern matched; ``none`` means no correction is on file. Only verified
+    corrections remove the required visual card.
+    """
+    from pcbai_core.fab.project import correction_for_footprint
+
+    checks: list[OrientationCheck] = []
+    for line in bom:
+        if not is_polarized(line):
+            continue
+        ref0 = line.designators[0] if line.designators else ""
+        comp = graph.components.get(ref0)
+        footprint = (comp.footprint if comp and comp.footprint else line.footprint).split(":")[-1]
+        rule = correction_for_footprint(footprint, rules_path) if footprint else None
+        status = "none" if rule is None else ("verified" if rule.verified else "community")
+        checks.append(
+            OrientationCheck(
+                designators=list(line.designators),
+                footprint=footprint,
+                correction_degrees=rule.rotation if rule else None,
+                correction_status=status,
+                source=rule.source if rule else "",
+                verified_by=rule.verified_by if rule else "",
+                verified_at=rule.verified_at if rule else "",
+                visual_check_required=status != "verified",
+            )
+        )
+    return checks
+
+
 def check_orderability(
     graph: DesignGraph,
     bom: list[BomLine],
@@ -50,6 +90,7 @@ def check_orderability(
     margin: float = 0.2,
     rotation_corrections: dict[str, float] | None = None,
     snapshot_age_days: float | None = None,
+    rotation_states: dict[str, str] | None = None,
 ) -> list[Finding]:
     """Validate that fitted BOM lines are actually orderable.
 
@@ -59,6 +100,7 @@ def check_orderability(
     """
     findings: list[Finding] = []
     corrections = rotation_corrections or {}
+    states = rotation_states or {}
     needed_multiple = boards * (1 + margin)
 
     # Components that should be in the BOM but never made it into a line.
@@ -197,26 +239,24 @@ def check_orderability(
             )
 
         if is_polarized(line):
+            line_states = [states.get(ref, "community" if ref in corrections else "none") for ref in line.designators]
+            if line_states and all(state == "verified" for state in line_states):
+                continue
             correction_known = any(ref in corrections for ref in line.designators)
-            severity = Severity.warning if not correction_known else Severity.info
+            state_text = "community (unverified)" if correction_known else "none"
             findings.append(
                 Finding(
-                    severity=severity,
+                    severity=Severity.info if correction_known else Severity.warning,
                     rule="orderability_pin1_visual_check",
                     message=(
                         f"{ref0} ({line.value}) is polarized or an IC; a human must visually "
                         "verify pin-1/orientation against the JLCPCB assembly preview before "
-                        "ordering"
-                        + (
-                            ""
-                            if correction_known
-                            else " — no rotation correction is on file for this footprint"
-                        )
+                        f"ordering — rotation correction: {state_text}"
                     ),
                     location=loc,
                     evidence=evidence
                     + [Evidence(kind="artifact", uri_or_text="pin1-visual-check artifacts")],
-                    fix_hint="review the generated pin-1 artifacts; record verified rotations in rules/rotations.csv",
+                    fix_hint="review the generated pin-1 artifacts; record verified rotations with pcbai rotations verify",
                 )
             )
 

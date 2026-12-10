@@ -45,6 +45,7 @@ class Pin1IndexEntry(TypedDict):
     lcsc: str | None
     svg: str
     rotation_correction_deg: float | None
+    correction_status: str
     pad_count: int
 
 
@@ -95,6 +96,7 @@ def render_pin1_svg(
     footprint: str,
     pads: list[PadGeometry],
     rotation_correction_deg: float | None = None,
+    correction_status: str = "none",
     lcsc: str | None = None,
 ) -> str:
     """Render a standalone SVG crop of one footprint with pad 1 highlighted."""
@@ -153,11 +155,12 @@ def render_pin1_svg(
             f'font-size="8" text-anchor="middle">{escape(str(pad["number"]))}</text>'
         )
     label_y = height_px - 8
-    correction = (
-        f"rotation correction {rotation_correction_deg:+.0f}°"
-        if rotation_correction_deg is not None
-        else "NO rotation correction on file — verify orientation visually"
-    )
+    if correction_status == "verified":
+        correction = f"rotation correction {rotation_correction_deg:+.0f}° — human verified"
+    elif correction_status == "community":
+        correction = f"rotation correction {rotation_correction_deg:+.0f}° — community, UNVERIFIED"
+    else:
+        correction = "NO rotation correction on file — verify orientation visually"
     parts.append(
         f'<text x="6" y="{label_y:.0f}" fill="#ffdd57" font-family="monospace" font-size="10">'
         f"red = pad/pin 1. {correction}</text>"
@@ -172,6 +175,7 @@ def generate_pin1_artifacts(
     bom: list[BomLine],
     output_dir: str | Path,
     rotation_corrections: dict[str, float] | None = None,
+    rotation_states: dict[str, str] | None = None,
 ) -> Pin1Artifacts:
     """Generate per-component pin-1 SVG crops plus an index.
 
@@ -182,6 +186,7 @@ def generate_pin1_artifacts(
     from pcbai_core.validators.orderability import is_polarized
 
     corrections = rotation_corrections or {}
+    states = rotation_states or {}
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -210,6 +215,7 @@ def generate_pin1_artifacts(
                 line.footprint,
                 pads,
                 rotation_correction_deg=corrections.get(ref),
+                correction_status=states.get(ref, "community" if ref in corrections else "none"),
                 lcsc=line.lcsc,
             )
             if not svg:
@@ -226,6 +232,7 @@ def generate_pin1_artifacts(
                     "lcsc": line.lcsc,
                     "svg": filename,
                     "rotation_correction_deg": corrections.get(ref),
+                    "correction_status": states.get(ref, "community" if ref in corrections else "none"),
                     "pad_count": len(pads),
                 }
             )
@@ -245,7 +252,8 @@ def generate_pin1_artifacts(
     lines = ["# Pin-1 visual check", "", warning, ""]
     for entry in index_entries:
         correction = entry["rotation_correction_deg"]
-        corr_text = f"{correction:+.0f}°" if correction is not None else "none on file"
+        state = entry["correction_status"]
+        corr_text = f"{correction:+.0f}° ({state}{' (unverified)' if state == 'community' else ''})" if correction is not None else "none on file"
         lines.append(
             f"- **{entry['ref']}** ({entry['value']}, {entry['footprint']}"
             + (f", LCSC {entry['lcsc']}" if entry["lcsc"] else "")

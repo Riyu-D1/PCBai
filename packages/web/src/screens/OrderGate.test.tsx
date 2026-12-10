@@ -8,7 +8,7 @@ vi.mock("../api/client", async () => {
   const actual = await vi.importActual("../api/client");
   return {
     ...actual,
-    api: { getGate: vi.fn(), getGateStatus: vi.fn(), signGate: vi.fn(), getProject: vi.fn(), saveVisualCheck: vi.fn() },
+    api: { getGate: vi.fn(), getGateStatus: vi.fn(), signGate: vi.fn(), getProject: vi.fn(), saveVisualCheck: vi.fn(), pin1Url: vi.fn(() => "/pin1.svg"), artifactUrl: vi.fn(() => "/artifact") },
   };
 });
 
@@ -26,6 +26,8 @@ const gateReport: GateReport = {
   drc: emptySummary(),
   parity: emptySummary(),
   dfm: [],
+  orderability: [],
+  orientation_checks: [],
   bom: [],
   unfitted: [],
   stock_ok: false,
@@ -70,5 +72,57 @@ describe("OrderGate screen", () => {
     expect(screen.getByText("Pin not connected")).toBeInTheDocument();
     expect(screen.getByText("Connect the pin")).toBeInTheDocument();
     expect(screen.getByTestId("signoff-button")).toBeDisabled();
+  });
+
+
+  it("shows visual cards only for community or missing rotation corrections", async () => {
+    const line = (designators: string[], value: string, footprint: string) => ({
+      designators,
+      value,
+      footprint,
+      lcsc: "C1",
+      qty: 1,
+      part: null,
+      fit: { status: "fitted" as const, package_match: true, pin_count_match: null, rotation_correction_deg: null, offset_mm: null, notes: [], evidence: [] },
+    });
+    vi.mocked(api.getGate).mockResolvedValue({
+      ...gateReport,
+      blocking: [],
+      status: "ready_for_signoff",
+      bom: [
+        line(["U1"], "AMS1117-3.3", "pcbai:SOT-223-3_TabPin2"),
+        line(["D1"], "LED_red", "pcbai:LED_0603_1608Metric"),
+      ],
+      orientation_checks: [
+        {
+          designators: ["U1"],
+          footprint: "SOT-223-3_TabPin2",
+          correction_degrees: 180,
+          correction_status: "verified",
+          source: "human",
+          verified_by: "Riyu",
+          verified_at: "2026-12-10T00:00:00Z",
+          visual_check_required: false,
+        },
+        {
+          designators: ["D1"],
+          footprint: "LED_0603_1608Metric",
+          correction_degrees: null,
+          correction_status: "none",
+          source: "",
+          verified_by: "",
+          verified_at: "",
+          visual_check_required: true,
+        },
+      ],
+    });
+    vi.mocked(api.getGateStatus).mockResolvedValue({ status: "ready_for_signoff", signed_off: false, invalidated_by: null });
+    vi.mocked(api.getProject).mockResolvedValue({ path: "demo", name: "demo", kicad_version: 10, sch_path: "", pcb_path: "", pro_path: "", pcbai_yaml: {} });
+
+    renderScreen();
+
+    await waitFor(() => expect(screen.getAllByTestId("pin1-card")).toHaveLength(1));
+    expect(screen.getAllByText(/D1/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/U1/)).not.toBeInTheDocument();
   });
 });

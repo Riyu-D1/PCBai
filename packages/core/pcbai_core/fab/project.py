@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import csv
+import math
 import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TypedDict
 
@@ -15,6 +18,114 @@ from pcbai_core.parts.provider import PartsProvider
 
 from .export import export_fabrication_files
 from .jlc import write_jlc_bom, write_jlc_cpl
+
+
+@dataclass(frozen=True)
+class RotationRule:
+    pattern: re.Pattern[str]
+    rotation: float
+    offset_x: float = 0.0
+    offset_y: float = 0.0
+    source: str = ""
+    verified: bool = False
+    verified_by: str = ""
+    verified_at: str = ""
+    row_number: int = 0
+
+
+def default_rotations_path() -> Path:
+    return Path(__file__).parents[4] / "rules" / "rotations.csv"
+
+
+def _truthy(value: str | None) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y"}
+
+
+def load_rotation_rules(rules_path: str | Path | None = None) -> list[RotationRule]:
+    """Load footprint-regex rotation corrections with provenance metadata.
+
+    Rows use ``Pattern,Rotation,Offset X,Offset Y,Source,Verified,Verified By,
+    Verified At``. Two-column legacy rows are still accepted and treated as
+    unverified local corrections. Missing files mean no corrections.
+    """
+    path = Path(rules_path) if rules_path else default_rotations_path()
+    if not path.exists():
+        return []
+    rules: list[RotationRule] = []
+    with path.open(newline="", encoding="utf-8") as fh:
+        for row_number, row in enumerate(csv.reader(fh), start=1):
+            if not row or row[0].strip().startswith("#") or row[0].strip().lower() == "pattern":
+                continue
+            if len(row) < 2:
+                continue
+            try:
+                rotation = float(row[1])
+                offset_x = float(row[2]) if len(row) > 2 and str(row[2]).strip() else 0.0
+                offset_y = float(row[3]) if len(row) > 3 and str(row[3]).strip() else 0.0
+            except ValueError:
+                continue
+            rules.append(
+                RotationRule(
+                    pattern=re.compile(row[0].strip(), re.I),
+                    rotation=rotation,
+                    offset_x=offset_x,
+                    offset_y=offset_y,
+                    source=row[4].strip() if len(row) > 4 else "local",
+                    verified=_truthy(row[5] if len(row) > 5 else None),
+                    verified_by=row[6].strip() if len(row) > 6 else "",
+                    verified_at=row[7].strip() if len(row) > 7 else "",
+                    row_number=row_number,
+                )
+            )
+    return rules
+
+
+def _exact_pattern(rule: RotationRule, footprint: str) -> bool:
+    return rule.pattern.pattern.lower() in {
+        f"^{re.escape(footprint).lower()}$",
+        f"^{footprint.lower()}$",
+    }
+
+
+def correction_for_footprint(footprint: str, rules_path: str | Path | None = None) -> RotationRule | None:
+    footprint_name = footprint.split(":")[-1]
+    matches = [rule for rule in load_rotation_rules(rules_path) if rule.pattern.search(footprint_name)]
+    if not matches:
+        return None
+    exact_verified = [rule for rule in matches if rule.verified and _exact_pattern(rule, footprint_name)]
+    if exact_verified:
+        return exact_verified[-1]
+    verified = [rule for rule in matches if rule.verified]
+    if verified:
+        return verified[0]
+    return matches[0]
+
+
+def record_verified_rotation(footprint: str, degrees: float, verified_by: str, rules_path: str | Path | None = None) -> RotationRule:
+    footprint = footprint.strip()
+    verified_by = verified_by.strip()
+    if not footprint:
+        raise ValueError("footprint must not be empty")
+    if not verified_by:
+        raise ValueError(" verifier name must not be empty")
+    if not math.isfinite(degrees):
+        raise ValueError("rotation degrees must be finite")
+    degrees = degrees % 360.0
+    path = Path(rules_path) if rules_path else default_rotations_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = ["Pattern", "Rotation", "Offset X", "Offset Y", "Source", "Verified", "Verified By", "Verified At"]
+    needs_header = not path.exists() or not path.read_text(encoding="utf-8").strip()
+    pattern = f"^{re.escape(footprint)}$"
+    verified_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with path.open("a", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh)
+        if needs_header:
+            writer.writerow(header)
+        writer.writerow([pattern, f"{degrees:g}", "0", "0", "human", "yes", verified_by, verified_at])
+    rule = correction_for_footprint(footprint, path)
+    if rule is None:
+        raise ValueError("recorded rotation could not be reloaded")
+    return rule
 
 
 class BomExportResult(TypedDict):
@@ -30,36 +141,31 @@ class CplExportResult(TypedDict):
 
 
 def rotation_corrections(rules_path: str | Path | None = None) -> list[tuple[re.Pattern[str], float]]:
-    """Load footprint-regex rotation corrections.
-
-    The CSV format is ``pattern,rotation`` with optional comment rows beginning
-    with ``#``. Missing files mean no corrections; unknown orientations must be
-    surfaced by orderability checks rather than guessed here.
-    """
-    path = Path(rules_path) if rules_path else Path(__file__).parents[4] / "rules" / "rotations.csv"
-    if not path.exists():
-        return []
-    corrections = []
-    with path.open(newline="", encoding="utf-8") as fh:
-        for row in csv.reader(fh):
-            if not row or row[0].strip().startswith("#") or row[0].strip().lower() == "pattern":
-                continue
-            if len(row) >= 2:
-                corrections.append((re.compile(row[0].strip(), re.I), float(row[1])))
-    return corrections
+    """Load rotation corrections in the legacy ``(pattern, degrees)`` form."""
+    return [(rule.pattern, rule.rotation) for rule in load_rotation_rules(rules_path)]
 
 
 def corrections_for_placements(
     placements: list[Placement], footprints: dict[str, str], rules_path: str | Path | None = None
 ) -> dict[str, float]:
-    rules = rotation_corrections(rules_path)
     result: dict[str, float] = {}
     for placement in placements:
         footprint = footprints.get(placement.ref, "")
-        for pattern, degrees in rules:
-            if pattern.search(footprint):
-                result[placement.ref] = degrees
-                break
+        rule = correction_for_footprint(footprint, rules_path) if footprint else None
+        if rule is not None:
+            result[placement.ref] = rule.rotation
+    return result
+
+
+def correction_details_for_placements(
+    placements: list[Placement], footprints: dict[str, str], rules_path: str | Path | None = None
+) -> dict[str, RotationRule]:
+    result: dict[str, RotationRule] = {}
+    for placement in placements:
+        footprint = footprints.get(placement.ref, "")
+        rule = correction_for_footprint(footprint, rules_path) if footprint else None
+        if rule is not None:
+            result[placement.ref] = rule
     return result
 
 

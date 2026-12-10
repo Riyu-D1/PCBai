@@ -285,6 +285,17 @@ class RoutingMetrics(PCBaiModel):
     unrouted_items: int = 0
 
 
+class OrientationCheck(PCBaiModel):
+    designators: list[str]
+    footprint: str
+    correction_degrees: float | None = None
+    correction_status: str = "none"  # verified | community | none
+    source: str = ""
+    verified_by: str = ""
+    verified_at: str = ""
+    visual_check_required: bool = True
+
+
 class GateReport(PCBaiModel):
     project: str
     generated_at: datetime = Field(default_factory=utcnow)
@@ -294,6 +305,8 @@ class GateReport(PCBaiModel):
     parity: Summary = Field(default_factory=Summary)
     routing: RoutingMetrics = Field(default_factory=RoutingMetrics)
     dfm: list[Finding] = Field(default_factory=list)
+    orderability: list[Finding] = Field(default_factory=list)
+    orientation_checks: list[OrientationCheck] = Field(default_factory=list)
     bom: list[BomLine] = Field(default_factory=list)
     unfitted: list[BomLine] = Field(default_factory=list)
     stock_ok: bool = False
