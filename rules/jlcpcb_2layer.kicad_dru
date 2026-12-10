@@ -62,9 +62,10 @@
 
 (rule jlcpcb_hole_to_copper
   # Pads and mechanical holes inside one footprint are fixed component geometry
-  # (not independently placed copper); KiCad 10 can compare parent objects; board-owned items have no parent reference.
+  # (not independently placed copper). Board-owned holes and copper both use the
+  # board as their parent, so compare object types before comparing parent refs.
   (constraint hole_clearance (min 0.2mm))
-  (condition "A.Parent != B.Parent || A.Parent == ''"))
+  (condition "A.Parent.Type != 'Footprint' || B.Parent.Type != 'Footprint' || A.Parent != B.Parent"))
 
 (rule jlcpcb_edge_clearance_copper
   (constraint edge_clearance (min 0.2mm)))

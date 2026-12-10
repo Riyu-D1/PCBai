@@ -65,12 +65,14 @@
   (condition "A.Type == 'Via' && B.Type == 'Via'"))
 
 (rule jlcpcb_via_hole_to_copper
+  # Board-owned holes and copper both use the board as their parent, so compare
+  # object types before comparing parent refs; same-footprint geometry is fixed.
   (constraint hole_clearance (min 0.2mm))
-  (condition "A.Type == 'Via'"))
+  (condition "A.Type == 'Via' && (A.Parent.Type != 'Footprint' || B.Parent.Type != 'Footprint' || A.Parent != B.Parent)"))
 
 (rule jlcpcb_pth_hole_to_copper
   (constraint hole_clearance (min 0.3mm))
-  (condition "A.Type == 'Pad' && A.Pad_Type == 'Through-hole'"))
+  (condition "A.Type == 'Pad' && A.Pad_Type == 'Through-hole' && (A.Parent.Type != 'Footprint' || B.Parent.Type != 'Footprint' || A.Parent != B.Parent)"))
 
 (rule jlcpcb_edge_clearance_copper
   (constraint edge_clearance (min 0.2mm)))
