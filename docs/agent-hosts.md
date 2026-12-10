@@ -69,18 +69,16 @@ Expected result in about a minute: `.pcbai/PLAN.md` exists, contains Goal / Cons
 Cursor reads project MCP configuration from `.cursor/mcp.json` (or user configuration from `~/.cursor/mcp.json`). From the KiCad project root, this one command writes the project config:
 
 ```bash
-python3 -c 'import json,pathlib; p=pathlib.Path(".cursor/mcp.json"); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(json.dumps({"mcpServers":{"pcbai":{"command":"pcbai-mcp","args":[]}}},indent=2)+"\n")'
+python3 -c 'import json,pathlib; p=pathlib.Path(".cursor/mcp.json"); p.parent.mkdir(parents=True,exist_ok=True); data=json.loads(p.read_text()) if p.exists() else {}; data.setdefault("mcpServers",{})["pcbai"]={"command":"pcbai-mcp","args":[]}; p.write_text(json.dumps(data,indent=2)+"\n")'
 ```
 
-The resulting JSON is:
+The resulting `mcpServers` object contains the entry below; existing top-level settings and other MCP servers are preserved:
 
 ```json
 {
-  "mcpServers": {
-    "pcbai": {
-      "command": "pcbai-mcp",
-      "args": []
-    }
+  "pcbai": {
+    "command": "pcbai-mcp",
+    "args": []
   }
 }
 ```
@@ -130,18 +128,16 @@ Expected result: Codex creates the plan and reports the measured gate/status rat
 Devin v3000.3+ reads project MCP servers from `.devin/mcp_config.json`. From the project root, this one command writes that config:
 
 ```bash
-python3 -c 'import json,pathlib; p=pathlib.Path(".devin/mcp_config.json"); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(json.dumps({"mcpServers":{"pcbai":{"command":"pcbai-mcp","args":[]}}},indent=2)+"\n")'
+python3 -c 'import json,pathlib; p=pathlib.Path(".devin/mcp_config.json"); p.parent.mkdir(parents=True,exist_ok=True); data=json.loads(p.read_text()) if p.exists() else {}; data.setdefault("mcpServers",{})["pcbai"]={"command":"pcbai-mcp","args":[]}; p.write_text(json.dumps(data,indent=2)+"\n")'
 ```
 
-The resulting JSON is:
+The resulting `mcpServers` object contains the entry below; existing top-level settings and other MCP servers are preserved:
 
 ```json
 {
-  "mcpServers": {
-    "pcbai": {
-      "command": "pcbai-mcp",
-      "args": []
-    }
+  "pcbai": {
+    "command": "pcbai-mcp",
+    "args": []
   }
 }
 ```
