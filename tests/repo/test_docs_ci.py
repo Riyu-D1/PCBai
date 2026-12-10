@@ -9,6 +9,38 @@ def read(relative: str) -> str:
     return (ROOT / relative).read_text(encoding="utf-8")
 
 
+def test_readme_status_and_what_it_does_are_current():
+    text = read("README.md")
+    assert "> Status: early development. Nothing here is proven on hardware. Treat every output as a draft that a human must check before ordering." in text
+    status_line = next(line for line in text.splitlines() if line.startswith("> Status:"))
+    assert "VitalQ" not in status_line
+    what_it_does = text.split("## What it does", 1)[1].split("## What it does not do", 1)[0]
+    assert "wired or hierarchical schematics" in what_it_does
+    assert "netlist-informed placement" in what_it_does
+    assert "dated public parts snapshot" in what_it_does
+    assert "click-to-select inspectors" in what_it_does
+    assert "not validated engineering" in what_it_does
+
+
+def test_progress_truthfulness_legend_and_superseded_numbers():
+    text = read("docs/progress.md")
+    assert "`[~]` means partial" in text
+    assert "literal rotation-import requirement" in text
+    assert "detection plus documentation only" in text
+    assert "$53.58" not in text
+    assert "1826 `(segment` entries" not in text
+    assert "still need real-project use review" not in text
+
+
+def test_jlcpcb_rules_interpretation_is_documented():
+    text = read("docs/formats/jlcpcb-rules.md")
+    assert "2026-12-10" in text
+    assert "https://jlcpcb.com/capabilities/pcb-capabilities" in text
+    assert "not guaranteed manufacturable" in text
+    assert "0.10/0.10 mm" in text
+    assert "0.09/0.09 mm" in text
+
+
 def test_required_research_docs_exist_and_are_concrete():
     required = [
         "docs/research.md",

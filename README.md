@@ -1,17 +1,18 @@
 # PCBai
 
-> Status: early development. PCBai's workflow is modelled on the owner's VitalQ wearable project, whose boards have not yet been powered up. Nothing here is proven on hardware. Treat every output as a draft that a human must check before ordering.
+> Status: early development. Nothing here is proven on hardware. Treat every output as a draft that a human must check before ordering.
 
 PCBai is an orderability engine and agent toolkit for KiCad + JLCPCB. It reads and writes KiCad projects, generates simple boards from a tested block library, checks parts against JLCPCB/LCSC data, gates fabrication outputs behind explicit human sign-off, and helps review fabrication pushback against the board files.
 
 ## What it does
 
-- Parses KiCad schematic and PCB S-expression files without making them a second source of truth.
-- Runs KiCad ERC/DRC through `kicad-cli` and adds JLCPCB-oriented orderability checks.
-- Maps BOM lines to LCSC parts through the dated public snapshot by default; fixture data is tests-only, and the JLC Open API is optional when a user configures their own keys.
-- Produces JLCPCB-format BOM/CPL files and fabrication release packages.
-- Exposes the same engine through a CLI, an MCP stdio server, a local FastAPI server, and a local web app.
-- Provides agent skills for manager, hardware, coder, cost, firmware, and reviewer roles.
+- Reads and writes KiCad 10 schematic and PCB S-expression files in place; the KiCad files remain the source of truth.
+- Generates draft boards from a small tested block library: wired or hierarchical schematics, netlist-informed placement, auto-sized outlines, net classes, copper pours/stitching, autorouter writeback, and layout metrics. These are drafts for review, not validated engineering.
+- Runs KiCad ERC/DRC through `kicad-cli` and adds schematic/layout quality checks plus JLCPCB-oriented orderability checks from dated rule files.
+- Fits BOM lines against the dated public parts snapshot by default; fixture data is tests-only, and the JLC Open API is optional when a user configures their own keys.
+- Produces JLCPCB-format BOM/CPL files, Gerber/drill release packages, GLB/render previews, pin-1 review artifacts, and human-signoff gate records.
+- Provides local web schematic/board/3D viewers with click-to-select inspectors, journal-backed edits, undo, DRC/gate actions, snapshot refresh, and per-footprint missing-model reporting.
+- Exposes the same engine through a CLI, an MCP stdio server, a local FastAPI server, and agent skills.
 
 ## What it does not do
 
