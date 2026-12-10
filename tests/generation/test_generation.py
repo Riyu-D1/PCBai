@@ -112,6 +112,13 @@ class TestSpecValidation:
         assert spec is None
         assert any("duplicate" in e for e in errors)
 
+    def test_non_mapping_block_params_return_field_diagnostic(self):
+        bad = base_spec()
+        bad["blocks"].append({"type": "mounting_holes", "id": "mh", "params": [1]})
+        spec, errors = validate_spec(bad)
+        assert spec is None
+        assert any("blocks[3].params" in e and "mapping" in e for e in errors)
+
     def test_mounting_hole_invalid_diameter_fails_validation(self):
         bad = base_spec()
         bad["blocks"].append({"type": "mounting_holes", "id": "mh", "params": {"count": 4, "diameter_mm": 2.0}})

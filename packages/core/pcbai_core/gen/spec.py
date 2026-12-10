@@ -204,9 +204,9 @@ def validate_spec(data: Any) -> tuple[ValidatedSpec | None, list[str]]:
     for i, block in enumerate(blocks):
         if isinstance(block, dict) and block.get("type") in BLOCK_TYPES and block.get("id"):
             try:
-                ports_by_block[str(block["id"])] = block_ports(
-                    str(block["type"]), block.get("params") or {}
-                )
+                raw_params = block.get("params") or {}
+                params = raw_params if isinstance(raw_params, dict) else {}
+                ports_by_block[str(block["id"])] = block_ports(str(block["type"]), params)
             except (TypeError, ValueError) as exc:
                 err(f"blocks[{i}].params", str(exc))
     for i, conn in enumerate(connections):
