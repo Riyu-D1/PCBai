@@ -357,6 +357,24 @@ def test_schematic_files_endpoint_returns_hierarchy_root_first(tmp_path: Path, m
     assert files[1]["content"] == child_text
 
 
+
+
+def test_kicanvas_assets_are_public_and_contained(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    dist = tmp_path / "dist"
+    (dist / "kicanvas").mkdir(parents=True)
+    (dist / "kicanvas" / "kicanvas.js").write_text("export {};\n", encoding="utf-8")
+    import pcbai_api.app as api_app
+
+    monkeypatch.setattr(api_app, "web_dist_dir", lambda: dist)
+
+    response = client.get("/kicanvas/kicanvas.js")
+    assert response.status_code == 200
+    assert response.text == "export {};\n"
+    assert client.get("/kicanvas/%2e%2e/secret").status_code == 404
+    assert client.get("/projects").status_code == 401
+
+
 def test_schematic_files_endpoint_does_not_disclose_outside_sheet_paths(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     project = tmp_path / "demo"
