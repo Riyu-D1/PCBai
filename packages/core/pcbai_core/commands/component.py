@@ -12,6 +12,8 @@ from ..kicad.project import (
     open_project,
     pcb_footprints,
     schematic_hierarchy_files,
+    schematic_hierarchy_instances,
+    symbol_instance_references,
     symbol_reference,
 )
 from ..kicad.sexpr import Node, children, first_child, parse_file, write_file
@@ -42,24 +44,19 @@ from .base import (
 def _active_schematic_references(project: Any) -> set[str]:
     """Return references active in this project's schematic hierarchy."""
     references: set[str] = set()
+    active_paths: dict[Path, set[str]] = {}
+    for path, instance_path in schematic_hierarchy_instances(project.sch_path):
+        active_paths.setdefault(path, set()).add(instance_path)
     for path in schematic_hierarchy_files(project.sch_path):
         parsed = parse_file(path)
         if not parsed or not isinstance(parsed[0], list):
             continue
+        sheet_paths = active_paths.get(path, set())
         for symbol in children(parsed[0], "symbol"):
-            instance_refs: set[str] = set()
-            instances = first_child(symbol, "instances")
-            if instances is not None:
-                for project_node in children(instances, "project"):
-                    if len(project_node) < 2 or str(project_node[1]) != project.name:
-                        continue
-                    for path_node in children(project_node, "path"):
-                        reference = first_child(path_node, "reference")
-                        if reference is not None and len(reference) > 1:
-                            instance_refs.add(str(reference[1]))
+            instance_refs = symbol_instance_references(symbol, project.name, sheet_paths)
             if instance_refs:
                 references.update(instance_refs)
-            else:
+            elif first_child(symbol, "instances") is None:
                 ref = symbol_reference(symbol)
                 if ref:
                     references.add(ref)
@@ -874,7 +871,6 @@ class AddComponentCommand(BaseCommand):
         if self.inverse.get("added_lib_symbol"):
             _remove_symbol_definition(sch_root, self.lib_id)
         write_file(project.sch_path, parsed)
-
     @classmethod
     def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> AddComponentCommand:
         cmd = cls(
