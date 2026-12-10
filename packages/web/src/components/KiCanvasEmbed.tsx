@@ -112,6 +112,7 @@ function viewerFromEmbed(embed: HTMLElement, kind: "schematic" | "board"): Viewe
 export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSelectRef }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onSelectRefCallback = useRef(onSelectRef);
+  const programmaticSelectRef = useRef(false);
   onSelectRefCallback.current = onSelectRef;
   const [viewer, setViewer] = useState<ViewerLike | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">(
@@ -182,6 +183,7 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
             (nextViewer as ViewerLike & { contextMenuCallback?: unknown }).contextMenuCallback = null;
           }
           const selectListener = (event: Event) => {
+            if (programmaticSelectRef.current) return;
             onSelectRefCallback.current?.(selectionRef((event as CustomEvent).detail?.item));
           };
           nextViewer.addEventListener("kicanvas:select", selectListener);
@@ -206,10 +208,13 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
 
   useEffect(() => {
     if (!viewer || selectedRef === undefined) return;
+    programmaticSelectRef.current = true;
     try {
       viewer.select(selectedRef);
     } catch {
       // A ref can disappear while an edit is being reloaded; the inspector remains authoritative.
+    } finally {
+      programmaticSelectRef.current = false;
     }
   }, [viewer, selectedRef]);
 

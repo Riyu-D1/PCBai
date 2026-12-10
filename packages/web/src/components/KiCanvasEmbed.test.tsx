@@ -28,7 +28,9 @@ function makeViewer(kind: "board" | "schematic") {
     viewport: { camera: { bbox: null as unknown } },
     layers: { by_name: vi.fn(() => ({ bbox: grown })) },
     grown,
-    select: vi.fn(),
+    select: vi.fn((item: unknown) => {
+      listeners["kicanvas:select"]?.({ detail: { item: typeof item === "string" ? { reference: item } : null } } as CustomEvent);
+    }),
     draw: vi.fn(),
     zoom_to_board: vi.fn(),
     addEventListener: vi.fn((type: string, listener: EventListener) => {
@@ -69,6 +71,18 @@ describe("KiCanvasEmbed viewer bridge", () => {
 
     fakeViewers.board.listeners["kicanvas:select"]?.({ detail: { item: { reference: "U1" } } } as CustomEvent);
     expect(onSelectRef).toHaveBeenCalledWith("U1");
+  });
+
+  it("does not clear inspector state for programmatic highlight misses", async () => {
+    const onSelectRef = vi.fn();
+    const view = render(<KiCanvasEmbed kind="board" src="/board" selectedRef="R1" onSelectRef={onSelectRef} />);
+    await waitFor(() => expect(fakeViewers.board.select).toHaveBeenCalledWith("R1"));
+    onSelectRef.mockClear();
+
+    view.rerender(<KiCanvasEmbed kind="board" src="/board" selectedRef={null} onSelectRef={onSelectRef} />);
+
+    await waitFor(() => expect(fakeViewers.board.select).toHaveBeenCalledWith(null));
+    expect(onSelectRef).not.toHaveBeenCalled();
   });
 
   it("falls back to interactive objects when board outline zoom is empty", async () => {
