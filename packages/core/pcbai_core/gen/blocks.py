@@ -753,7 +753,7 @@ def _opamp_audio_stage(bid: str, params: dict[str, Any]) -> BlockExpansion:
         (_comp("R", SYM["r"], "100k", FP["r0603"], bid, fields=resistor_part_fields("100k")), [("1", ("net", "vref")), ("2", ("power", "GND"))]),
         (_comp("C", SYM["c"], "10uF", FP["c0603"], bid, fields=capacitor_part_fields("10uF")), [("1", ("net", "vref")), ("2", ("power", "GND"))]),
         (_comp("R", SYM["r"], "22k", FP["r0603"], bid, fields=resistor_part_fields("22k")), [("1", ("net", "out_a")), ("2", ("net", "fb_a"))]),
-        (_comp("R", SYM["r"], "10k", FP["r0603"], bid, fields=resistor_part_fields("10k")), [("1", ("net", "fb_a")), ("2", ("power", "GND"))]),
+        (_comp("R", SYM["r"], "10k", FP["r0603"], bid, fields=resistor_part_fields("10k")), [("1", ("net", "fb_a")), ("2", ("net", "vref"))]),
         (_comp("C", SYM["c"], "10uF", FP["c0603"], bid, fields=capacitor_part_fields("10uF")), [("1", ("net", "out_b")), ("2", ("port", "out"))]),
         (_comp("C", SYM["c"], "100nF", FP["c0603"], bid, placement="near_module", fields=capacitor_part_fields("100nF")), [("1", ("power", "+5V")), ("2", ("power", "GND"))]),
         (_comp("C", SYM["c"], "10uF", FP["c0603"], bid, placement="near_module", fields=capacitor_part_fields("10uF")), [("1", ("power", "+5V")), ("2", ("power", "GND"))]),
@@ -764,7 +764,7 @@ def _opamp_audio_stage(bid: str, params: dict[str, Any]) -> BlockExpansion:
             conns.append(PinConn(idx, pin, cast(Endpoint, endpoint)))
     ports = {"in": [(1, "1")], "out": [(8, "2")], "VCC": [(u,"8")], "GND": [(u,"4")]}
     exp = BlockExpansion(bid, "opamp_audio_stage", comps, conns, ports)
-    exp.warnings.append("Audio preamp is a draft single-supply circuit using ceramic capacitors as placeholders; verify signal levels, capacitor polarity/type, gain, noise, and input protection")
+    exp.warnings.append("Audio preamp is a draft single-supply circuit using a decoupled VREF feedback reference so idle output stays near mid-rail; verify signal levels, capacitor polarity/type, gain, noise, and input protection")
     return exp
 
 
