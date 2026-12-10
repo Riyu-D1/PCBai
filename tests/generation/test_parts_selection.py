@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import yaml
@@ -8,7 +9,8 @@ from pcbai_core.gen.pipeline import generate
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.project import open_project
 from pcbai_core.models import FitStatus, LibraryType
-from pcbai_core.parts import fit_bom, provider_from_project
+from pcbai_core.parts import fit_bom
+from pcbai_core.parts.fixture import FixturePartsProvider
 
 ROOT = Path(__file__).parents[2]
 
@@ -56,10 +58,14 @@ def test_dnp_header_is_marked_dnp_on_generated_pcb(tmp_path):
     assert "(attr through_hole dnp)" in pcb_text
 
 
-def test_generated_esp32_example_has_at_most_three_extended_bom_lines():
+def test_generated_esp32_example_has_at_most_three_extended_bom_lines(tmp_path):
     project_dir = ROOT / "examples" / "esp32s3-usbc-breakout"
     project = open_project(project_dir)
-    provider = provider_from_project(project)
+    fixture_db = tmp_path / "fixture-parts.sqlite"
+    conn = sqlite3.connect(fixture_db)
+    conn.executescript((project_dir / "fixture-parts.sql").read_text(encoding="utf-8"))
+    conn.close()
+    provider = FixturePartsProvider(fixture_db)
     graph = build_design_graph(project)
     bom = fit_bom(graph, provider, boards=1, margin=0)
     assert bom
