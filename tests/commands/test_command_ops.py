@@ -870,11 +870,31 @@ def test_refill_zones_undo_refuses_later_unjournaled_board_edits(tmp_path: Path,
     monkeypatch.setattr(pipeline, "refill_zones", fake_refill)
     apply_command(project, RefillZonesCommand())
     pcb_path = project / "fast-test.kicad_pcb"
-    pcb_path.write_text(pcb_path.read_text(encoding="utf-8") + "\n; external KiCad save\n", encoding="utf-8")
+    pcb_path.write_text(pcb_path.read_text(encoding="utf-8").replace("(generator \"pcbnew\"", "(generator \"external-edit\"", 1), encoding="utf-8")
 
     with pytest.raises(CommandError, match="changed since refill"):
         undo_last(project)
-    assert "external KiCad save" in pcb_path.read_text(encoding="utf-8")
+    assert "external-edit" in pcb_path.read_text(encoding="utf-8")
+
+
+def test_refill_zones_undo_after_journaled_track_undo_is_not_stuck(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_core.gen.pipeline as pipeline
+    from pcbai_core.commands import RefillZonesCommand
+
+    project = tmp_path / "fast-test"
+    project.mkdir()
+    source = Path("examples/fast-test")
+    for path in source.glob("fast-test.kicad*"):
+        shutil.copyfile(path, project / path.name)
+
+    monkeypatch.setattr(pipeline, "refill_zones", lambda _path: (True, "fake refill"))
+    apply_command(project, RefillZonesCommand())
+    apply_command(project, AddTrackCommand("GND", start=[1.0, 1.0], end=[2.0, 2.0], width=0.25))
+
+    first_undo = undo_last(project)
+    assert first_undo.command.params["undone_type"] == "add_track"
+    second_undo = undo_last(project)
+    assert second_undo.command.params["undone_type"] == "refill_zones"
 
 
 def test_refill_zones_is_one_undoable_command(tmp_path: Path, monkeypatch) -> None:

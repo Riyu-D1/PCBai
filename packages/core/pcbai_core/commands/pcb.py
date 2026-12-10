@@ -10,7 +10,7 @@ from typing import Any
 
 from ..gen.symbols import rotate_kicad_point
 from ..kicad.project import open_project, position
-from ..kicad.sexpr import Node, children, first_child, parse_file, write_file
+from ..kicad.sexpr import Node, children, dumps, first_child, parse_file, write_file
 from .base import (
     BaseCommand,
     CommandError,
@@ -134,6 +134,14 @@ def _rotate_pads(fp: list[Node], rotation_delta: float) -> None:
             pad_at.append(text)
 
 
+def _pcb_semantic_sha256(path: Path) -> str:
+    try:
+        parsed = parse_file(path)
+    except Exception as exc:
+        raise CommandError(f"cannot parse PCB before zone refill undo: {exc}") from exc
+    return hashlib.sha256(dumps(parsed).encode("utf-8")).hexdigest()
+
+
 class RefillZonesCommand(BaseCommand):
     """Refill copper zones in the PCB with byte-exact undo of the pre-refill board."""
 
@@ -169,7 +177,7 @@ class RefillZonesCommand(BaseCommand):
         filled, message = refill_zones(project.pcb_path)
         if not filled:
             raise CommandError(message)
-        self.inverse["post_pcb_sha256"] = hashlib.sha256(project.pcb_path.read_bytes()).hexdigest()
+        self.inverse["post_pcb_semantic_sha256"] = _pcb_semantic_sha256(project.pcb_path)
 
     def apply_inverse(self, root: Path) -> None:
         if self.inverse is None:
@@ -177,8 +185,8 @@ class RefillZonesCommand(BaseCommand):
         project, parsed, root_node = _load_pcb(root)
         encoded = self.inverse.get("pcb_bytes_b64")
         if isinstance(encoded, str):
-            post_hash = self.inverse.get("post_pcb_sha256")
-            if isinstance(post_hash, str) and hashlib.sha256(project.pcb_path.read_bytes()).hexdigest() != post_hash:
+            post_hash = self.inverse.get("post_pcb_semantic_sha256")
+            if isinstance(post_hash, str) and _pcb_semantic_sha256(project.pcb_path) != post_hash:
                 raise CommandError(
                     "PCB changed since refill; refusing undo because byte-exact restoration would discard later unjournaled edits"
                 )
