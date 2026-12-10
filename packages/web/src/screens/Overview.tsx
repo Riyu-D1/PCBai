@@ -10,7 +10,7 @@ export default function Overview() {
 
   return (
     <div>
-      <h1>Overview — {project}</h1>
+      <h1>Overview</h1>
       <Async
         load={() => Promise.all([
           api.getProject(project),
@@ -34,6 +34,7 @@ export default function Overview() {
               <div className="cards-grid">
                 <div className="card" data-testid="project-card">
                   <strong>Project</strong>
+                  <p>{p.name}</p>
                   <p>{p.path}</p>
                   <p>KiCad version: {p.kicad_version ?? "unknown"}</p>
                 </div>

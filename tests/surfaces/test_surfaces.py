@@ -108,6 +108,32 @@ def test_fastapi_project_registry_and_nested_routes(tmp_path: Path, monkeypatch)
     assert client.get(f"/projects/{key}/board", headers=headers).text.startswith("(kicad_pcb")
 
 
+def test_fastapi_registry_reads_do_not_mutate_or_reorder(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    from pcbai_api.app import app as api_app
+    from pcbai_api.app import registry_file
+
+    client = TestClient(api_app)
+    headers = {"Authorization": "Bearer test-token"}
+    for name in ("first", "second"):
+        project = tmp_path / name
+        assert client.post("/projects", params={"path": str(project), "name": name}, headers=headers).status_code == 200
+    before = registry_file().read_bytes()
+    before_names = [item["name"] for item in client.get("/projects", headers=headers).json()["data"]]
+    key = client.get("/projects", headers=headers).json()["data"][0]["id"]
+
+    assert client.get(f"/projects/{key}", headers=headers).status_code == 200
+    assert client.get(f"/projects/{key}/graph", headers=headers).status_code == 200
+    after_names = [item["name"] for item in client.get("/projects", headers=headers).json()["data"]]
+
+    assert after_names == before_names
+    assert registry_file().read_bytes() == before
+
+
 def test_generated_api_token_file_is_owner_only(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("PCBAI_API_TOKEN", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
