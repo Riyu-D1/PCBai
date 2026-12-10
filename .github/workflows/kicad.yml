@@ -43,8 +43,8 @@ jobs:
 
       - name: Build labelled fixture databases
         run: |
-          python scripts/build-fixture-db.py examples/fast-test/fixture-parts.sql examples/fast-test/fixture-parts.sqlite
-          python scripts/build-fixture-db.py examples/esp32s3-usbc-breakout/fixture-parts.sql examples/esp32s3-usbc-breakout/fixture-parts.sqlite
+          python scripts/build-fixture-db.py tests/fixtures/parts/fast-test-fixture-parts.sql tests/fixtures/parts/fast-test-fixture-parts.sqlite
+          python scripts/build-fixture-db.py tests/fixtures/parts/esp32s3-fixture-parts.sql tests/fixtures/parts/esp32s3-fixture-parts.sqlite
 
       - name: Validate ESP32 example with KiCad acceptance commands
         working-directory: examples/esp32s3-usbc-breakout
@@ -64,6 +64,8 @@ jobs:
 
       - name: Run order gate and pinmap on ESP32 example
         shell: bash
+        env:
+          PCBAI_PARTS_FIXTURE: ${{ github.workspace }}/tests/fixtures/parts/esp32s3-fixture-parts.sqlite
         run: |
           set -euo pipefail
           pcbai gate run examples/esp32s3-usbc-breakout --boards 5 --json | tee /tmp/gate.json
