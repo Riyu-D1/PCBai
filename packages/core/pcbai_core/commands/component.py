@@ -16,6 +16,7 @@ from .base import (
     deserialize_node,
     find_footprint,
     find_symbol,
+    find_symbol_in_hierarchy,
     get_property,
     insert_at,
     new_uuid,
@@ -140,17 +141,21 @@ class SetFieldCommand(BaseCommand):
     def params(self) -> dict[str, Any]:
         return {"ref": self.ref, "key": self.key, "value": self.value}
 
-    def _load(self, root: Path) -> tuple[Any, Any, Any, Any, Any]:
+    def _load(self, root: Path) -> tuple[Any, Path, Any, Any, Any, Any]:
         project = open_project(root)
-        sch_parsed = parse_file(project.sch_path)
+        sch_path = project.sch_path
+        sch_parsed = parse_file(sch_path)
+        found = find_symbol_in_hierarchy(project, self.ref)
+        if found is not None:
+            sch_path, sch_parsed, _hier_root, _symbol = found
         pcb_parsed = parse_file(project.pcb_path)
         sch_root = sch_parsed[0]
         pcb_root = pcb_parsed[0]
         assert isinstance(sch_root, list) and isinstance(pcb_root, list)
-        return project, sch_parsed, pcb_parsed, sch_root, pcb_root
+        return project, sch_path, sch_parsed, pcb_parsed, sch_root, pcb_root
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
-        _, _, _, sch_root, pcb_root = self._load(root)
+        _, _, _, _, sch_root, pcb_root = self._load(root)
         symbol = find_symbol(sch_root, self.ref)
         fp = find_footprint(pcb_root, self.ref)
         if symbol is None and fp is None:
@@ -163,7 +168,7 @@ class SetFieldCommand(BaseCommand):
         }
 
     def _write(self, root: Path, key: str, sch_state: dict[str, Any] | None, pcb_state: dict[str, Any] | None, forward_value: str | None = None) -> None:
-        project, sch_parsed, pcb_parsed, sch_root, pcb_root = self._load(root)
+        project, sch_path, sch_parsed, pcb_parsed, sch_root, pcb_root = self._load(root)
         symbol = find_symbol(sch_root, self.ref)
         fp = find_footprint(pcb_root, self.ref)
         if symbol is None and fp is None:
@@ -182,7 +187,7 @@ class SetFieldCommand(BaseCommand):
                 _restore_property(fp, key, pcb_state)
             changed_pcb = True
         if changed_sch:
-            write_file(project.sch_path, sch_parsed)
+            write_file(sch_path, sch_parsed)
         if changed_pcb:
             write_file(project.pcb_path, pcb_parsed)
 
