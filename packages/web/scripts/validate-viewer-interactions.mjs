@@ -76,6 +76,15 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
     const afterUndo = (await api(`/projects/${key}/graph`)).placements.R1.x_mm;
     check("board undo", Math.abs(afterUndo - before) < 0.0001, `${afterUndo} != ${before}`);
+
+    await page.getByLabel("Rotation°").fill("45");
+    await page.getByRole("button", { name: "→ 0.1" }).click();
+    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Re-run DRC"), undefined, { timeout: 30000 });
+    const afterTypedRotationNudge = (await api(`/projects/${key}/graph`)).placements.R1;
+    check("nudge ignores unapplied rotation edit", Math.abs(afterTypedRotationNudge.rotation_deg) < 0.0001, `got ${afterTypedRotationNudge.rotation_deg}`);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
+    await page.getByLabel("Rotation°").fill("0");
     check(
       "board numeric/side inspector fields",
       await page.getByLabel("X mm").isVisible() && await page.getByLabel("Y mm").isVisible() && await page.getByLabel("Rotation°").isVisible() && await page.getByLabel("Side").isVisible(),

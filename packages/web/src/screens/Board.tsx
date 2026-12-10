@@ -97,12 +97,16 @@ export default function Board() {
 
   async function nudge(dx: number, dy: number) {
     if (!selectedRef) return;
-    const nextX = Number((x + dx).toFixed(4));
-    const nextY = Number((y + dy).toFixed(4));
+    const current = graphRef.current?.placements[selectedRef];
+    const baseX = current?.x_mm ?? x;
+    const baseY = current?.y_mm ?? y;
+    const baseRotation = current?.rotation_deg ?? rotation;
+    const nextX = Number((baseX + dx).toFixed(4));
+    const nextY = Number((baseY + dy).toFixed(4));
     setX(nextX);
     setY(nextY);
     await applyBoardEdit(
-      [{ type: "move_footprint", params: { ref: selectedRef, x: nextX, y: nextY, rotation } }],
+      [{ type: "move_footprint", params: { ref: selectedRef, x: nextX, y: nextY, rotation: baseRotation } }],
       `Nudged ${selectedRef} by ${dx}, ${dy} mm.`,
     );
   }
