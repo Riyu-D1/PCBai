@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -384,6 +385,37 @@ def test_kicanvas_assets_are_public_and_contained(tmp_path: Path, monkeypatch) -
     assert response.text == "export {};\n"
     assert client.get("/kicanvas/%2e%2e/secret").status_code == 404
     assert client.get("/projects").status_code == 401
+
+
+
+
+def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    report_path = project / "build" / "pcbai" / "reports" / "drc.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({
+        "violations": [{
+            "severity": "error",
+            "type": "clearance",
+            "description": "Clearance violation",
+            "items": [{"reference": "U1", "net": "VCC", "pos": {"x": 1, "y": 2}, "layer": "F.Cu"}],
+        }]
+    }), encoding="utf-8")
+
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+    assert response.status_code == 200, response.text
+    findings = response.json()["data"]["findings"]
+    assert any(item["source"] == "kicad_drc" and item["location"]["ref"] == "U1" for item in findings)
+
+    pcb_path = project / "demo.kicad_pcb"
+    newer = report_path.stat().st_mtime_ns + 10
+    os.utime(pcb_path, ns=(newer, newer))
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+    findings = response.json()["data"]["findings"]
+    assert not any(item["source"] == "kicad_drc" for item in findings)
 
 
 def test_schematic_files_endpoint_does_not_disclose_outside_sheet_paths(tmp_path: Path, monkeypatch) -> None:

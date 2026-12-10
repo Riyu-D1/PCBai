@@ -20,3 +20,23 @@ def test_git_state_disables_repository_fsmonitor_hook(tmp_path: Path) -> None:
 
     assert state["present"] is True
     assert not marker.exists()
+
+
+def test_watch_signature_tracks_gate_and_kicad_reports(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from pcbai_api.app import _watch_signature
+
+    project = tmp_path / "demo"
+    project.mkdir()
+    p = SimpleNamespace(
+        path=project,
+        sch_path=project / "demo.kicad_sch",
+        pcb_path=project / "demo.kicad_pcb",
+    )
+    before = _watch_signature(p)
+    report = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report.parent.mkdir(parents=True)
+    report.write_text("{}", encoding="utf-8")
+
+    assert _watch_signature(p) != before
