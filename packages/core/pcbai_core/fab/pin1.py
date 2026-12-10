@@ -102,35 +102,46 @@ def render_pin1_svg(
     """Render a standalone SVG crop of one footprint with pad 1 highlighted."""
     if not pads:
         return ""
+
+    def fitted(text: str, limit: int) -> str:
+        return text if len(text) <= limit else text[: limit - 1] + "…"
+
     xs = [p["x"] for p in pads]
     ys = [p["y"] for p in pads]
     ws = [p["width"] / 2 for p in pads]
     hs = [p["height"] / 2 for p in pads]
     min_x = min(x - w for x, w in zip(xs, ws, strict=True)) - _MARGIN_MM
     max_x = max(x + w for x, w in zip(xs, ws, strict=True)) + _MARGIN_MM
-    min_y = min(y - h for y, h in zip(ys, hs, strict=True)) - _MARGIN_MM - 1.5
-    max_y = max(y + h for y, h in zip(ys, hs, strict=True)) + _MARGIN_MM + 2.5
+    min_y = min(y - h for y, h in zip(ys, hs, strict=True)) - _MARGIN_MM
+    max_y = max(y + h for y, h in zip(ys, hs, strict=True)) + _MARGIN_MM
     width_mm = max_x - min_x
     height_mm = max_y - min_y
-    title = f"{ref} {value} — {footprint}"
+
+    title = fitted(f"{ref} {value} — {footprint}", 38)
     if correction_status == "verified":
-        correction = f"rotation correction {rotation_correction_deg:+.0f}° — human verified"
+        correction = f"pin 1 red · correction {rotation_correction_deg:+.0f}° verified"
     elif correction_status == "community":
-        correction = f"rotation correction {rotation_correction_deg:+.0f}° — community, UNVERIFIED"
+        correction = f"pin 1 red · community {rotation_correction_deg:+.0f}° UNVERIFIED"
     else:
-        correction = "NO rotation correction on file — verify orientation visually"
-    correction_width = (len("red = pad/pin 1. ") + len(correction)) * 7 + 12
-    title_width = len(title) * 8 + 12
-    width_px = max(width_mm * _PAD_MM_TO_PX, 120, title_width, correction_width)
-    height_px = max(height_mm * _PAD_MM_TO_PX, 150)
+        correction = "pin 1 red · no correction — verify visually"
+    correction = fitted(correction, 44)
+    width_px = max(280, len(title) * 7 + 12, len(correction) * 6 + 12)
+    height_px = 170
+    drawing_top = 36 if lcsc else 24
+    drawing_bottom = height_px - 20
+    drawing_width = width_px - 12
+    drawing_height = drawing_bottom - drawing_top
+    scale = min(drawing_width / width_mm, drawing_height / height_mm)
+    offset_x = 6 + (drawing_width - width_mm * scale) / 2
+    offset_y = drawing_top + (drawing_height - height_mm * scale) / 2
 
     def px(mm_x: float) -> float:
-        return (mm_x - min_x) / width_mm * width_px
+        return offset_x + (mm_x - min_x) * scale
 
     def py(mm_y: float) -> float:
         # KiCad y grows downward in board coordinates; keep the same orientation
         # so the crop matches what the JLCPCB preview shows.
-        return (mm_y - min_y) / height_mm * height_px
+        return offset_y + (mm_y - min_y) * scale
 
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width_px:.0f}" height="{height_px:.0f}" '
@@ -141,14 +152,14 @@ def render_pin1_svg(
     ]
     if lcsc:
         parts.append(
-            f'<text x="6" y="28" fill="#9ab" font-family="monospace" font-size="10">'
+            f'<text x="6" y="29" fill="#9ab" font-family="monospace" font-size="10">'
             f"LCSC {escape(lcsc)}</text>"
         )
     for pad in sorted(pads, key=lambda p: (len(p["number"]), p["number"])):
         is_one = pad["number"] == "1"
         cx, cy = px(pad["x"]), py(pad["y"])
-        w = pad["width"] / width_mm * width_px
-        h = pad["height"] / height_mm * height_px
+        w = pad["width"] * scale
+        h = pad["height"] * scale
         fill = "#ff4444" if is_one else "#c8a040"
         if "circle" in pad["shape"] or "oval" in pad["shape"]:
             parts.append(
@@ -163,10 +174,9 @@ def render_pin1_svg(
             f'<text x="{cx:.1f}" y="{cy + 3:.1f}" fill="#000" font-family="monospace" '
             f'font-size="8" text-anchor="middle">{escape(str(pad["number"]))}</text>'
         )
-    label_y = height_px - 8
     parts.append(
-        f'<text x="6" y="{label_y:.0f}" fill="#ffdd57" font-family="monospace" font-size="10">'
-        f"red = pad/pin 1. {correction}</text>"
+        f'<text x="6" y="{height_px - 7}" fill="#ffdd57" font-family="monospace" font-size="10">'
+        f"{escape(correction)}</text>"
     )
     parts.append("</svg>")
     return "\n".join(parts)
