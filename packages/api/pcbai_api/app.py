@@ -367,13 +367,13 @@ def get_registered_validation(key: str) -> JSONResponse:
     return respond(work)
 
 
-def configured_parts_provider(p: Project) -> Any:
+def configured_parts_provider(p: Project, auto_download_snapshot: bool = False) -> Any:
     try:
-        return provider_from_project(p)
-    except Exception as project_error:
+        return provider_from_environment()
+    except Exception as env_error:
         try:
-            return provider_from_environment()
-        except Exception as env_error:
+            return provider_from_project(p, auto_download_snapshot=auto_download_snapshot)
+        except Exception as project_error:
             raise PartsProviderError(f"{project_error}; environment fallback: {env_error}") from env_error
 
 
@@ -390,6 +390,59 @@ def fitted_bom_lines(p: Project, variant: str | None = None) -> list[Any]:
             for line in lines
         ]
     return fit_bom(graph, provider, variant=variant)
+
+
+@app.get("/parts/snapshot")
+def parts_snapshot_status() -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.parts.snapshot import (
+            default_cache_dir,
+            read_provenance,
+            snapshot_age_days,
+            snapshot_date_from_provenance,
+        )
+
+        cache_dir = default_cache_dir()
+        record = read_provenance(cache_dir) or {}
+        path = Path(str(record.get("path", ""))).expanduser() if record.get("path") else None
+        age_days = snapshot_age_days(cache_dir)
+        return {
+            "configured": bool(path and path.exists()),
+            "path": str(path) if path else None,
+            "snapshot_date": snapshot_date_from_provenance(record),
+            "published_at": record.get("published_at"),
+            "fetched_at": record.get("fetched_at"),
+            "row_count": record.get("row_count"),
+            "sha256": record.get("sha256"),
+            "size_bytes": record.get("size_bytes") or (path.stat().st_size if path and path.exists() else None),
+            "url": record.get("url"),
+            "age_days": age_days,
+            "stale": age_days is not None and age_days > 7,
+            "refresh_command": "pcbai parts update --force",
+        }
+
+    return respond(work)
+
+
+@app.post("/parts/snapshot/refresh")
+def refresh_parts_snapshot(payload: dict[str, Any] = Body(default={})) -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.parts.snapshot import DEFAULT_BOUNI_VARIANT, download_bouni_snapshot
+
+        variant = str(payload.get("variant") or DEFAULT_BOUNI_VARIANT)
+        result = download_bouni_snapshot(force=True, variant=variant)
+        return {
+            "snapshot": result["path"],
+            "sha256": result["sha256"],
+            "size_bytes": result.get("size_bytes"),
+            "row_count": result["row_count"],
+            "variant": result["variant"],
+            "url": result["url"],
+            "provenance": result["provenance"],
+            "published_at": result.get("published_at"),
+        }
+
+    return respond(work)
 
 
 @app.get("/projects/{key}/bom")
@@ -427,7 +480,10 @@ def run_registered_gate(key: str, payload: dict[str, Any] = Body(default={})) ->
             raise ValueError("boards must be at least 1")
         if margin < 0:
             raise ValueError("margin must not be negative")
-        return run_gate(project_from_key(key), boards=boards, margin=margin, write_artifacts=True)
+        download_parts = bool(payload.get("download_parts", True))
+        project = project_from_key(key)
+        provider = configured_parts_provider(project, auto_download_snapshot=download_parts)
+        return run_gate(project, boards=boards, margin=margin, provider=provider, write_artifacts=True)
 
     return respond(work)
 
@@ -1012,7 +1068,9 @@ def evaluate_gate(path: str, boards: int = 5, margin: float = 0.2) -> JSONRespon
             raise ValueError("boards must be at least 1")
         if margin < 0:
             raise ValueError("margin must not be negative")
-        return run_gate(project(path), boards=boards, margin=margin, write_artifacts=True)
+        p = project(path)
+        provider = configured_parts_provider(p, auto_download_snapshot=True)
+        return run_gate(p, boards=boards, margin=margin, provider=provider, write_artifacts=True)
 
     return respond(work)
 
