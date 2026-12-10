@@ -112,8 +112,11 @@ def render_pin1_svg(
     max_y = max(y + h for y, h in zip(ys, hs, strict=True)) + _MARGIN_MM + 2.5
     width_mm = max_x - min_x
     height_mm = max_y - min_y
-    width_px = max(width_mm * _PAD_MM_TO_PX, 120)
-    height_px = max(height_mm * _PAD_MM_TO_PX, 120)
+    title = f"{ref} {value} — {footprint}"
+    correction_width = 72 * 6 + 12
+    title_width = len(title) * 8 + 12
+    width_px = max(width_mm * _PAD_MM_TO_PX, 120, title_width, correction_width)
+    height_px = max(height_mm * _PAD_MM_TO_PX, 150)
 
     def px(mm_x: float) -> float:
         return (mm_x - min_x) / width_mm * width_px
@@ -128,7 +131,7 @@ def render_pin1_svg(
         f'viewBox="0 0 {width_px:.0f} {height_px:.0f}">',
         '<rect width="100%" height="100%" fill="#1a1a2e"/>',
         f'<text x="6" y="14" fill="#ffffff" font-family="monospace" font-size="12">'
-        f"{escape(ref)} {escape(value)} — {escape(footprint)}</text>",
+        f"{escape(title)}</text>",
     ]
     if lcsc:
         parts.append(

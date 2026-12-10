@@ -295,6 +295,19 @@ def test_render_pin1_svg_marks_pad_one():
     assert "pad/pin 1" in svg
 
 
+def test_render_pin1_svg_width_contains_orientation_text():
+    svg = render_pin1_svg(
+        "D1",
+        "LED_red",
+        "pcbai:LED_0603_1608Metric",
+        [{"number": "1", "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0, "rotation": 0.0, "shape": "rect"}],
+        lcsc="C2286",
+    )
+    width = int(svg.split('width="', 1)[1].split('"', 1)[0])
+    assert width >= 380
+    assert "NO rotation correction on file" in svg
+
+
 def test_render_pin1_svg_escapes_imported_text():
     svg = render_pin1_svg(
         "U1<script>alert(1)</script>",
