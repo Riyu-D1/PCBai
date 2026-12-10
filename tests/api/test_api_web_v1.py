@@ -578,7 +578,8 @@ def test_3d_model_report_uses_footprint_model_paths(tmp_path: Path, monkeypatch)
     response = client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth())
     assert response.status_code == 200
     fixtures = fixture_module()
-    pcb = fixtures.PCB_WITH_PARTS.replace('(property "LCSC" "C25804")', '(property "LCSC" "C25804")\n    (model "${KIPRJMOD}/missing-r1.step")', 1)
+    monkeypatch.setenv("PCBAI_TEST_SECRET", "secret-value-that-must-not-leak")
+    pcb = fixtures.PCB_WITH_PARTS.replace('(property "LCSC" "C25804")', '(property "LCSC" "C25804")\n    (model "${KIPRJMOD}/missing-r1.step")\n    (model "${PCBAI_TEST_SECRET}/secret.step")', 1)
     (project / "demo.kicad_sch").write_text(fixtures.SCH_WITH_PARTS, encoding="utf-8")
     (project / "demo.kicad_pcb").write_text(pcb, encoding="utf-8")
     key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
@@ -591,5 +592,7 @@ def test_3d_model_report_uses_footprint_model_paths(tmp_path: Path, monkeypatch)
     assert by_ref["R1"]["missing"] is True
     assert by_ref["R1"]["models"][0]["path"] == "${KIPRJMOD}/missing-r1.step"
     assert by_ref["R1"]["models"][0]["exists"] is False
+    assert by_ref["R1"]["models"][1]["path"] == "${PCBAI_TEST_SECRET}/secret.step"
+    assert "secret-value-that-must-not-leak" not in by_ref["R1"]["models"][1]["resolved"]
     assert by_ref["C1"]["missing"] is True
     assert by_ref["C1"]["models"] == []
