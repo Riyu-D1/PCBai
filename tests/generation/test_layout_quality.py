@@ -14,6 +14,7 @@ from pcbai_core.gen.pcb import (
     fit_auto_board_size,
     gnd_stitching_positions,
     plan_placement,
+    plan_reference_labels,
 )
 from pcbai_core.gen.pipeline import generate
 from pcbai_core.gen.router_bridge import build_route_input
@@ -145,6 +146,42 @@ def test_usb_connector_is_flush_with_bottom_edge_and_esd_sits_between_it_and_mcu
     assert usb_bottom == pytest.approx(height, abs=0.05)
     assert min(placements["J1"].y, placements["U3"].y) < placements["U1"].y < max(placements["J1"].y, placements["U3"].y)
     assert abs(placements["U1"].x - placements["J1"].x) < 5.0
+
+
+def test_reference_labels_stay_visible_and_inside_board_on_generated_examples():
+    for example, width, height in (("fast-test", 40, 30), ("esp32s3-usbc-breakout", 90, 70)):
+        spec, errors = validate_spec_text((REPO / "examples" / example / "spec.yaml").read_text())
+        assert errors == []
+        assert spec is not None
+        design = expand_spec(spec)
+        placements = plan_placement(design, width, height)
+
+        labels = plan_reference_labels(design, placements, width, height)
+
+        assert len(labels) == len(design.components)
+        assert all(not label.hidden for label in labels.values())
+        for label in labels.values():
+            assert 0.3 <= label.x <= width - 0.3
+            assert 0.3 <= label.y <= height - 0.3
+
+
+def test_dense_reference_labels_may_hide_instead_of_colliding():
+    spec, errors = validate_spec_text(yaml.safe_dump({
+        "spec_version": 1,
+        "board": {"name": "dense-labels", "size_mm": [25, 20], "layers": 2},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "input"}]},
+        "blocks": [{"type": "usbc_sink_5v", "id": "usb"}],
+        "connections": [],
+    }))
+    assert errors == []
+    assert spec is not None
+    design = expand_spec(spec)
+    placements = plan_placement(design, 25, 20)
+
+    labels = plan_reference_labels(design, placements, 25, 20)
+
+    assert len(labels) == len(design.components)
+    assert all(label.hidden or (0.3 <= label.x <= 24.7 and 0.3 <= label.y <= 19.7) for label in labels.values())
 
 
 def test_committed_esp32_layout_metrics_stay_under_regression_threshold():
