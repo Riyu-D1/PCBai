@@ -118,6 +118,7 @@ jobs:
           PCBAI_API_URL: http://127.0.0.1:8765
           PCBAI_WEB_URL: http://127.0.0.1:5173
           PCBAI_SCREENSHOT_DIR: /tmp/pcbai-screenshots
+          PCBAI_PARTS_FIXTURE: ${{ github.workspace }}/tests/fixtures/parts/esp32s3-fixture-parts.sqlite
         working-directory: packages/web
         run: node scripts/capture.mjs
 

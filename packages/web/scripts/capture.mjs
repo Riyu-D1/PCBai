@@ -43,7 +43,9 @@ const screens = [
   ["11-fab-review", `${webUrl}/project/${key}/fab-review`, 2500],
 ];
 
-for (const theme of ["light", "dark"]) {
+const captureStills = process.env.PCBAI_CAPTURE_STILLS !== "0";
+
+if (captureStills) for (const theme of ["light", "dark"]) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   await page.addInitScript(({ apiToken, mode }) => {
@@ -90,13 +92,16 @@ const flowPath = process.env.PCBAI_CAPTURE_FLOW_PATH || "/tmp/pcbai-capture-flow
 await rm(flowPath, { recursive: true, force: true });
 await flow.getByLabel("Project folder", { exact: true }).fill(flowPath);
 await flow.getByRole("button", { name: "Generate project" }).click();
-await flow.getByText(/Created rp2040-usbc-breakout|generation failed/).waitFor({ timeout: 120000 });
+await flow.getByText("Created rp2040-usbc-breakout", { exact: false }).waitFor({ timeout: 120000 });
 const flowKey = encodeURIComponent("rp2040-usbc-breakout");
 await flow.goto(`${webUrl}/project/${flowKey}/board`, { waitUntil: "domcontentloaded", timeout: 30000 });
-await flow.waitForFunction(() => !document.body.innerText.includes("Loading viewer…") && !document.body.innerText.includes("Loading project data"), undefined, { timeout: 30000 }).catch(() => undefined);
+await flow.locator('[data-testid="board-viewer"]').waitFor({ state: "visible", timeout: 45000 });
+await flow.waitForTimeout(700);
+await flow.waitForFunction(() => !document.body.innerText.includes("Loading project data") && !document.body.innerText.includes("checking gate…"), undefined, { timeout: 30000 });
 await flow.waitForTimeout(1200);
 await flow.goto(`${webUrl}/project/${flowKey}/gate`, { waitUntil: "domcontentloaded", timeout: 30000 });
-await flow.waitForFunction(() => !document.body.innerText.includes("Loading project data"), undefined, { timeout: 30000 }).catch(() => undefined);
+await flow.waitForTimeout(700);
+await flow.waitForFunction(() => !document.body.innerText.includes("Loading project data") && !document.body.innerText.includes("checking gate…") && (document.body.innerText.includes("Order gate has not been run") || document.body.innerText.includes("ERC:")), undefined, { timeout: 30000 });
 await flow.waitForTimeout(1200);
 await flowContext.close();
 const { readdir, copyFile } = await import("node:fs/promises");
