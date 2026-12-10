@@ -15,6 +15,10 @@ def test_jlcpcb_rule_files_encode_refetched_capabilities() -> None:
         assert "https://jlcpcb.com/capabilities/pcb-capabilities" in text
         assert "re-fetched 2026-12-10" in text
         assert "(constraint hole_size (min 0.15mm))" in text
+        assert "(constraint hole_size (min 0.5mm))" in text
+        assert "(constraint hole_size (min 1.0mm))" in text
+        assert "A.Pad_Type == 'NPTH, mechanical'" in text
+        assert '(condition "true")' not in text
         assert "(constraint via_diameter (min 0.25mm))" in text
         assert "(constraint hole_to_hole (min 0.2mm))" in text
         assert "(constraint edge_clearance (min 0.2mm))" in text
@@ -22,6 +26,8 @@ def test_jlcpcb_rule_files_encode_refetched_capabilities() -> None:
         assert "(constraint text_height (min 1.0mm))" in text
         assert "(constraint text_thickness (min 0.15mm))" in text
 
+    assert "(constraint hole_size (min 0.5mm))\n  (condition \"A.Type == 'Pad' && A.Pad_Type == 'Through-hole'" in two
+    assert "(constraint hole_size (min 0.35mm))" in four
     assert "(constraint clearance (min 0.10mm))" in two
     assert "(constraint track_width (min 0.10mm))" in two
     assert "(constraint annular_width (min 0.18mm))" in two
