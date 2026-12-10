@@ -77,7 +77,7 @@ export default function Board() {
     if (!project) return;
     try {
       const result = await api.runDrc(project);
-      setMessage(`${prefix} Re-run DRC exit ${result.exit_code}. Report path is available in the project artifacts.`);
+      setMessage(`${prefix} Re-run DRC exit ${result.exit_code}. Fresh findings appear below.`);
     } catch (exc) {
       setMessage(`${prefix} The edit was journaled, but DRC could not be re-run: ${exc instanceof Error ? exc.message : "DRC failed"}`);
     }
@@ -143,7 +143,7 @@ export default function Board() {
     setMessage(null);
     try {
       const result = await api.runDrc(project);
-      setMessage(`kicad-cli DRC finished with exit ${result.exit_code}. Report path is available in the project artifacts.`);
+      setMessage(`kicad-cli DRC finished with exit ${result.exit_code}. Fresh findings appear below.`);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "DRC failed");
     }
