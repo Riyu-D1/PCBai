@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-10 23:25 UTC
+Last updated: 2026-12-10 23:40 UTC
 
 Legend:
 
@@ -212,7 +212,7 @@ Legend:
 
   Output, exit 0: `screenshot diff passed for 22 images (tolerance 2.0%)`. A negative sensitivity check then painted a red rectangle into a copy of one board PNG; the comparator failed exactly `web-dark-04-board.png`, proving the check detects substantive pixel changes rather than passing vacuously.
 - [x] Review-driven hardening on [PR #19](https://github.com/Riyu-D1/PCBai/pull/19) is implemented and tested: mutating routes require unique registry project IDs; ambiguous same-name projects return structured 400 errors; sibling KiCad projects keep the selected board identity; shared multi-project directories refuse directory-scoped evidence mutations such as gate run/signoff, visual checks, and 3D export; capture folders use ownership markers inside the folder being replaced.
-- [x] Exact local validation on this F branch before the documentation commit: `PYTHONPATH=packages/core:packages/cli:packages/api:packages/mcp python3 -m pytest -q` → **548 passed, 1 skipped, 2 warnings** in 209.95 s; `python3 -m ruff check .` → **passed**; `python3 -m mypy packages` → **clean, 69 source files**; `cd packages/web && pnpm lint` → **passed**; `pnpm test` → **21 passed**; `pnpm build` → **passed** with the existing Vite chunk-size warning.
+- [x] Exact local validation on this F branch after the final event-safety fix: `PYTHONPATH=packages/core:packages/cli:packages/api:packages/mcp python3 -m pytest -q` → **549 passed, 1 skipped, 2 warnings** in 211.08 s; `python3 -m ruff check .` → **passed**; `python3 -m mypy packages` → **clean, 69 source files**; `cd packages/web && pnpm lint` → **passed**; `pnpm test` → **21 passed**; `pnpm build` → **passed** with the existing Vite chunk-size warning.
 - [~] GitHub Actions on the upper stack is externally blocked at runner allocation by the repository account billing/spending-limit error (`recent account payments have failed or your spending limit needs to be increased`). This is not green CI and is not treated as green here; local/Linux validation is the evidence recorded in this section.
 
 ## Part F documentation and product evidence
@@ -223,6 +223,31 @@ Legend:
 - [x] `docs/ordering/jlcpcb.md` now distinguishes the human-only JLCPCB no-payment upload/preview step from hardware events. `dfm_preview_checked` records only what a human observed in the fab preview; it is not an order, fabrication production acceptance, or hardware evidence. ADR 0021 records that event-type decision.
 - [x] The human upload package for Riyu is prepared locally at `/home/ubuntu/pcbai-jlc-upload` from release `v20261210-203636`: `esp32s3-usbc-breakout-gerbers.zip` (68 KiB), `BOM.csv` (714 bytes), `CPL.csv` (529 bytes), and `RELEASE_VERSION.txt`. The package passed `pcbai release --check`; only Riyu can upload it to JLCPCB and record the observed preview outcome.
 - [~] [PR #20](https://github.com/Riyu-D1/PCBai/pull/20) is open as the F documentation/evidence layer and is restricted because it changes committed product evidence/documentation tied to README claims. Do not treat this documentation layer as merged.
+
+## Run 2 Definition of Done audit
+
+Status against the brief's final checklist on the current stacked tree:
+
+- [ ] **`main` green on all workflows:** not done. [PR #1](https://github.com/Riyu-D1/PCBai/pull/1) is merged and restricted PRs are listed in `docs/questions.md`, but A1-F1 remain open in stack #11 and upper-stack GitHub Actions cannot start because of the account billing/spending-limit error.
+- [x] **Readable ESP32 schematic:** real wires/power symbols, schematic-quality tests, strict ERC/DRC evidence, and readable SVG/PNG renders are committed in `docs/screenshots/`.
+- [x] **Credible ESP32 layout:** auto-sized board, netlist-anchored decoupling, edge connectors, antenna keepout, via metrics under the committed ceiling, strict re-fetched JLC rules, and committed top/bottom renders. This is draft layout evidence, not human design approval.
+- [~] **Eight-gallery validation:** eight committed gallery examples validate locally with strict ERC/DRC/quality checks and renders. The workflow exists, but hosted CI is not green because runners do not start.
+- [x] **Orderable part evidence:** ESP32 has exactly three Extended snapshot BOM lines; block parts carry LCSC/provenance.
+- [x] **Snapshot-first supplier data:** dated snapshot is the default, fixture data is test-only, UI/CLI cost surfaces carry snapshot/provider/date provenance, and the JLC Open API path is documented with recorded-response tests but no live credential test.
+- [~] **Rotation corrections:** source/verification states, gate display, and `pcbai rotations verify` are implemented. The literal complete upstream row import remains a licensing deviation documented in ADR 0013.
+- [x] **Package/pin-count checks:** cached, rate-limited EasyEDA geometry checks are implemented and tested on example parts.
+- [x] **Interactive viewers/editing:** click selection, journal-backed inspector edits, undo, and KiCad file-watch reload are browser-validated in schematic and board viewers.
+- [x] **3D evidence:** per-footprint missing-model reporting and click highlight are implemented and browser-validated.
+- [x] **Third-party imports:** seven real KiCad projects are listed with URLs/licences and pass open/parse/graph/check/fit/export validation without parser errors; their gates may remain blocked for upstream/fixture reasons.
+- [x] **Agent workflow:** `docs/agent-run-log.md` records the failed first run and clean repeat MCP-only agent run plus resulting fixes; `pcbai mcp doctor` exists and was executed.
+- [x] **Host install docs:** the documented Claude Code, Codex, Cursor JSON, and Devin JSON installation commands were executed; Cursor/Devin host binaries were not present, so host UI behavior remains unvalidated and the docs say so.
+- [x] **Gate/release/events:** gate report v2 includes layout metrics and printable HTML/PDF-browser export; `pcbai release --check` validates the upload trio; human-recorded events are the only supported source of ordered/received/powered/working wording.
+- [x] **Product UI:** design system, internal UI primitives, light/dark themes, designed states, hidden raw paths/JSON, keyboard shortcuts/command palette, and accessibility smoke evidence exist.
+- [x] **Visual evidence/diff:** new light/dark screenshots and the guided-flow WebM are committed and embedded; screenshot-diff CI exists and the comparator passed 22/22 locally plus a negative-control alteration.
+- [x] **Business/product groundwork:** licensing/trust docs, key/telemetry/update ADRs, community `edition`, empty feature registry, and Tauri spike exist; no accounts/billing/keys/telemetry/deploy/publishing were implemented.
+- [x] **Licences:** KiCad library CC-BY-SA 4.0 + exception notices and new dependency licence rows are present; no GPL/AGPL code is vendored.
+- [x] **README/progress truthfulness:** status line has no VitalQ reference, capability claims match current software, quickstart was executed in a clean container, and this file carries command evidence for ticks.
+- [ ] **Human JLCPCB preview step:** not done by definition. The validated package and checklist are prepared; only Riyu can upload without payment and record the observed result with `pcbai events add dfm_preview_checked`.
 
 ## Merge state
 
@@ -246,7 +271,7 @@ Open stack:
 16. [PR #19](https://github.com/Riyu-D1/PCBai/pull/19) — restricted testing/CI evidence closure with README evidence presentation and lint dependency/licence tracking.
 17. [PR #20](https://github.com/Riyu-D1/PCBai/pull/20) — restricted documentation/product-evidence closure.
 
-None of A1-E1 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
+None of A1-F1 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
 ## Current verification rerun for A8
 
