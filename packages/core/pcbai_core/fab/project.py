@@ -107,7 +107,7 @@ def record_verified_rotation(footprint: str, degrees: float, verified_by: str, r
     if not footprint:
         raise ValueError("footprint must not be empty")
     if not verified_by:
-        raise ValueError(" verifier name must not be empty")
+        raise ValueError("verifier name must not be empty")
     if not math.isfinite(degrees):
         raise ValueError("rotation degrees must be finite")
     degrees = degrees % 360.0
@@ -118,7 +118,7 @@ def record_verified_rotation(footprint: str, degrees: float, verified_by: str, r
     pattern = f"^{re.escape(footprint)}$"
     verified_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with path.open("a", newline="", encoding="utf-8") as fh:
-        writer = csv.writer(fh)
+        writer = csv.writer(fh, lineterminator="\n")
         if needs_header:
             writer.writerow(header)
         writer.writerow([pattern, f"{degrees:g}", "0", "0", "human", "yes", verified_by, verified_at])
