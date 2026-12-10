@@ -19,6 +19,7 @@ export default function CommandPalette({ project }: { project: string }) {
     setBusy(true);
     try {
       await api.undo(project);
+      window.dispatchEvent(new CustomEvent("pcbai:journal-undo", { detail: { project } }));
       setStatus("Last journal command undone.");
     } catch (exc) {
       setStatus(exc instanceof Error ? exc.message : "Undo failed");
