@@ -93,15 +93,14 @@ function ProjectLayout() {
   useEffect(() => {
     if (!name) return;
     let cancelled = false;
-    Promise.all([
-      api.getProject(name).catch(() => null),
-      api.listProjects().catch(() => []),
-      api.getGateStatus(name).catch(() => null),
-    ]).then(([current, all, gate]) => {
-      if (cancelled) return;
-      setProject(current);
-      setProjects(all);
-      setGateStatus(gate?.status ?? null);
+    api.getProject(name).catch(() => null).then((current) => {
+      if (!cancelled) setProject(current);
+    });
+    api.listProjects().catch(() => []).then((all) => {
+      if (!cancelled) setProjects(all);
+    });
+    api.getGateStatus(name).catch(() => ({ status: "unknown", signed_off: false, invalidated_by: null })).then((gate) => {
+      if (!cancelled) setGateStatus(gate.status);
     });
     return () => {
       cancelled = true;

@@ -304,7 +304,7 @@ export default function Schematic() {
               return (
                 <div>
                   <OpenInKiCad kind="schematic" />
-                  <details className="card" style={{ marginBottom: "0.75rem" }}>
+                  <details className="card card-compact">
                     <summary><strong>Add component</strong></summary>
                     <p className="muted">Insertion is schematic-only and unconnected. Wire/label edits are intentionally done in KiCad; file-watch reloads them here.</p>
                     <label>From tested block library parts</label>
@@ -319,20 +319,20 @@ export default function Schematic() {
                           <option key={`${row.lib_id}-${row.value}-${index}`} value={index}>{row.prefix} · {row.value} · {row.source_blocks[0]}{row.lcsc ? ` · ${row.lcsc}` : ""}</option>
                         ))}
                       </select>
-                      <input aria-label="New reference" value={addRef} onChange={(event) => setAddRef(event.target.value)} placeholder="R12" style={{ width: "5rem" }} />
+                      <input aria-label="New reference" value={addRef} onChange={(event) => setAddRef(event.target.value)} placeholder="R12" className="field-short" />
                       <button type="button" disabled={adding || addChoice === ""} onClick={() => addCatalogComponent(libraryCatalog, graph)}>{adding ? "Adding…" : "Add"}</button>
                     </div>
-                    <form onSubmit={importAndAddLcsc} style={{ marginTop: "0.75rem" }}>
+                    <form onSubmit={importAndAddLcsc} className="form-spaced">
                       <label>From LCSC number through external easyeda2kicad importer</label>
                       <div className="button-row">
-                        <input aria-label="LCSC import reference" value={importRef} onChange={(event) => setImportRef(event.target.value)} placeholder="U9" style={{ width: "5rem" }} />
+                        <input aria-label="LCSC import reference" value={importRef} onChange={(event) => setImportRef(event.target.value)} placeholder="U9" className="field-short" />
                         <input aria-label="LCSC number" value={importLcsc} onChange={(event) => setImportLcsc(event.target.value)} placeholder="C25804" />
                         <input aria-label="LCSC imported value" value={importValue} onChange={(event) => setImportValue(event.target.value)} placeholder="Value (optional)" />
                         <button type="submit" disabled={adding || !importRef.trim() || !importLcsc.trim()}>{adding ? "Importing…" : "Import + add"}</button>
                       </div>
                     </form>
                   </details>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div className="section-header">
                     <h2>Components</h2>
                     <button type="button" onClick={undoEdit}>Undo</button>
                   </div>

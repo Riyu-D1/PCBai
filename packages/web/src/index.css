@@ -328,6 +328,21 @@ dd { margin: 0; min-width: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
+
+.section-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.inline-actions { margin: 0; }
+.card-compact { margin-bottom: 0.75rem; }
+.form-spaced { margin-top: 0.75rem; }
+.field-short { width: 5rem; flex: 0 0 5rem; }
+.muted-note { font-size: 0.75rem; max-width: 16rem; }
+.is-hidden { display: none !important; }
+.artifact-list { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0; margin: 0; list-style: none; }
+.artifact-list li { margin: 0; }
+.checkbox-label { display: flex; align-items: center; gap: 7px; margin-bottom: 0.75rem; }
+.full-width-input { width: 100%; margin-top: 0.5rem; }
+.command-group-label { display: block; margin-top: 0.75rem; }
+.clickable { cursor: pointer; }
+
 .projects-page { min-height: 100vh; overflow: auto; padding: var(--space-5); }
 .onboarding-grid { margin-bottom: var(--space-5); }
 .input-row { display: flex; gap: var(--space-2); margin-top: var(--space-1); }

@@ -49,9 +49,9 @@ async function main() {
     await page.goto(`${webBase}/project/${key}/schematic`, { waitUntil: "domcontentloaded" });
     await page.getByText("Add component", { exact: false }).waitFor({ timeout: 15000 });
 
-    await page.getByRole("button", { name: "Open in KiCad" }).click();
-    await page.getByText("fast-test.kicad_sch", { exact: false }).waitFor({ timeout: 5000 });
-    check("Open in KiCad reveals schematic path", true);
+    await page.getByRole("button", { name: "Reveal KiCad path" }).click();
+    await page.locator('.path-label[title*="fast-test.kicad_sch"]').waitFor({ timeout: 5000 });
+    check("Reveal KiCad path exposes schematic path through tooltip/copy affordance", true);
 
     await page.getByText("Add component", { exact: false }).click();
     const optionValue = await page.locator('select[aria-label="Library component"] option').evaluateAll((options) =>

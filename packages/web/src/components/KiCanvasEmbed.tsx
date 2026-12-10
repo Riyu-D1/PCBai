@@ -188,12 +188,32 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
           };
           const loadListener = () => window.setTimeout(zoom, 0);
           nextViewer.addEventListener("kicanvas:select", selectListener);
+<<<<<<< HEAD
+          const zoomWhenObjectsExist = (attempt = 0) => {
+            if (cancelled || zoomed) return;
+            const bbox = nextViewer.layers?.by_name?.(":Interactive")?.bbox;
+            if (bbox && bbox.w > 0 && bbox.h > 0) {
+              zoom();
+            } else if (attempt < 100) {
+              retry = window.setTimeout(() => zoomWhenObjectsExist(attempt + 1), 50);
+            }
+          };
+          const initialZoom = () => {
+            if (kind === "board") {
+              retry = window.setTimeout(zoom, 150);
+            } else {
+              zoomWhenObjectsExist();
+            }
+          };
+          const loadListener = () => window.setTimeout(initialZoom, 0);
           nextViewer.addEventListener("kicanvas:load", loadListener);
           const loaded = nextViewer.loaded;
           if (loaded?.isOpen) {
             loadListener();
           } else if (loaded && typeof loaded.then === "function") {
             void Promise.resolve(loaded).then(loadListener, () => {});
+          } else {
+            initialZoom();
           }
           detach = () => {
             nextViewer.removeEventListener("kicanvas:select", selectListener);
@@ -244,9 +264,8 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
       )}
       <div
         ref={hostRef}
-        className="viewer-frame"
+        className={`viewer-frame${status === "ready" ? "" : " is-hidden"}`}
         data-testid={`${kind}-viewer`}
-        style={{ display: status === "ready" ? "block" : "none" }}
       />
     </div>
   );
