@@ -105,10 +105,17 @@ def project_id_for(path: Path) -> str:
     return hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:16]
 
 
+def _git_args(path: Path, *args: str) -> list[str]:
+    # Repository-local core.fsmonitor can point at an executable. Projects opened
+    # through the API are data, not trusted code, so command-line config must
+    # disable that hook even when the repository config enables it.
+    return ["git", "-c", "core.fsmonitor=false", "-C", str(path), *args]
+
+
 def git_state_for(path: Path) -> dict[str, Any]:
     try:
         inside = subprocess.run(
-            ["git", "-C", str(path), "rev-parse", "--is-inside-work-tree"],
+            _git_args(path, "rev-parse", "--is-inside-work-tree"),
             capture_output=True,
             text=True,
             timeout=1,
@@ -117,7 +124,7 @@ def git_state_for(path: Path) -> dict[str, Any]:
         if inside.returncode != 0 or inside.stdout.strip() != "true":
             return {"present": False, "branch": None, "dirty": None}
         branch_result = subprocess.run(
-            ["git", "-C", str(path), "branch", "--show-current"],
+            _git_args(path, "branch", "--show-current"),
             capture_output=True,
             text=True,
             timeout=1,
@@ -126,7 +133,7 @@ def git_state_for(path: Path) -> dict[str, Any]:
         branch = branch_result.stdout.strip()
         if not branch:
             head_result = subprocess.run(
-                ["git", "-C", str(path), "rev-parse", "--short", "HEAD"],
+                _git_args(path, "rev-parse", "--short", "HEAD"),
                 capture_output=True,
                 text=True,
                 timeout=1,
@@ -134,7 +141,7 @@ def git_state_for(path: Path) -> dict[str, Any]:
             )
             branch = f"detached {head_result.stdout.strip()}" if head_result.returncode == 0 else "unknown"
         status = subprocess.run(
-            ["git", "-C", str(path), "status", "--porcelain"],
+            _git_args(path, "status", "--porcelain"),
             capture_output=True,
             text=True,
             timeout=2,
