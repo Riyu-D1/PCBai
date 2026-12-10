@@ -70,6 +70,7 @@ export default function OrderGate() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [refreshingSnapshot, setRefreshingSnapshot] = useState(false);
   if (!project) return null;
 
 
@@ -94,6 +95,21 @@ export default function OrderGate() {
       setReload((value) => value + 1);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "visual check save failed");
+    }
+  }
+
+  async function refreshSnapshot() {
+    setError(null);
+    setMessage(null);
+    setRefreshingSnapshot(true);
+    try {
+      const result = await api.refreshSnapshot();
+      setMessage(`Parts snapshot refreshed (${result.row_count.toLocaleString()} rows). Re-run the gate to use the new rows.`);
+      setReload((value) => value + 1);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "snapshot refresh failed");
+    } finally {
+      setRefreshingSnapshot(false);
     }
   }
 
@@ -123,8 +139,9 @@ export default function OrderGate() {
         }),
         api.getGateStatus(project).catch(() => null),
         api.getProject(project),
+        api.getSnapshotStatus().catch(() => null),
       ])} deps={[project, eventVersion, reload]}>
-        {([gate, gateStatus, projectDetails]) => {
+        {([gate, gateStatus, projectDetails, snapshotStatus]) => {
           if (!gate) {
             return (
               <div>
@@ -139,6 +156,19 @@ export default function OrderGate() {
               {gateStatus?.invalidated_by && (
                 <div className="card invalidation" role="alert">
                   Sign-off invalidated: {gateStatus.invalidated_by}. Re-run checks and sign again.
+                </div>
+              )}
+              {snapshotStatus && (snapshotStatus.stale || !snapshotStatus.configured) && (
+                <div className="card" data-testid="snapshot-refresh-card">
+                  <strong>{snapshotStatus.configured ? "Parts snapshot is stale" : "No parts snapshot is cached"}</strong>
+                  <p className="muted">
+                    {snapshotStatus.configured
+                      ? `Snapshot date: ${snapshotStatus.snapshot_date ?? "unknown"}; age: ${snapshotStatus.age_days == null ? "unknown" : `${Math.floor(snapshotStatus.age_days)} days`}. Stock and prices may have changed. Refreshing downloads hundreds of MB.`
+                      : "The first gate run can download the dated public snapshot, or refresh it explicitly here. The download is hundreds of MB."}
+                  </p>
+                  <button type="button" onClick={refreshSnapshot} disabled={refreshingSnapshot}>
+                    {refreshingSnapshot ? "Refreshing snapshot…" : "Refresh parts snapshot"}
+                  </button>
                 </div>
               )}
               <div className="card">

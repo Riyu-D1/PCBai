@@ -219,6 +219,21 @@ export interface GateReport {
   status: GateStatus;
 }
 
+export interface SnapshotStatus {
+  configured: boolean;
+  path: string | null;
+  snapshot_date: string | null;
+  published_at: string | null;
+  fetched_at: string | null;
+  row_count: number | null;
+  sha256: string | null;
+  size_bytes: number | null;
+  url: string | null;
+  age_days: number | null;
+  stale: boolean;
+  refresh_command: string;
+}
+
 export interface FabReviewFinding {
   ref: string | null;
   severity: Severity;

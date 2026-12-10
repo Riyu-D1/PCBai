@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import OrderGate from "./OrderGate";
 import { ProjectContext } from "../App";
@@ -8,7 +8,7 @@ vi.mock("../api/client", async () => {
   const actual = await vi.importActual("../api/client");
   return {
     ...actual,
-    api: { getGate: vi.fn(), getGateStatus: vi.fn(), signGate: vi.fn(), getProject: vi.fn(), saveVisualCheck: vi.fn(), pin1Url: vi.fn(() => "/pin1.svg"), artifactUrl: vi.fn(() => "/artifact") },
+    api: { getGate: vi.fn(), getGateStatus: vi.fn(), signGate: vi.fn(), getProject: vi.fn(), saveVisualCheck: vi.fn(), getSnapshotStatus: vi.fn(), refreshSnapshot: vi.fn(), pin1Url: vi.fn(() => "/pin1.svg"), artifactUrl: vi.fn(() => "/artifact") },
   };
 });
 
@@ -65,6 +65,7 @@ describe("OrderGate screen", () => {
     vi.mocked(api.getGate).mockResolvedValue(gateReport);
     vi.mocked(api.getGateStatus).mockResolvedValue({ status: "blocked", signed_off: false, invalidated_by: null });
     vi.mocked(api.getProject).mockResolvedValue({ path: "demo", name: "demo", kicad_version: 10, sch_path: "", pcb_path: "", pro_path: "", pcbai_yaml: {} });
+    vi.mocked(api.getSnapshotStatus).mockResolvedValue({ configured: true, path: "/snapshot.db", snapshot_date: "2026-12-10", published_at: null, fetched_at: null, row_count: 1, sha256: null, size_bytes: null, url: null, age_days: 0, stale: false, refresh_command: "pcbai parts update --force" });
     renderScreen();
     await waitFor(() =>
       expect(screen.getByTestId("gate-status")).toHaveTextContent("blocked"),
@@ -118,11 +119,28 @@ describe("OrderGate screen", () => {
     });
     vi.mocked(api.getGateStatus).mockResolvedValue({ status: "ready_for_signoff", signed_off: false, invalidated_by: null });
     vi.mocked(api.getProject).mockResolvedValue({ path: "demo", name: "demo", kicad_version: 10, sch_path: "", pcb_path: "", pro_path: "", pcbai_yaml: {} });
+    vi.mocked(api.getSnapshotStatus).mockResolvedValue({ configured: true, path: "/snapshot.db", snapshot_date: "2026-12-10", published_at: null, fetched_at: null, row_count: 1, sha256: null, size_bytes: null, url: null, age_days: 0, stale: false, refresh_command: "pcbai parts update --force" });
 
     renderScreen();
 
     await waitFor(() => expect(screen.getAllByTestId("pin1-card")).toHaveLength(1));
     expect(screen.getAllByText(/D1/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/U1/)).not.toBeInTheDocument();
+  });
+
+
+  it("shows and triggers one-click stale snapshot refresh", async () => {
+    vi.mocked(api.getGate).mockResolvedValue({ ...gateReport, blocking: [], status: "ready_for_signoff" });
+    vi.mocked(api.getGateStatus).mockResolvedValue({ status: "ready_for_signoff", signed_off: false, invalidated_by: null });
+    vi.mocked(api.getProject).mockResolvedValue({ path: "demo", name: "demo", kicad_version: 10, sch_path: "", pcb_path: "", pro_path: "", pcbai_yaml: {} });
+    vi.mocked(api.getSnapshotStatus).mockResolvedValue({ configured: true, path: "/snapshot.db", snapshot_date: "2026-11-01", published_at: null, fetched_at: null, row_count: 10, sha256: null, size_bytes: null, url: null, age_days: 39, stale: true, refresh_command: "pcbai parts update --force" });
+    vi.mocked(api.refreshSnapshot).mockResolvedValue({ snapshot: "/snapshot.db", row_count: 10, published_at: null });
+
+    renderScreen();
+
+    const button = await screen.findByRole("button", { name: "Refresh parts snapshot" });
+    expect(screen.getByTestId("snapshot-refresh-card")).toHaveTextContent("2026-11-01");
+    fireEvent.click(button);
+    await waitFor(() => expect(api.refreshSnapshot).toHaveBeenCalledTimes(1));
   });
 });
