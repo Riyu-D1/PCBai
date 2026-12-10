@@ -32,7 +32,7 @@ pcbai events add dfm_preview_checked examples/esp32s3-usbc-breakout \
   --json
 ```
 
-If any file was actually ordered later, record that separate physical/commercial event with `ordered` only after it happened. A positive `dfm_preview_checked` note is not an order, not fabrication acceptance of production intent, and not hardware evidence.
+If any file was actually ordered later, record that separate physical/commercial event with `ordered` only after it happened. A positive `dfm_preview_checked` note is not an order, not fabrication acceptance of production intent, and not hardware evidence; ADR 0021 records this event-type decision.
 
 In JLCPCB's own preview and assembly pages, compare these items before paying or ordering:
 

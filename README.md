@@ -62,7 +62,7 @@ pcbai check examples/my-board --json
 
 KiCad 10 is required for ERC/DRC/exports. Set `PCBAI_KICAD_CLI` if `kicad-cli` is not on `PATH`.
 
-The core quickstart commands above were executed in a clean `python:3.12` Docker container on 2026-12-10 through `pcbai doctor`, the real `pcbai parts update` snapshot download, `pcbai init`, and `pcbai check`; all returned `ok: true`. That validates installation and CLI flow in that container, not hardware or fabrication output.
+The quickstart commands above were executed in a clean `python:3.12` Docker container on 2026-12-10: `pcbai doctor`, the real `pcbai parts update` snapshot download, `pcbai init`, and `pcbai check` all returned `ok: true`; `pnpm install`, the web production build, and `pcbai serve` also completed with health HTTP 200. That validates installation and local software flow in that container, not hardware or fabrication output.
 
 For the local web app:
 

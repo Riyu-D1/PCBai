@@ -108,7 +108,7 @@ Actual facts returned:
 
 ## Honest boundaries
 
-- No hardware was ordered, assembled, powered, or validated in this example. The only supported source of such a claim is an explicit human-recorded `pcbai events add ordered|received|powered|working ... --note ...` entry.
+- No hardware was ordered, assembled, powered, or validated in this example. The only supported source of such a claim is an explicit human-recorded `pcbai events add ordered|received|powered|working ... --note ...` entry. A `dfm_preview_checked` event is only a human-observed fab-preview record and is not hardware evidence.
 - The generated artifacts were file outputs only; they were not accepted by JLCPCB.
 - The fixture part data is provenance-bearing test data, not live supplier data.
 - The blocked gate is the correct outcome. A ready gate would still require human review and explicit `gate sign`.
