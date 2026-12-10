@@ -151,9 +151,19 @@ def set_symbol_property_in_hierarchy(project: Any, ref: str, key: str, value: st
     """Set a property on every unit of a reference, writing each sheet once."""
     matches = find_symbols_in_hierarchy(project, ref)
     parsed_by_path: dict[Path, list[Node]] = {}
-    for path, parsed, _root, symbol in matches:
-        set_property(symbol, key, value)
+    for path, parsed, _root, _symbol in matches:
         parsed_by_path[path] = parsed
+    # Preflight every sheet before mutating any in-memory copy. In particular,
+    # a split component must not update its writable unit and then fail on a
+    # read-only sibling, because failed commands are not journaled for undo.
+    for path in parsed_by_path:
+        try:
+            with open(path, "r+b"):
+                pass
+        except OSError as exc:
+            raise CommandError(f"cannot write schematic sheet {path}: {exc}") from exc
+    for _path, _parsed, _root, symbol in matches:
+        set_property(symbol, key, value)
     for path, parsed in parsed_by_path.items():
         write_file(path, parsed)
     return len(matches)
