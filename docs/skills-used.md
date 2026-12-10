@@ -1,0 +1,47 @@
+# External agent skills installed for run 2
+
+Date installed/read: 2026-12-10.
+
+The run-2 brief said to install relevant external skills under `.agents/skills/` and to record what was used and why. If a skill conflicts with the brief or repository constraints, the brief wins; conflicts are recorded here.
+
+## Installed skill inventory
+
+| Skill | Source | Source commit | Why installed |
+|---|---|---:|---|
+| `design-taste-frontend` | https://github.com/Leonxlnx/taste-skill/tree/main/skills/taste-skill | `952435f63acece7d2fcb4b4d3c1786c1c43603e0` | UI taste gate for product visual quality: one system, real UI evidence, no generic/templated output, browser-checked results, accessibility and motion discipline. |
+| `vercel-react-best-practices` | https://github.com/vercel-labs/agent-skills | `5a37a6329fbad3666c3207392a6a7c0110e92efb` | React data-fetching, rerendering, bundle and rendering performance rules for `packages/web`. |
+| `web-design-guidelines` | https://github.com/vercel-labs/agent-skills | `5a37a6329fbad3666c3207392a6a7c0110e92efb` | Web interface/accessibility review checklist for rebuilt screens. |
+| `vercel-composition-patterns` | https://github.com/vercel-labs/agent-skills | `5a37a6329fbad3666c3207392a6a7c0110e92efb` | Component-library composition without boolean-prop proliferation. |
+| `python-pro` | https://github.com/sickn33/agentic-awesome-skills | `2bca02e09c507dde1d94a2b1393deecd528d1218` | Modern Python/ruff/mypy/pytest review guidance for core and CLI work. |
+| `fastapi-pro` | https://github.com/sickn33/agentic-awesome-skills | `2bca02e09c507dde1d94a2b1393deecd528d1218` | FastAPI concurrency, validation, SSE/file-watch, and API-design review guidance. |
+| `code-review-checklist` | https://github.com/sickn33/agentic-awesome-skills | `2bca02e09c507dde1d94a2b1393deecd528d1218` | Consistent security/functionality/maintainability review of run-2 PRs. |
+| `test-driven-development` | https://github.com/sickn33/agentic-awesome-skills | `2bca02e09c507dde1d94a2b1393deecd528d1218` | Failing-regression-first workflow for parser/generator/UI behavior fixes. |
+| `playwright-skill` | https://github.com/sickn33/agentic-awesome-skills | `2bca02e09c507dde1d94a2b1393deecd528d1218` | Real browser interaction patterns for click-through verification and screenshot evidence. |
+| `ui-a11y` | https://github.com/sickn33/agentic-awesome-skills | `2bca02e09c507dde1d94a2b1393deecd528d1218` | WCAG-oriented accessibility audit checklist for the design system and screens. |
+
+## Browsed but not installed
+
+The `agentic-awesome-skills` index contains thousands of entries. I installed only the Python/FastAPI, testing/review, Playwright, and accessibility skills above because they map directly to this repository. Marketing/SEO, cloud deployment, payment-provider, game-development, and unrelated framework skills were not installed.
+
+From `vercel-labs/agent-skills`, deployment/token/optimization skills tied to Vercel services were not installed because PCBai is local-first and the brief forbids deployment or paid/external service setup.
+
+## Playwright tooling
+
+`packages/web` already uses `@playwright/test` `^1.49.0` and has `pnpm test:e2e`. The separate Playwright skill is installed for browser-automation practice guidance. Before use it may require its own setup step because it ships a standalone executor; project verification should prefer the repository's pinned `@playwright/test` dependency so CI and local runs use the same browser automation stack.
+
+## Conflicts and deviations
+
+1. **taste-skill asset pack size:** the complete upstream `taste-skill` includes roughly 38 MB of `assets/` media. Committing that pack would conflict with the PCBai rule against large vendored assets/binaries. The installed copy keeps `SKILL.md`, scripts, library metadata, and text references but omits the media-heavy `assets/` directory. Consequence: its guidance/checklists can be applied, but asset-dependent marketing-page gates cannot be run as-is. That is acceptable here because the deliverable is a dense local EDA application, not a marketing website.
+2. **taste-skill marketing-page rules:** rules such as “one section per screen”, photographic heroes, footer credits, and page-type metadata are written for public company/landing pages. They conflict with a multi-panel engineering workspace where the brief requires left-rail navigation, viewport-filling viewers, inspectors, and no page scroll. Those landing-page-specific rules will not be applied literally. The parts that do apply — one design system, real UI evidence, no placeholders, readable copy, keyboard/focus/motion discipline, contrast, browser inspection, and no generic templated look — will be applied and cited in UI PRs.
+3. **python-pro version framing:** it emphasizes Python 3.12+, while PCBai's compatibility floor is Python 3.10. The repository requirement wins; modern typing/tooling guidance is used only where valid on Python 3.10.
+4. **fastapi-pro production-service guidance:** authentication/RBAC/cloud/scaling guidance is mostly irrelevant to a local single-user API. Applicable parts are typed responses, validation, concurrency correctness, SSE, error handling, and tests.
+5. **playwright-skill default visible browser:** the repository's CI uses headless browser automation. Local interactive investigation may use visible Chromium, but committed CI scripts remain headless and deterministic.
+
+## Rules that must be cited in UI PRs
+
+When a PR changes web UI, its description should cite which of these were applied:
+
+- taste-skill: one design system, real UI evidence, no placeholder/raw-data panels, browser inspection, focus/contrast/motion discipline.
+- Vercel web-design-guidelines: semantic controls, keyboard access, labels, accessible states.
+- Vercel React best practices: no avoidable waterfalls, deduplicated client fetching, stable dependencies, deferred expensive rendering where needed.
+- ui-a11y: WCAG 2.2 AA contrast, keyboard/focus, target size, reduced motion, labels/errors.
