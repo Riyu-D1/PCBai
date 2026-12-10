@@ -1,0 +1,57 @@
+block: hbridge_driver
+spec_version: 1
+description: DRV8871 brushed-motor H-bridge driver with ILIM resistor, local decoupling, logic inputs,
+  and motor outputs.
+ports:
+  VM: motor supply
+  GND: ground
+  IN1: logic input 1
+  IN2: logic input 2
+  OUT1: motor output 1
+  OUT2: motor output 2
+params: {}
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current and sensitive routing before ordering
+parts:
+- role: driver
+  value: DRV8871DDAR
+  footprint: Texas_HTSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.95x4.9mm_Mask2.4x3.1mm_ThermalVias
+  lcsc: C75864
+  mpn: DRV8871DDAR
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: resistor
+  value: 10k
+  footprint: R_0603_1608Metric
+  lcsc: C25804
+  mpn: 0603WAF1002T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 100nF
+  footprint: C_0603_1608Metric
+  lcsc: C14663
+  mpn: CC0603KRX7R9BB104
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 10uF
+  footprint: C_0603_1608Metric
+  lcsc: C19702
+  mpn: CL10A106KP8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: Integrated H-bridge for small brushed motors; thermal and current settings require human review.

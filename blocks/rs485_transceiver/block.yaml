@@ -1,0 +1,50 @@
+block: rs485_transceiver
+spec_version: 1
+description: THVD1451 full-duplex RS-485 transceiver with local decoupling and optional 120 ohm termination
+  across A/B and Y/Z.
+ports:
+  TX: driver input
+  RX: receiver output
+  A: A bus line
+  B: B bus line
+  Y: Y bus line
+  Z: Z bus line
+  3V3: supply
+  GND: ground
+params:
+  termination: false
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current and sensitive routing before ordering
+parts:
+- role: transceiver
+  value: THVD1451DR
+  footprint: SOIC-8_3.9x4.9mm_P1.27mm
+  lcsc: C2671319
+  mpn: THVD1451DR
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 100nF
+  footprint: C_0603_1608Metric
+  lcsc: C14663
+  mpn: CC0603KRX7R9BB104
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: resistor
+  value: '120'
+  footprint: R_0603_1608Metric
+  lcsc: C22787
+  mpn: 0603WAF1200T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: Full-duplex RS-485 interface; termination is parameterized because only bus ends should terminate.

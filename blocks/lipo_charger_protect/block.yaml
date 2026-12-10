@@ -1,0 +1,91 @@
+block: lipo_charger_protect
+spec_version: 1
+description: TP4056 single-cell Li-ion charger with DW01A protection controller and FS8205A back-to-back
+  NMOS negative-leg switch. Exposes battery and protected output terminals separately.
+ports:
+  VIN: 5V charge input
+  CHG_GND: charger/input ground
+  B+: cell positive
+  B-: cell negative
+  OUT+: protected positive output
+  OUT-: protected negative output
+  CHRG: open-drain charge status
+  STDBY: open-drain standby status
+params:
+  prog_ohms: 2k
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current and sensitive routing before ordering
+parts:
+- role: charger
+  value: TP4056-42-ESOP8
+  footprint: SOIC-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.3mm_ThermalVias
+  lcsc: C16581
+  mpn: TP4056-42-ESOP8
+  library_type: Preferred
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: protection_controller
+  value: DW01A
+  footprint: SOT-23-6
+  lcsc: C351410
+  mpn: DW01A
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: protection_fet
+  value: FS8205A
+  footprint: SOT-23-6
+  lcsc: C908265
+  mpn: FS8205A
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: resistor
+  value: 2k
+  footprint: R_0603_1608Metric
+  lcsc: C22975
+  mpn: 0603WAF2001T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: resistor
+  value: 1k
+  footprint: R_0603_1608Metric
+  lcsc: C21190
+  mpn: 0603WAF1001T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 10uF
+  footprint: C_0603_1608Metric
+  lcsc: C19702
+  mpn: CL10A106KP8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 100nF
+  footprint: C_0603_1608Metric
+  lcsc: C14663
+  mpn: CC0603KRX7R9BB104
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: Common TP4056 module architecture split into explicit battery and output ports; protection
+  FET/controller are Extended parts.

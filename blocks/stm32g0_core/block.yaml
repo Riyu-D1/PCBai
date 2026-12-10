@@ -1,0 +1,57 @@
+block: stm32g0_core
+spec_version: 1
+description: STM32G070CBT6 core with supply decoupling, reset pull-up/capacitor, SWD and GPIO ports. No
+  crystal or boot jumper is fitted.
+ports:
+  3V3: supply
+  GND: ground
+  RESET: NRST
+  SWDIO: SWD data
+  SWCLK: SWD clock
+  PAx/PBx: GPIO pins by port name
+params: {}
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current and sensitive routing before ordering
+parts:
+- role: mcu
+  value: STM32G070CBT6
+  footprint: LQFP-48_7x7mm_P0.5mm
+  lcsc: C529338
+  mpn: STM32G070CBT6
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: resistor
+  value: 10k
+  footprint: R_0603_1608Metric
+  lcsc: C25804
+  mpn: 0603WAF1002T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 100nF
+  footprint: C_0603_1608Metric
+  lcsc: C14663
+  mpn: CC0603KRX7R9BB104
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 4.7uF
+  footprint: C_0603_1608Metric
+  lcsc: C19666
+  mpn: CL10A475KO8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: Small STM32G0 core for sensor-node class generated boards.

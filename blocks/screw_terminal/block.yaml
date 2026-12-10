@@ -1,0 +1,27 @@
+block: screw_terminal
+spec_version: 1
+description: Phoenix 5.08mm pitch screw terminal block, two to four positions. Pins can expose named ports
+  or bind directly to power rails by name.
+ports:
+  P1: terminal pin 1
+  P2: terminal pin 2
+  pinN: physical pin aliases
+params:
+  count: 2
+  assemble: false
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current and sensitive routing before ordering
+parts:
+- role: terminal
+  value: MKDS 1,5/ 2-5,08
+  footprint: TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal
+  lcsc: C5183929
+  mpn: MKDS 1,5/ 2-5,08
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: Panel/external wiring terminal; through-hole part is DNP by default unless assembly is explicitly
+  requested.

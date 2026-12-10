@@ -1,0 +1,24 @@
+block: tvs_input_protection
+spec_version: 1
+description: Single bidirectional SMBJ5.0CA TVS diode from an input line to ground for coarse transient
+  suppression.
+ports:
+  in: protected input
+  GND: ground
+params:
+  value: SMBJ5.0CA
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current and sensitive routing before ordering
+parts:
+- role: tvs
+  value: SMBJ5.0CA
+  footprint: D_SMB
+  lcsc: C78424
+  mpn: SMBJ5.0CA/TR13
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: Minimal input transient protection placeholder; voltage selection is application-specific.

@@ -1,0 +1,26 @@
+block: i2c_sensor_header
+spec_version: 1
+description: Four-pin 2.54mm sensor header in 3V3/GND/SDA/SCL order. Through-hole headers are DNP unless
+  assemble=true.
+ports:
+  SDA: I2C data
+  SCL: I2C clock
+  pinN: physical pin aliases
+params:
+  assemble: false
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current and sensitive routing before ordering
+parts:
+- role: header
+  value: Conn_01x04
+  footprint: PinHeader_1x04_P2.54mm_Vertical
+  lcsc: C124378
+  mpn: B-2100S04P-A110
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: Simple sensor-friendly I2C header; use i2c_pullups when the sensor module does not include
+  them.
