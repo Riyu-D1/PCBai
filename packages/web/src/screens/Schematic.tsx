@@ -120,9 +120,13 @@ export default function Schematic() {
       return;
     }
     await applyCommands(commands, "Edit applied through the command journal.");
+    const normalizedFootprint = footprint.trim();
+    const normalizedLcsc = lcsc.trim();
+    setFootprint(normalizedFootprint);
+    setLcsc(normalizedLcsc);
     setOriginalValue(value);
-    setOriginalFootprint(footprint.trim());
-    setOriginalLcsc(lcsc.trim());
+    setOriginalFootprint(normalizedFootprint);
+    setOriginalLcsc(normalizedLcsc);
     setOriginalDnp(dnp);
   }
 
