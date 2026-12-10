@@ -104,3 +104,42 @@ def test_committed_examples_meet_schematic_quality() -> None:
         assert report.errors == [], f"{example}: {report.errors[:8]}"
         assert report.global_labels == 0
         assert report.wires > 0
+
+@integration
+def test_adjacent_header_power_pins_do_not_short(tmp_path: Path) -> None:
+    spec_text = """spec_version: 1
+board:
+  name: hdrshort
+  size_mm: [30, 20]
+  layers: 2
+  shape: rect
+power:
+  input: usbc_5v
+  rails: [{name: 3V3, v: 3.3, i_max_a: 0.1, source: ldo}]
+blocks:
+- type: header_gpio
+  id: h
+  params:
+    pins: [GND, IO1, 3V3]
+connections: []
+constraints: {fab: jlcpcb}
+parts: {provider: fixture, database: fixture-parts.sqlite}
+"""
+    result = generate(spec_text, tmp_path / "hdrshort", route=False)
+    assert result.ok, result.errors
+    sch = next(Path(result.project_dir).glob("*.kicad_sch"))
+    xml_path = tmp_path / "hdrshort-netlist.xml"
+    subprocess.run(
+        [KICAD_CLI, "sch", "export", "netlist", "--format", "kicadxml", "-o", str(xml_path), str(sch)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    root = ET.parse(xml_path).getroot()
+    pin_to_net = {
+        (node.get("ref"), node.get("pin")): net.get("name", "").lstrip("/")
+        for net in root.findall(".//net")
+        for node in net.findall("node")
+    }
+    assert pin_to_net[("J1", "1")] == "GND"
+    assert pin_to_net[("J1", "3")] == "+3V3"

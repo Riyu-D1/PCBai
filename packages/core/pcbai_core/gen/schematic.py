@@ -186,7 +186,7 @@ def _local_layout(comps: list[GenComponent]) -> dict[str, tuple[float, float, in
     elif "pcbai:ESP32-S3-WROOM-1" in libs and len(comps) >= 5:
         put(comps[0], 0, 0, 0)
         put(comps[1], 25.4, -27.94, 270)
-        put(comps[2], 35.56, -27.94, 270)
+        put(comps[2], 40.64, -20.32, 270)
         put(comps[3], -30.48, -33.02, 270)
         put(comps[4], -30.48, -25.4, 270)
     elif "pcbai:LED" in libs and len(comps) >= 2:
@@ -631,8 +631,12 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
     def power_target(pp: PinPoint, net: str) -> tuple[float, float]:
         desired_dy = 1 if net == "GND" else -1
         if pp.dx != 0:
+            # Horizontal pins already leave the symbol sideways. Keep the
+            # power stub on the same row; moving positive rails up and GND
+            # down here swaps adjacent header rows and can tie the rails
+            # together.
             x = pp.x + pp.dx * 2 * GRID
-            y = pp.y + desired_dy * 2 * GRID
+            y = pp.y
         elif pp.dy == desired_dy:
             x = pp.x
             y = pp.y + desired_dy * 3 * GRID
