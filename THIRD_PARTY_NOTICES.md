@@ -34,7 +34,7 @@ PCBai is original MIT-licensed code. This file tracks external projects whose be
 
 ## Referenced open-source rule/format sources
 
-- Bouni/kicad-jlcpcb-tools — MIT — JLC BOM/CPL conventions and rotation correction table format.
+- Bouni/kicad-jlcpcb-tools — MIT — JLC BOM/CPL conventions, rotation correction table format, and the optional public parts snapshot downloaded at runtime (snapshot data is not vendored).
 - bennymeg/Fabrication-Toolkit — Apache-2.0 — JLC fabrication output conventions; community rotation regex rows in `rules/rotations.csv` are adapted from `plugins/transformations.csv` with `verified=no` provenance. Source: <https://github.com/bennymeg/Fabrication-Toolkit>.
 - matthewlai/JLCKicadTools — GPL-3.0 — rotation table provenance was reviewed but its CSV is not copied into this MIT repository; see `docs/adr/0013-rotation-correction-licensing.md`.
 - yaqwsx/jlcparts — MIT — parts snapshot schema inspiration.

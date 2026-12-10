@@ -194,7 +194,7 @@ flowchart TB
 The shared pydantic models in `packages/core/pcbai_core/models.py` are the interchange format for CLI, MCP, API, and web results. Important properties:
 
 - Findings carry severity, rule, message, location, evidence, confidence, and source.
-- Parts carry source metadata including provider, fetch time, fixture status, and snapshot date.
+- Parts carry source metadata including provider, fetch time, fixture status, and snapshot date. Fixture rows are deterministic test/demo inputs, never the default user-facing supplier source.
 - Commands and journal entries carry actor and timestamp metadata.
 - Optional numeric fields remain `None` when unknown; code must not fabricate stock, prices, pin counts, coordinates, or validation results.
 

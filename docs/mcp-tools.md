@@ -115,13 +115,13 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Registered mutation types include component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zones, tracks, vias, automatic routing, LCSC library import, and whole-project generation. |
 | `undo` | optional `actor` | Undoes newest successful invertible command. |
 | `parts_search` | `query`, optional `limit` | Searches project-configured fixture/snapshot/JLC provider. |
-| `parts_get` | `lcsc` | Gets exact part or `not_found`. |
+| `parts_get` | `lcsc`, optional `live` | Gets exact part or `not_found`; `live=true` uses the credential-gated JLC Open API client. |
 | `parts_alternatives` | `ref`, optional `limit` | Scores fitted alternatives; never applies them. |
-| `bom_fit` | none | Groups BOM and scores supplier fit. |
+| `bom_fit` | optional `download_parts` (default true) | Groups BOM and scores supplier fit; may download the dated public snapshot on first use when no DB is configured. |
 | `bom_export` | optional `output`, `max_refs_per_row` | Writes JLCPCB BOM CSV. |
 | `cpl_export` | optional `output`, `rotation_corrections` | Writes JLCPCB CPL CSV. |
 | `gerbers_export` | optional `output_dir` | Runs KiCad Gerber/drill export and zip. |
-| `gate_run` | none | Runs supported validators and writes gate report. |
+| `gate_run` | optional `boards`, `margin`, `download_parts` (default true) | Runs supported validators, fits the BOM, and writes the gate report; may download the dated public snapshot on first use when no DB is configured. |
 | `gate_status` | optional `report_path` | Reads report and signoff validity. |
 | `gate_sign` | `actor`, `name`, optional `report_path` | Requires exact `actor: "human"` and non-empty name; agents are forbidden. |
 | `spec_validate` | optional `spec`/`spec_file` | Validates the generation spec and returns `{ok, errors[]}`. |

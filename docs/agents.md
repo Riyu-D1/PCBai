@@ -71,7 +71,7 @@ Operational rules:
 
 ## Worked example: what was actually run on the ESP32-S3 example
 
-This run was performed on 2026-12-09 against `examples/esp32s3-usbc-breakout`, the generated and routed example committed in this repository. It is evidence that the role loop can consume real PCBai outputs; it is not a generated-board success story, not a claim that six separate agents were run, and not evidence that the board works on hardware.
+This run was performed on 2026-12-09 against `examples/esp32s3-usbc-breakout`, the generated and routed example committed in this repository. It is evidence that the role loop can consume real PCBai outputs; it is not a generated-board success story, not a claim that six separate agents were run, and not evidence that the board works on hardware. It is historical evidence: after A5 the examples no longer configure the fixture provider and use the dated snapshot by default.
 
 Actual commands run:
 
