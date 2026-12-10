@@ -293,6 +293,7 @@ def test_render_pin1_svg_marks_pad_one():
     assert "#ff4444" in svg  # pad 1 highlight
     assert "U1" in svg and "C82942" in svg
     assert "pin 1 red" in svg
+    assert '>2</text>' not in svg
 
 
 def test_render_pin1_svg_width_contains_orientation_text():

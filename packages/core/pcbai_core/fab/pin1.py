@@ -170,10 +170,11 @@ def render_pin1_svg(
                 f'<rect x="{cx - w / 2:.1f}" y="{cy - h / 2:.1f}" width="{w:.1f}" height="{h:.1f}" '
                 f'fill="{fill}" transform="rotate({-pad["rotation"]:.0f} {cx:.1f} {cy:.1f})"/>'
             )
-        parts.append(
-            f'<text x="{cx:.1f}" y="{cy + 3:.1f}" fill="#000" font-family="monospace" '
-            f'font-size="8" text-anchor="middle">{escape(str(pad["number"]))}</text>'
-        )
+        if is_one:
+            parts.append(
+                f'<text x="{cx:.1f}" y="{cy + 3:.1f}" fill="#000" font-family="monospace" '
+                f'font-size="8" text-anchor="middle">1</text>'
+            )
     parts.append(
         f'<text x="6" y="{height_px - 7}" fill="#ffdd57" font-family="monospace" font-size="10">'
         f"{escape(correction)}</text>"
