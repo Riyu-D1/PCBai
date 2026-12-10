@@ -1,6 +1,13 @@
 # PCBai progress
 
-Last updated: 2026-12-09 22:27 UTC
+Last updated: 2026-12-10 00:30 UTC
+
+## Run 2 baseline
+
+- [x] PR #1 merged into `main` as `f3de168c9f86e59768e5d21b92af016ccf9bc250`; GitHub check runs on that commit report `python-and-docs`, `example-acceptance`, and `web-example` successful.
+- [x] Run-2 baseline written at `docs/run2-baseline.md` before feature work. Baseline validation commands run on 2026-12-10: `python3 -m pytest -q` (**360 passed, 1 skipped, 2 warnings**), `ruff check .` (**passed**), `mypy` (**clean, 67 source files**), and web `pnpm test` (**14 passed**).
+- [x] Required external skill sources cloned/read; selected skills installed in `.agents/skills/` and documented in `docs/skills-used.md`.
+- [ ] All Part A gaps remain open. The baseline directly confirmed the two largest product gaps: the ESP32 schematic has **0 wires / 89 global labels**, and its placement clusters passives away from the pins they serve on a fixed **90×70 mm** board.
 
 ## Current status
 
