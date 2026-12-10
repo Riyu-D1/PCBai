@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { Component, DesignGraph, Finding, Part } from "../api/types";
 import KiCanvasEmbed from "../components/KiCanvasEmbed";
 import { Async, EmptyState } from "../components/states";
+import { useDebouncedValue } from "../useDebouncedValue";
 import { useProjectEvents } from "../useProjectEvents";
 import OpenInKiCad from "../components/OpenInKiCad";
 
@@ -42,6 +43,7 @@ export default function Schematic() {
   const [searching, setSearching] = useState(false);
   const [alternatives, setAlternatives] = useState<Array<{ part: Part; approval: string }> | null>(null);
   const [reload, setReload] = useState(0);
+  const viewerVersion = useDebouncedValue(`${eventVersion}-${reload}`, 200);
   const [addChoice, setAddChoice] = useState("");
   const [addRef, setAddRef] = useState("");
   const [importRef, setImportRef] = useState("");
@@ -254,7 +256,7 @@ export default function Schematic() {
       <div className="split-view">
         <div>
           <KiCanvasEmbed
-            key={`${eventVersion}-${reload}`}
+            key={viewerVersion}
             kind="schematic"
             src={api.schematicUrl(project)}
             filesSrc={api.schematicFilesUrl(project)}

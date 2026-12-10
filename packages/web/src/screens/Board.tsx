@@ -6,6 +6,7 @@ import type { DesignGraph } from "../api/types";
 import KiCanvasEmbed from "../components/KiCanvasEmbed";
 import OpenInKiCad from "../components/OpenInKiCad";
 import { Async, EmptyState } from "../components/states";
+import { useDebouncedValue } from "../useDebouncedValue";
 import { useProjectEvents } from "../useProjectEvents";
 
 type BoardCommand = { type: string; params: Record<string, unknown> };
@@ -27,6 +28,7 @@ export default function Board() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const viewerVersion = useDebouncedValue(`${eventVersion}-${reload}`, 200);
 
   useEffect(() => {
     function onJournalUndo(event: Event) {
@@ -169,7 +171,7 @@ export default function Board() {
       <div className="split-view">
         <div>
           <KiCanvasEmbed
-            key={`${eventVersion}-${reload}`}
+            key={viewerVersion}
             kind="board"
             src={api.boardUrl(project)}
             selectedRef={viewerHighlightedRef}
