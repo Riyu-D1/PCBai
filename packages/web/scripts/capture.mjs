@@ -17,7 +17,7 @@ const sourceProjectPath = process.env.PCBAI_EXAMPLE_PROJECT || path.join(repo, "
 const outDir = process.env.PCBAI_SCREENSHOT_DIR || path.join(repo, "docs/screenshots");
 
 async function prepareOwnedCaptureFolder(folder, markerText) {
-  const markerPath = path.join(path.dirname(folder), `.${path.basename(folder)}.pcbai-capture-owned`);
+  const markerPath = path.join(folder, ".pcbai-capture-owned");
   if (existsSync(folder) && (!existsSync(markerPath) || readFileSync(markerPath, "utf8") !== markerText)) {
     throw new Error(`refusing to replace unowned capture folder: ${folder}`);
   }
@@ -120,11 +120,11 @@ await flow.getByRole("button", { name: "Show agent prompt" }).click();
 await flow.getByText("Prompt to paste into your coding agent").waitFor({ timeout: 10000 });
 await flow.getByText("rp2040 usbc breakout", { exact: false }).first().click();
 await flow.getByText(/Valid spec:/).waitFor({ timeout: 10000 });
-const defaultFlowPath = path.join(os.tmpdir(), "pcbai-capture-flow-board");
+const defaultFlowRoot = path.join(os.tmpdir(), "pcbai-capture-flow");
 if (!process.env.PCBAI_CAPTURE_FLOW_PATH) {
-  await prepareOwnedCaptureFolder(defaultFlowPath, "temporary PCBai screenshot flow project\n");
+  await prepareOwnedCaptureFolder(defaultFlowRoot, "temporary PCBai screenshot flow project\n");
 }
-const flowPath = process.env.PCBAI_CAPTURE_FLOW_PATH || defaultFlowPath;
+const flowPath = process.env.PCBAI_CAPTURE_FLOW_PATH || path.join(defaultFlowRoot, "rp2040-usbc-breakout");
 try {
   if ((await readdir(flowPath)).length > 0) {
     throw new Error(`capture flow path is not empty: ${flowPath}; choose a new or empty folder with PCBAI_CAPTURE_FLOW_PATH`);
