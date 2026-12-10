@@ -617,7 +617,7 @@ def get_registered_graph(key: str) -> JSONResponse:
 
 @app.post("/projects/{key}/drc")
 def run_registered_drc(key: str) -> JSONResponse:
-    return kicad_report(str(project_from_key(key).path), "drc")
+    return kicad_report(str(project_from_key(key).sch_path), "drc")
 
 
 @app.get("/projects/{key}/validation")
