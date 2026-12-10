@@ -216,7 +216,7 @@ def _local_layout(comps: list[GenComponent]) -> dict[str, tuple[float, float, in
         for comp, (x, y) in zip(comps, coords, strict=False):
             put(comp, x, y)
     elif "pcbai:Dual_OpAmp_8" in libs:
-        coords = [(0, 0), (-48.26, -5.08), (-30.48, -25.4), (-15.24, -25.4), (0, -25.4), (-55.88, 12.7), (15.24, 25.4), (15.24, 38.1), (43.18, 0), (5.08, -38.1), (55.88, 12.7)]
+        coords = [(0, 0), (-48.26, -5.08), (-40.64, -25.4), (-10.16, -40.64), (20.32, -25.4), (-55.88, 12.7), (15.24, 25.4), (15.24, 38.1), (43.18, 0), (5.08, -38.1), (55.88, 12.7)]
         for comp, (x, y) in zip(comps, coords, strict=False):
             put(comp, x, y)
     elif "pcbai:DRV8871DDA" in libs:
@@ -462,7 +462,7 @@ def _power_symbol(
         ["dnp", "no"],
         ["uuid", Q(_uuid())],
         ["property", Q("Reference"), Q(ref), ["at", fmt(x), fmt(y - 6.35), "0"], ["hide", "yes"], ["effects", ["font", ["size", "1.27", "1.27"]]]],
-        ["property", Q("Value"), Q(net), ["at", fmt(x), fmt(y + (3.81 if net == "GND" else -3.81)), "0"], *( [["hide", "yes"]] if lib_id == "pcbai:PWR_FLAG" else [] ), ["effects", ["font", ["size", "1.27", "1.27"]]]],
+        ["property", Q("Value"), Q(net), ["at", fmt(x), fmt(y + (3.81 if net == "GND" else -3.81)), "0"], *cast(list[Node], [["hide", "yes"]] if lib_id == "pcbai:PWR_FLAG" else []), ["effects", ["font", ["size", "1.27", "1.27"]]]],
         ["property", Q("Footprint"), Q(""), ["at", fmt(x), fmt(y), "0"], ["hide", "yes"], ["effects", ["font", ["size", "1.27", "1.27"]]]],
         ["property", Q("Datasheet"), Q(""), ["at", fmt(x), fmt(y), "0"], ["hide", "yes"], ["effects", ["font", ["size", "1.27", "1.27"]]]],
         *cast(list[Node], [["pin", Q(pp.number), ["uuid", Q(_uuid())]] for pp in pinfo.pins]),
@@ -756,14 +756,19 @@ def _emit_sheet(
                 candidates = sorted(block_pins, key=lambda p: (p.ref, p.pin))
                 label_pins = candidates if candidates[0].block in dense_blocks else [min(candidates, key=lambda p: (p.ref, p.pin))]
 
-                def label_key(item: tuple[int, PinPoint, int], net_name: str = net, pin_obstacles: set[tuple[float, float]] | None = None, bound_obstacles: set[tuple[float, float]] = net_obstacles) -> tuple[int, int, int, int]:
+                def label_key(item: tuple[int, PinPoint, int], net_name: str = net, pin_obstacles: set[tuple[float, float]] | None = None, bound_obstacles: set[tuple[float, float]] = net_obstacles, all_pin_points: set[tuple[float, float]] = net_pin_points) -> tuple[int, int, int, int]:
                     index, candidate, length_grids = item
                     end = (round(candidate.x + candidate.dx * length_grids * GRID, 4), round(candidate.y + candidate.dy * length_grids * GRID, 4))
                     box = _text_collision_box(net_name, end[0], end[1], (candidate.dx, candidate.dy))
                     collisions = sum(_boxes_intersect(box, other) for other in symbol_boxes)
                     collisions += sum(_boxes_intersect(box, other) for other in text_boxes)
                     collisions += sum(_boxes_intersect(box, other) for other in label_boxes)
-                    exact = int(end in used_power_targets or (end in used_label_endpoints and used_label_endpoints[end] != net_name) or (end in (pin_obstacles or bound_obstacles)))
+                    exact = int(
+                        end in used_power_targets
+                        or (end in used_label_endpoints and used_label_endpoints[end] != net_name)
+                        or (end in (pin_obstacles or bound_obstacles))
+                        or (end in all_pin_points and end != (round(candidate.x, 4), round(candidate.y, 4)))
+                    )
                     return exact, collisions, index, length_grids
 
                 for candidate in label_pins:
@@ -810,10 +815,10 @@ def _emit_sheet(
                 continue
             pin_types: list[str] = []
             for ref, pin in net_pins:
-                ps = placed.get(ref)
-                if ps is None:
+                placed_symbol = placed.get(ref)
+                if placed_symbol is None:
                     continue
-                pin_types.extend(p.electrical for p in ps.info.pins if p.number == pin)
+                pin_types.extend(p.electrical for p in placed_symbol.info.pins if p.number == pin)
             if "power_in" not in pin_types or "power_out" in pin_types:
                 continue
             end, direction = label_stub_info[net]

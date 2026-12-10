@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import yaml
 
@@ -504,7 +504,7 @@ def _buck_3v3(bid: str, params: dict[str, Any]) -> BlockExpansion:
         idx = len(comps)
         comps.append(comp)
         for pin, endpoint in endpoints:
-            conns.append(PinConn(idx, pin, endpoint))
+            conns.append(PinConn(idx, pin, cast(Endpoint, endpoint)))
     exp = BlockExpansion(bid, "buck_3v3", comps, conns, ports)
     exp.warnings.append("TPS5430 power stage is a draft: verify feedback, diode, inductor current rating, input capacitance, thermal vias, and layout before ordering")
     return exp
@@ -632,7 +632,7 @@ def _rp2040_core(bid: str, params: dict[str, Any]) -> BlockExpansion:
     ]:
         idx = len(comps)
         comps.append(_comp("C", SYM["c"], value, FP["c0603"], bid, placement="near_module", fields=capacitor_part_fields(value)))
-        conns.extend([PinConn(idx, "1", a), PinConn(idx, "2", b)])
+        conns.extend([PinConn(idx, "1", cast(Endpoint, a)), PinConn(idx, "2", cast(Endpoint, b))])
     ports: dict[str, list[tuple[int, str]]] = {
         "3V3": [(mcu, "1")], "GND": [(mcu, "57")], "USB_D+": [(mcu, "47")], "USB_D-": [(mcu, "46")],
         "SWCLK": [(mcu, "24")], "SWDIO": [(mcu, "25")], "RESET": [(mcu, "26")],
@@ -761,7 +761,7 @@ def _opamp_audio_stage(bid: str, params: dict[str, Any]) -> BlockExpansion:
         idx = len(comps)
         comps.append(comp)
         for pin, endpoint in endpoints:
-            conns.append(PinConn(idx, pin, endpoint))
+            conns.append(PinConn(idx, pin, cast(Endpoint, endpoint)))
     ports = {"in": [(1, "1")], "out": [(8, "2")], "VCC": [(u,"8")], "GND": [(u,"4")]}
     exp = BlockExpansion(bid, "opamp_audio_stage", comps, conns, ports)
     exp.warnings.append("Audio preamp is a draft single-supply circuit using ceramic capacitors as placeholders; verify signal levels, capacitor polarity/type, gain, noise, and input protection")

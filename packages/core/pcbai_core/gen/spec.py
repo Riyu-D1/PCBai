@@ -8,6 +8,7 @@ they say what is wrong, where, and what the valid options are.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -79,7 +80,7 @@ def safe_project_filename_stem(name: str) -> bool:
     )
 
 
-def validate_spec(data: Any, search_paths: list[str] | None = None) -> tuple[ValidatedSpec | None, list[str]]:
+def validate_spec(data: Any, search_paths: list[str | Path] | None = None) -> tuple[ValidatedSpec | None, list[str]]:
     errors: list[SpecError] = []
 
     from .blocks import known_block_types  # local import to avoid a cycle
@@ -269,7 +270,7 @@ def validate_spec(data: Any, search_paths: list[str] | None = None) -> tuple[Val
     )
 
 
-def validate_spec_text(text: str, search_paths: list[str] | None = None) -> tuple[ValidatedSpec | None, list[str]]:
+def validate_spec_text(text: str, search_paths: list[str | Path] | None = None) -> tuple[ValidatedSpec | None, list[str]]:
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
@@ -277,7 +278,7 @@ def validate_spec_text(text: str, search_paths: list[str] | None = None) -> tupl
     return validate_spec(data, search_paths=search_paths)
 
 
-def load_spec(path: str, search_paths: list[str] | None = None) -> tuple[ValidatedSpec | None, list[str]]:
+def load_spec(path: str, search_paths: list[str | Path] | None = None) -> tuple[ValidatedSpec | None, list[str]]:
     with open(path, encoding="utf-8") as fh:
         return validate_spec_text(fh.read(), search_paths=search_paths)
 

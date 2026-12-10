@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .blocks import BlockExpansion, GenComponent, expand_block
 from .spec import ValidatedSpec
@@ -44,7 +45,7 @@ class ExpandedDesign:
     warnings: list[str] = field(default_factory=list)
 
 
-def expand_spec(spec: ValidatedSpec, search_paths: list[str] | None = None) -> ExpandedDesign:
+def expand_spec(spec: ValidatedSpec, search_paths: list[str | Path] | None = None) -> ExpandedDesign:
     expansions: list[BlockExpansion] = []
     components: list[GenComponent] = []
     counters: dict[str, int] = {}
