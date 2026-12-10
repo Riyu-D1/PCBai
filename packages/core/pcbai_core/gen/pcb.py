@@ -164,6 +164,19 @@ def plan_placement(
     def remember(ref: str, placement: Placement) -> None:
         occupied.extend(placement_rects(ref, placement))
 
+    def collides(px: float, py: float, w: float, h: float) -> bool:
+        box = bbox(px, py, w, h)
+        return any(overlaps(box, other) for other in occupied)
+
+    def round_inward(value: float, direction: float, digits: int = 4) -> float:
+        """Round toward the board interior so a flush edge never moves outside."""
+        scale = float(10**digits)
+        if direction > 0:
+            return float(math.ceil((value - 1e-9) * scale)) / scale
+        if direction < 0:
+            return float(math.floor((value + 1e-9) * scale)) / scale
+        return round(value, digits)
+
     # corner mounting holes first; extra holes use midpoint positions on the
     # left/right edges rather than pretending a fifth corner exists.
     corners = [
@@ -263,16 +276,56 @@ def plan_placement(
             total += axis_size(item.ref, rotation)[1] + 2.5
         return max(0.0, total - 2.5)
 
-    def edge_stack_start(total_height: float) -> float:
-        # Centre a vertical connector stack in the usable board height when it
-        # fits. If it does not, start at the top bound and let final bounds
-        # validation fail honestly (or let auto-size grow the board).
-        inset = margin + 2.0
-        usable = height - inset * 2
-        return inset + max(0.0, (usable - total_height) / 2)
+    def edge_items(edge: str) -> list[tuple[float, float, float]]:
+        items: list[tuple[float, float, float]] = []
+        for item in edge_comps:
+            if edge_assignment[item.ref] != edge:
+                continue
+            item_w, item_h = sizes[item.ref]
+            rotation = vertical_rotation(item_w, item_h, edge)
+            ew, eh = axis_size(item.ref, rotation)
+            inset = 0.0 if "USB_C_Receptacle" in item.footprint else 2.5
+            if edge == "edge_left":
+                x = round_inward(margin + inset + ew / 2, 1.0)
+            else:
+                x = round_inward(width - margin - inset - ew / 2, -1.0)
+            items.append((x, ew, eh))
+        return items
 
-    edge_left_y = edge_stack_start(stacked_height("edge_left"))
-    edge_right_y = edge_stack_start(stacked_height("edge_right"))
+    def edge_stack_collides(edge: str, start: float) -> bool:
+        cursor = start
+        for x, ew, eh in edge_items(edge):
+            if collides(x, cursor + eh / 2, ew + 0.1, eh + 0.1):
+                return True
+            cursor += eh + 2.5
+        return False
+
+    def edge_stack_start(edge: str) -> float:
+        # Prefer a centred vertical connector stack, but slide it on a fixed
+        # 0.25 mm grid when corner holes or other already-fixed edge hardware
+        # occupy the centred interval. If no interval fits, return the centred
+        # position and let the final overlap/bounds checks fail honestly (or
+        # let auto-size grow the board).
+        total_height = stacked_height(edge)
+        inset = 1.0
+        ideal = inset + max(0.0, (height - inset * 2 - total_height) / 2)
+        min_start = inset
+        max_start = height - inset - total_height
+        if max_start < min_start:
+            return ideal
+        first = math.ceil((min_start - 1e-9) / 0.25) * 0.25
+        candidates: list[float] = []
+        candidate = first
+        while candidate <= max_start + 1e-9:
+            if not edge_stack_collides(edge, candidate):
+                candidates.append(round(candidate, 4))
+            candidate += 0.25
+        if candidates:
+            return min(candidates, key=lambda start: (abs(start - ideal), start))
+        return ideal
+
+    edge_left_y = edge_stack_start("edge_left")
+    edge_right_y = edge_stack_start("edge_right")
     for comp in edge_comps:
         if comp in deferred_bottom:
             continue
@@ -284,21 +337,21 @@ def plan_placement(
             cy = edge_left_y + eh / 2
             edge_left_y += eh + 2.5
             inset = 0.0 if "USB_C_Receptacle" in comp.footprint else 2.5
-            placement = Placement(comp.ref, round(margin + inset + ew / 2, 3), round(cy, 3), rotation)
+            placement = Placement(comp.ref, round_inward(margin + inset + ew / 2, 1.0), round(cy, 4), rotation)
         elif edge_kind == "edge_right":
             rotation = vertical_rotation(w, h, "right")
             ew, eh = axis_size(comp.ref, rotation)
             cy = edge_right_y + eh / 2
             edge_right_y += eh + 2.5
             inset = 0.0 if "USB_C_Receptacle" in comp.footprint else 2.5
-            placement = Placement(comp.ref, round(width - margin - inset - ew / 2, 3), round(cy, 3), rotation)
+            placement = Placement(comp.ref, round_inward(width - margin - inset - ew / 2, -1.0), round(cy, 4), rotation)
         else:
             rotation = horizontal_rotation(w, h)
             ew, eh = axis_size(comp.ref, rotation)
             cx = edge_bottom_x + ew / 2
             edge_bottom_x += ew + 2.5
             inset = 0.0 if "USB_C_Receptacle" in comp.footprint else margin
-            placement = Placement(comp.ref, round(cx, 3), round(height - inset - eh / 2, 3), rotation)
+            placement = Placement(comp.ref, round(cx, 4), round_inward(height - inset - eh / 2, -1.0), rotation)
         placements[comp.ref] = placement
         remember(comp.ref, placement)
 
@@ -342,10 +395,6 @@ def plan_placement(
         placements[comp.ref] = placement
         remember(comp.ref, placement)
         cy += h + 2.0
-
-    def collides(px: float, py: float, w: float, h: float) -> bool:
-        box = bbox(px, py, w, h)
-        return any(overlaps(box, other) for other in occupied)
 
     # Connectivity model used to seed scan-packing. Power nets are deliberately
     # not treated as global affinity: everything connects to them, so naive

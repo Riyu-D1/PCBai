@@ -215,3 +215,44 @@ def test_generate_overwrite_guard_includes_rules_sidecar(tmp_path):
     assert not result.ok
     assert "fast-test.kicad_dru" in result.errors[0]
     assert (out / "fast-test.kicad_dru").read_text(encoding="utf-8") == "custom project rules"
+
+
+def test_edge_header_slides_clear_of_corner_mounting_hole():
+    spec, errors = validate_spec_text(yaml.safe_dump({
+        "spec_version": 1,
+        "board": {"name": "holehdr", "size_mm": [40, 26], "layers": 2},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "input"}]},
+        "blocks": [
+            {"type": "mounting_holes", "id": "mh", "params": {"count": 2}},
+            {"type": "header_gpio", "id": "gpio", "params": {"count": 5}},
+        ],
+        "connections": [],
+    }))
+    assert errors == []
+    assert spec is not None
+    design = expand_spec(spec)
+
+    placements = plan_placement(design, 40, 26)
+
+    header_fp = load_footprint("PinHeader_1x05_P2.54mm_Vertical")
+    header_top = placements["J1"].y - header_fp.height_mm / 2
+    assert header_top > 8.45  # bottom of the top-right mounting-hole courtyard
+
+
+def test_flush_usb_rounding_never_moves_connector_outside_board():
+    height = 39.6875
+    spec, errors = validate_spec_text(yaml.safe_dump({
+        "spec_version": 1,
+        "board": {"name": "usbround", "size_mm": [40, height], "layers": 2},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "input"}]},
+        "blocks": [{"type": "usbc_sink_5v", "id": "usb"}],
+        "connections": [],
+    }))
+    assert errors == []
+    assert spec is not None
+    design = expand_spec(spec)
+
+    placements = plan_placement(design, 40, height)
+
+    usb_fp = load_footprint("USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal")
+    assert placements["J1"].y + usb_fp.height_mm / 2 <= height + 1e-9
