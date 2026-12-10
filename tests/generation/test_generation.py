@@ -277,6 +277,13 @@ class TestEsp32Block:
             assert pin not in expansion.ports
 
 
+def test_mounting_holes_reject_unsupported_diameter():
+    with pytest.raises(ValueError, match="3.2"):
+        expand_block("mounting_holes", "mh", {"diameter_mm": 2.0})
+    expansion = expand_block("mounting_holes", "mh", {"diameter_mm": 3.2})
+    assert len(expansion.components) == 4
+
+
 class TestPipeline:
     def test_generate_fast_test(self, tmp_path):
         spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
@@ -297,6 +304,31 @@ class TestPipeline:
         written = tmp_path / "out" / "spec.yaml"
         assert str(written) in result.files
         assert written.read_text() == spec_text
+
+    def test_generate_refuses_to_replace_different_spec_without_overwrite(self, tmp_path):
+        spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+        out = tmp_path / "out"
+        out.mkdir()
+        existing = out / "spec.yaml"
+        existing.write_text("spec_version: 1\n# user-edited source\n")
+        result = generate(spec_text, out, route=False, overwrite=False)
+        assert not result.ok
+        assert "spec.yaml" in result.errors[0]
+        assert existing.read_text() == "spec_version: 1\n# user-edited source\n"
+
+    def test_generate_never_writes_through_spec_symlink(self, tmp_path):
+        spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+        shared = tmp_path / "shared-spec.yaml"
+        shared.write_text("shared outside data\n")
+        out = tmp_path / "out"
+        out.mkdir()
+        link = out / "spec.yaml"
+        link.symlink_to(shared)
+        result = generate(spec_text, out, route=False, overwrite=True)
+        assert result.ok, result.errors
+        assert shared.read_text() == "shared outside data\n"
+        assert not link.is_symlink()
+        assert link.read_text() == spec_text
 
     def test_spec_board_name_cannot_escape_output_directory(self, tmp_path):
         spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
