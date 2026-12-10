@@ -151,9 +151,23 @@ def _library_bboxes(root: list[Node]) -> dict[str, BBox]:
     return out
 
 
-def _text_bbox(text: str, x: float, y: float) -> BBox:
+def _text_bbox(text: str, x: float, y: float, justify: str = "center", rotation: int = 0) -> BBox:
     width = max(1.2, len(text) * 0.82)
-    return BBox(x - width / 2, y - 0.8, x + width / 2, y + 0.8)
+    height = 1.6
+    if justify == "left":
+        x1, x2 = x, x + width
+    elif justify == "right":
+        x1, x2 = x - width, x
+    else:
+        x1, x2 = x - width / 2, x + width / 2
+    y1, y2 = y - height / 2, y + height / 2
+    if rotation % 180:
+        # Vertical text rotates its width into the sheet-Y dimension. The
+        # generated vertical labels are short stubs, so a centered box is a
+        # conservative approximation and avoids missing collisions because of
+        # rotation-specific justification direction.
+        return BBox(x - height / 2, y - width / 2, x + height / 2, y + width / 2)
+    return BBox(x1, y1, x2, y2)
 
 
 def _library_pins(root: list[Node]) -> dict[str, dict[str, tuple[float, float, str]]]:
@@ -251,7 +265,7 @@ def analyze_schematic(path: str | Path) -> QualityReport:
 
     instances: list[Instance] = []
     global_labels = children(root, "global_label")
-    labels = children(root, "label")
+    labels = children(root, "label") + children(root, "hierarchical_label")
     for sym in children(root, "symbol"):
         lib_id_node = first_child(sym, "lib_id")
         at = first_child(sym, "at")
@@ -346,10 +360,30 @@ def analyze_schematic(path: str | Path) -> QualityReport:
             value, hidden, tx, ty = inst.props.get(key, ("", True, 0.0, 0.0))
             if value and not hidden:
                 text_items.append((inst.ref, value, _text_bbox(value, tx, ty)))
+    for label in labels:
+        at = first_child(label, "at")
+        if at is None or len(at) < 3:
+            continue
+        justify = "left"
+        effects = first_child(label, "effects")
+        if effects is not None:
+            justify_node = first_child(effects, "justify")
+            if justify_node is not None and len(justify_node) > 1:
+                justify = str(justify_node[1])
+        rotation = int(float(str(at[3]))) if len(at) > 3 else 0
+        text_items.append((f"label {label[1]}", str(label[1]), _text_bbox(str(label[1]), _f(at[1]), _f(at[2]), justify, rotation)))
+
     for owner, text, tb in text_items:
         for inst in instances:
             if tb.intersects(inst.bbox):
                 errors.append(f"text overlaps symbol: {owner} {text!r} with {inst.ref}")
+
+    for i, (owner_a, text_a, box_a) in enumerate(text_items):
+        for owner_b, text_b, box_b in text_items[i + 1:]:
+            if owner_a == owner_b and text_a == text_b:
+                continue
+            if box_a.intersects(box_b):
+                errors.append(f"text overlaps text: {owner_a} {text_a!r} with {owner_b} {text_b!r}")
 
     uf, pin_ids = _connectivity_islands(wires, pin_positions)
     power_instances = {

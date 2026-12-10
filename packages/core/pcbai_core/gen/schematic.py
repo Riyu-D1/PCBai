@@ -181,20 +181,20 @@ def _local_layout(comps: list[GenComponent]) -> dict[str, tuple[float, float, in
         put(comps[3], 50.8, 0, 0)
     elif "pcbai:LDO_3pin" in libs and len(comps) >= 3:
         put(comps[0], 0, 0, 0)
-        put(comps[1], -25.4, -2.54, 270)
-        put(comps[2], 17.78, 2.54, 90)
+        put(comps[1], -33.02, -2.54, 270)
+        put(comps[2], 25.4, 2.54, 90)
     elif "pcbai:ESP32-S3-WROOM-1" in libs and len(comps) >= 5:
         put(comps[0], 0, 0, 0)
-        put(comps[1], 25.4, -27.94, 270)
-        put(comps[2], 40.64, -20.32, 270)
-        put(comps[3], -30.48, -33.02, 270)
+        put(comps[1], -12.7, -40.64, 270)
+        put(comps[2], 12.7, -33.02, 270)
+        put(comps[3], -30.48, -38.1, 270)
         put(comps[4], -30.48, -25.4, 270)
     elif "pcbai:LED" in libs and len(comps) >= 2:
         put(comps[0], 0, 0, 90)
         put(comps[1], 15.24, 0, 180)
     elif libs == {"pcbai:R"} and len(comps) == 2:
         put(comps[0], 0, 0, 90)
-        put(comps[1], 0, 7.62, 90)
+        put(comps[1], 0, 12.7, 90)
     elif libs == {"pcbai:MountingHole"}:
         for i, comp in enumerate(comps):
             put(comp, (i % 2) * 17.78, (i // 2) * 15.24, 0)
@@ -308,18 +308,8 @@ def layout_positions(design: ExpandedDesign) -> dict[str, tuple[float, float]]:
     return {ref: (x, y) for ref, (x, y, _rot) in layout_positions_rotated(design).items()}
 
 
-def layout_positions_rotated(design: ExpandedDesign) -> dict[str, tuple[float, float, int]]:
+def _layout_ordered_block_groups(by_block: dict[str, list[GenComponent]], order: list[str]) -> dict[str, tuple[float, float, int]]:
     lib = load_library()
-    by_block: dict[str, list[GenComponent]] = {}
-    order: list[str] = []
-    for comp in design.components:
-        if comp.block_id not in by_block:
-            order.append(comp.block_id)
-            by_block[comp.block_id] = []
-        by_block[comp.block_id].append(comp)
-    original_order = {bid: i for i, bid in enumerate(order)}
-    order.sort(key=lambda bid: (_block_rank(by_block[bid]), original_order[bid]))
-
     positions: dict[str, tuple[float, float, int]] = {}
     cursor_x = 25.0
     cursor_y = 35.0
@@ -354,6 +344,24 @@ def layout_positions_rotated(design: ExpandedDesign) -> dict[str, tuple[float, f
     return positions
 
 
+def ordered_block_groups(design: ExpandedDesign) -> tuple[dict[str, list[GenComponent]], list[str]]:
+    by_block: dict[str, list[GenComponent]] = {}
+    order: list[str] = []
+    for comp in design.components:
+        if comp.block_id not in by_block:
+            order.append(comp.block_id)
+            by_block[comp.block_id] = []
+        by_block[comp.block_id].append(comp)
+    original_order = {bid: i for i, bid in enumerate(order)}
+    order.sort(key=lambda bid: (_block_rank(by_block[bid]), original_order[bid]))
+    return by_block, order
+
+
+def layout_positions_rotated(design: ExpandedDesign) -> dict[str, tuple[float, float, int]]:
+    by_block, order = ordered_block_groups(design)
+    return _layout_ordered_block_groups(by_block, order)
+
+
 def _property(name: str, value: str, x: float, y: float, hide: bool = False) -> Node:
     node: list[Node] = [
         "property",
@@ -367,7 +375,7 @@ def _property(name: str, value: str, x: float, y: float, hide: bool = False) -> 
     return node
 
 
-def _component_symbol(ps: PlacedSymbol, project: str, root_uuid: str) -> Node:
+def _component_symbol(ps: PlacedSymbol, project: str, instance_path: str) -> Node:
     comp = ps.comp
     x1, y1, x2, y2 = _visible_extents(ps.info, ps.rotation)
     ref_y = ps.y + y1 - 1.27
@@ -395,7 +403,7 @@ def _component_symbol(ps: PlacedSymbol, project: str, root_uuid: str) -> Node:
         ["uuid", Q(_uuid())],
         *props,
         *pin_nodes,
-        ["instances", ["project", Q(project), ["path", Q("/" + root_uuid), ["reference", Q(comp.ref)], ["unit", "1"]]]],
+        ["instances", ["project", Q(project), ["path", Q(instance_path), ["reference", Q(comp.ref)], ["unit", "1"]]]],
     ]
 
 
@@ -406,7 +414,7 @@ def _power_symbol(
     x: float,
     y: float,
     project: str,
-    root_uuid: str,
+    instance_path: str,
     pinfo: SymbolInfo,
 ) -> Node:
     return [
@@ -426,9 +434,24 @@ def _power_symbol(
         ["property", Q("Footprint"), Q(""), ["at", fmt(x), fmt(y), "0"], ["hide", "yes"], ["effects", ["font", ["size", "1.27", "1.27"]]]],
         ["property", Q("Datasheet"), Q(""), ["at", fmt(x), fmt(y), "0"], ["hide", "yes"], ["effects", ["font", ["size", "1.27", "1.27"]]]],
         *cast(list[Node], [["pin", Q(pp.number), ["uuid", Q(_uuid())]] for pp in pinfo.pins]),
-        ["instances", ["project", Q(project), ["path", Q("/" + root_uuid), ["reference", Q(ref)], ["unit", "1"]]]],
+        ["instances", ["project", Q(project), ["path", Q(instance_path), ["reference", Q(ref)], ["unit", "1"]]]],
     ]
 
+
+
+def _boxes_intersect(a: tuple[float, float, float, float], b: tuple[float, float, float, float], eps: float = 0.05) -> bool:
+    return min(a[2], b[2]) - max(a[0], b[0]) > eps and min(a[3], b[3]) - max(a[1], b[1]) > eps
+
+
+def _text_collision_box(text: str, x: float, y: float, direction: tuple[int, int]) -> tuple[float, float, float, float]:
+    width = max(1.2, len(text) * 0.82)
+    height = 1.6
+    dx, dy = direction
+    if dy != 0:
+        return x - height / 2, y - width / 2, x + height / 2, y + width / 2
+    if dx < 0:
+        return x - width, y - height / 2, x, y + height / 2
+    return x, y - height / 2, x + width, y + height / 2
 
 def _point_on_segment(point: tuple[float, float], a: tuple[float, float], b: tuple[float, float], eps: float = 0.02) -> bool:
     x, y = point
@@ -536,26 +559,74 @@ def _label_node(net: str, x: float, y: float, direction: tuple[int, int]) -> Nod
     ]
 
 
-def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "pcbai") -> list[Node]:
-    lib = load_library()
-    positions = layout_positions_rotated(design)
+def _hierarchical_label_node(net: str, x: float, y: float, direction: tuple[int, int]) -> Node:
+    dx, dy = direction
+    angle = "0" if dy == 0 else "90"
+    justify = "right" if dx < 0 else "left"
+    return [
+        "hierarchical_label",
+        Q(net),
+        ["shape", B("bidirectional")],
+        ["at", fmt(x), fmt(y), angle],
+        ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", B(justify)]],
+        ["uuid", Q(_uuid())],
+    ]
 
-    from .symbols import library_symbol_nodes
 
-    lib_symbols = ["lib_symbols", *library_symbol_nodes()]
-    root_uuid = _uuid()
+def _driven_power_nets(design: ExpandedDesign, lib: dict[str, SymbolInfo]) -> set[str]:
+    driven: set[str] = set()
+    pin_owner = {comp.ref: comp for comp in design.components}
+    for (ref, pin), driven_net in design.pin_net.items():
+        comp = pin_owner.get(ref)
+        if comp is None or driven_net not in design.power_nets:
+            continue
+        cinfo = lib.get(comp.lib_id)
+        if cinfo is None:
+            continue
+        types = {p.number: p.electrical for p in cinfo.pins}
+        if types.get(pin) == "power_out":
+            driven.add(driven_net)
+    return driven
+
+
+def _power_flag_owners(design: ExpandedDesign, order: list[str]) -> dict[str, str]:
+    ref_block = {comp.ref: comp.block_id for comp in design.components}
+    owners: dict[str, str] = {}
+    for net in sorted(design.power_nets):
+        blocks = {ref_block.get(ref, "") for ref, _pin in design.nets.get(net, [])}
+        for bid in order:
+            if bid in blocks:
+                owners[net] = bid
+                break
+    return owners
+
+
+def _emit_sheet(
+    design: ExpandedDesign,
+    components: list[GenComponent],
+    project: str,
+    instance_path: str,
+    lib: dict[str, SymbolInfo],
+    positions: dict[str, tuple[float, float, int]],
+    interface_nets: set[str],
+    hierarchical: bool,
+    driven: set[str],
+    flag_owners: dict[str, str],
+    power_counter: list[int],
+) -> tuple[list[Node], list[Node]]:
+    """Populate one flat or hierarchical child sheet with symbols and wires."""
     items: list[Node] = []
     wires = WireBuilder()
     placed: dict[str, PlacedSymbol] = {}
 
-    for comp in design.components:
+    for comp in components:
         info = lib.get(comp.lib_id)
         if info is None:
             raise ValueError(f"component {comp.ref}: unknown lib symbol {comp.lib_id}")
         x, y, rotation = positions[comp.ref]
         ps = PlacedSymbol(comp.ref, comp, info, x, y, rotation)
         placed[comp.ref] = ps
-        items.append(_component_symbol(ps, project, root_uuid))
+        items.append(_component_symbol(ps, project, instance_path))
 
     def pin_point(ref: str, pin: str) -> PinPoint:
         ps = placed[ref]
@@ -568,9 +639,22 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
         for pin_info in ps.info.pins:
             pin_points[(ref, pin_info.number)] = pin_point(ref, pin_info.number)
 
-    # Wire intra-block portions of every non-power net. Inter-block nets also
-    # get one short labelled stub per block; labels are never the connection at
-    # the component pin itself.
+    symbol_boxes: list[tuple[float, float, float, float]] = []
+    text_boxes: list[tuple[float, float, float, float]] = []
+    for ps in placed.values():
+        x1, y1, x2, y2 = _visible_extents(ps.info, ps.rotation)
+        symbol_boxes.append((ps.x + x1, ps.y + y1, ps.x + x2, ps.y + y2))
+        ref_y = ps.y + y1 - 1.27
+        val_y = ps.y + y2 + 1.27
+        for text, ty in ((ps.comp.ref, ref_y), (ps.comp.value, val_y)):
+            if text:
+                width = max(1.2, len(text) * 0.82)
+                text_boxes.append((ps.x - width / 2, ty - 0.8, ps.x + width / 2, ty + 0.8))
+    label_boxes: list[tuple[float, float, float, float]] = []
+
+    # Wire intra-block portions of every non-power net. Interface nets get one
+    # short labelled stub per block; labels are never the connection at the
+    # component pin itself. In a child sheet those labels are hierarchical.
     for net, net_pins in sorted(design.nets.items()):
         if net in design.power_nets:
             continue
@@ -580,7 +664,9 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
             if pp is None:
                 continue
             by_block.setdefault(pp.block, []).append(pp)
-        interblock = len(by_block) > 1
+        if not by_block:
+            continue
+        interblock = len(by_block) > 1 or net in interface_nets
         net_pin_points = {(round(pp.x, 4), round(pp.y, 4)) for pp in pin_points.values()}
         same_net_points = {
             (round(pin_points[(ref, pin)].x, 4), round(pin_points[(ref, pin)].y, 4))
@@ -591,10 +677,22 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
         for block_pins in by_block.values():
             _connect_pin_group(wires, block_pins, obstacles)
             if interblock:
-                anchor = sorted(block_pins, key=lambda p: (p.ref, p.pin))[0]
+                candidates = sorted(block_pins, key=lambda p: (p.ref, p.pin))
+                def label_key(item: tuple[int, PinPoint], net_name: str = net) -> tuple[int, int]:
+                    index, candidate = item
+                    end = (candidate.x + candidate.dx * 3 * GRID, candidate.y + candidate.dy * 3 * GRID)
+                    box = _text_collision_box(net_name, end[0], end[1], (candidate.dx, candidate.dy))
+                    collisions = sum(_boxes_intersect(box, other) for other in symbol_boxes)
+                    collisions += sum(_boxes_intersect(box, other) for other in text_boxes)
+                    collisions += sum(_boxes_intersect(box, other) for other in label_boxes)
+                    return collisions, index
+
+                anchor = min(enumerate(candidates), key=label_key)[1]
                 end = (anchor.x + anchor.dx * 3 * GRID, anchor.y + anchor.dy * 3 * GRID)
                 wires.add_path([anchor.xy, end])
-                items.append(_label_node(net, end[0], end[1], (anchor.dx, anchor.dy)))
+                label = _hierarchical_label_node if hierarchical else _label_node
+                items.append(label(net, end[0], end[1], (anchor.dx, anchor.dy)))
+                label_boxes.append(_text_collision_box(net, end[0], end[1], (anchor.dx, anchor.dy)))
 
     # Pins which are genuinely unconnected get explicit no-connect markers.
     connected_nonpower = {pin for net, pins in design.nets.items() if net not in design.power_nets and len(pins) > 1 for pin in pins}
@@ -605,28 +703,18 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
                 pp = pin_points[key]
                 items.append(["no_connect", ["at", fmt(pp.x), fmt(pp.y)], ["uuid", Q(_uuid())]])
 
-    # Power rails use power symbols on short stubs, one per connected pin
-    # endpoint island. The first grid step always
-    # follows the pin's outward direction; the symbol itself is then placed
-    # upward for positive rails and downward for GND where geometry permits.
-    # This keeps power graphics out of component bodies while preserving the
-    # conventional orientation a human expects.
-    driven: set[str] = set()
-    for comp in design.components:
-        cinfo = lib.get(comp.lib_id)
-        if cinfo is None:
-            continue
-        types = {p.number: p.electrical for p in cinfo.pins}
-        for (ref, pin), driven_net in design.pin_net.items():
-            if ref == comp.ref and driven_net in design.power_nets and types.get(pin) == "power_out":
-                driven.add(driven_net)
-
-    power_counter = 0
+    # Power rails use power symbols on short stubs. Power symbols are global
+    # across a KiCad hierarchy, so they do not become sheet pins.
     power_items: list[Node] = []
     power_seen: set[tuple[str, float, float]] = set()
     power_lib = {"GND": "pcbai:GND", "+5V": "pcbai:+5V", "+3V3": "pcbai:+3V3"}
     flag_info = lib.get("pcbai:PWR_FLAG")
     used_power_targets: dict[tuple[float, float], str] = {}
+    sheet_blocks = {comp.block_id for comp in components}
+
+    def next_power_ref(prefix: str) -> str:
+        power_counter[0] += 1
+        return f"#{prefix}{power_counter[0]:04d}"
 
     def power_target(pp: PinPoint, net: str) -> tuple[float, float]:
         desired_dy = 1 if net == "GND" else -1
@@ -661,9 +749,11 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
         if plib is None:
             continue
         pinfo = lib[plib]
-        net_pins = sorted(design.nets.get(net, []))
-        flag_pin = net_pins[0] if net not in driven and net_pins else None
-        for ref, pin in net_pins:
+        present_net_pins = [(ref, pin) for ref, pin in sorted(design.nets.get(net, [])) if (ref, pin) in pin_points]
+        if not present_net_pins:
+            continue
+        flag_pin = present_net_pins[0] if net not in driven and flag_owners.get(net) in sheet_blocks else None
+        for ref, pin in present_net_pins:
             pp = pin_points.get((ref, pin))
             if pp is None:
                 continue
@@ -674,8 +764,7 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
             if power_key in power_seen:
                 continue
             power_seen.add(power_key)
-            power_counter += 1
-            power_items.append(_power_symbol(plib, net, f"#PWR{power_counter:04d}", target[0], target[1], project, root_uuid, pinfo))
+            power_items.append(_power_symbol(plib, net, next_power_ref("PWR"), target[0], target[1], project, instance_path, pinfo))
         if flag_pin is not None and flag_info is not None:
             pp = pin_points.get(flag_pin)
             if pp is not None:
@@ -689,13 +778,26 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
                     flag_x = target[0]
                     flag_y = target[1] - 3 * GRID
                 wires.add_path([target, (flag_x, flag_y)])
-                power_counter += 1
-                power_items.append(_power_symbol("pcbai:PWR_FLAG", "PWR_FLAG", f"#FLG{power_counter:04d}", flag_x, flag_y, project, root_uuid, flag_info))
+                power_items.append(_power_symbol("pcbai:PWR_FLAG", "PWR_FLAG", next_power_ref("FLG"), flag_x, flag_y, project, instance_path, flag_info))
 
     items.extend(power_items)
+    return items, wires.nodes()
 
+
+def _schematic_document(
+    root_uuid: str,
+    paper: str,
+    project: str,
+    lib_symbols: Node,
+    items: list[Node],
+    wire_nodes: list[Node],
+    include_sheet_instances: bool,
+) -> list[Node]:
     date = datetime.now(timezone.utc).date().isoformat()
-    root: list[Node] = [
+    tail: list[Node] = []
+    if include_sheet_instances:
+        tail.append(["sheet_instances", ["path", Q("/"), ["page", Q("1")]]])
+    return [
         "kicad_sch",
         ["version", "20250114"],
         ["generator", "eeschema"],
@@ -709,7 +811,257 @@ def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "p
          ["comment", "1", Q("Generated by PCBai; human review required before ordering")]],
         lib_symbols,
         *items,
-        *wires.nodes(),
-        ["sheet_instances", ["path", Q("/"), ["page", Q("1")]]],
+        *wire_nodes,
+        *tail,
     ]
-    return root
+
+
+def build_schematic(design: ExpandedDesign, paper: str = "A3", project: str = "pcbai") -> list[Node]:
+    """Build the traditional flat schematic used below the hierarchy threshold."""
+    lib = load_library()
+    positions = layout_positions_rotated(design)
+
+    from .symbols import library_symbol_nodes
+
+    root_uuid = _uuid()
+    by_block, order = ordered_block_groups(design)
+    driven = _driven_power_nets(design, lib)
+    flag_owners = _power_flag_owners(design, order)
+    components = [comp for bid in order for comp in by_block[bid]]
+    items, wire_nodes = _emit_sheet(
+        design,
+        components,
+        project,
+        "/" + root_uuid,
+        lib,
+        positions,
+        set(),
+        False,
+        driven,
+        flag_owners,
+        [0],
+    )
+    return _schematic_document(
+        root_uuid,
+        paper,
+        project,
+        ["lib_symbols", *library_symbol_nodes()],
+        items,
+        wire_nodes,
+        True,
+    )
+
+
+def hierarchy_required(design: ExpandedDesign) -> bool:
+    """Run-2 threshold: one sheet up to about 40 physical BOM components."""
+    return sum(1 for comp in design.components if comp.prefix != "H") > 40
+
+
+def _sheet_file_name(project: str, block_id: str) -> str:
+    stem = "".join(ch.lower() if ch.isalnum() else "-" for ch in block_id).strip("-")
+    stem = "-".join(part for part in stem.split("-") if part)
+    return f"{project}-{stem or 'block'}.kicad_sch"
+
+
+def _sheet_property(name: str, value: str, x: float, y: float, italic: bool = False, justify: str = "left") -> Node:
+    font: list[Node] = ["font", ["size", "1.27", "1.27"]]
+    if italic:
+        font.append(["italic", B("yes")])
+    justify_node: list[Node] = ["justify", *[B(part) for part in justify.split()]]
+    return [
+        "property",
+        Q(name),
+        Q(value),
+        ["at", fmt(x), fmt(y), "0"],
+        ["show_name", B("no")],
+        ["do_not_autoplace", B("no")],
+        ["effects", font, justify_node],
+    ]
+
+
+def _sheet_pin_node(net: str, x: float, y: float, rotation: int) -> Node:
+    justify = "right" if rotation == 0 else "left"
+    return [
+        "pin",
+        Q(net),
+        B("bidirectional"),
+        ["at", fmt(x), fmt(y), str(rotation)],
+        ["uuid", Q(_uuid())],
+        ["effects", ["font", ["size", "1.27", "1.27"]], ["justify", B(justify)]],
+    ]
+
+
+def _sheet_node(
+    name: str,
+    filename: str,
+    sheet_uuid: str,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    pins: list[tuple[str, float, float, int]],
+    project: str,
+    root_uuid: str,
+    page: int,
+) -> Node:
+    return [
+        "sheet",
+        ["at", fmt(x), fmt(y)],
+        ["size", fmt(width), fmt(height)],
+        ["exclude_from_sim", B("no")],
+        ["in_bom", B("yes")],
+        ["on_board", B("yes")],
+        ["dnp", B("no")],
+        ["stroke", ["width", "0.001"], ["type", B("solid")]],
+        ["fill", ["color", "0", "0", "0", "0"]],
+        ["uuid", Q(sheet_uuid)],
+        _sheet_property("Sheetname", name, x, y - 0.64, justify="left bottom"),
+        _sheet_property("Sheetfile", filename, x, y + height + 0.64, italic=True, justify="left top"),
+        *[_sheet_pin_node(net, px, py, rot) for net, px, py, rot in pins],
+        ["instances", ["project", Q(project), ["path", Q("/" + root_uuid + "/" + sheet_uuid), ["page", Q(str(page))]]]],
+    ]
+
+
+def build_schematic_files(design: ExpandedDesign, paper: str = "A3", project: str = "pcbai") -> dict[str, list[Node]]:
+    """Build a flat schematic or a per-block hierarchy above the size threshold.
+
+    Keys are project-relative file names. The root file is always
+    ``<project>.kicad_sch``; child sheets are deterministic per-block files.
+    """
+    root_name = f"{project}.kicad_sch"
+    if not hierarchy_required(design):
+        return {root_name: build_schematic(design, paper=paper, project=project)}
+
+    lib = load_library()
+    by_block, order = ordered_block_groups(design)
+    ref_block = {comp.ref: comp.block_id for comp in design.components}
+    net_blocks: dict[str, set[str]] = {}
+    block_interfaces: dict[str, set[str]] = {bid: set() for bid in order}
+    for net, pins in design.nets.items():
+        if net in design.power_nets:
+            continue
+        blocks = {ref_block.get(ref, "") for ref, _pin in pins} - {""}
+        net_blocks[net] = blocks
+        if len(blocks) > 1:
+            for bid in blocks:
+                block_interfaces.setdefault(bid, set()).add(net)
+
+    driven = _driven_power_nets(design, lib)
+    flag_owners = _power_flag_owners(design, order)
+    power_counter = [0]
+    root_uuid = _uuid()
+
+    from .symbols import library_symbol_nodes
+
+    files: dict[str, list[Node]] = {}
+    sheet_data: list[dict[str, object]] = []
+    used_files = {root_name}
+    block_rank = {bid: _block_rank(by_block[bid]) for bid in order}
+    for page, bid in enumerate(order, 2):
+        filename = _sheet_file_name(project, bid)
+        if filename in used_files:
+            raise ValueError(f"hierarchical sheet filename collision for block {bid}")
+        used_files.add(filename)
+        sheet_uuid = _uuid()
+        components = by_block[bid]
+        positions = _layout_ordered_block_groups({bid: components}, [bid])
+        instance_path = f"/{root_uuid}/{sheet_uuid}"
+        items, wire_nodes = _emit_sheet(
+            design,
+            components,
+            project,
+            instance_path,
+            lib,
+            positions,
+            block_interfaces.get(bid, set()),
+            True,
+            driven,
+            flag_owners,
+            power_counter,
+        )
+        child_uuid = _uuid()
+        files[filename] = _schematic_document(
+            child_uuid,
+            paper,
+            project,
+            ["lib_symbols", *library_symbol_nodes()],
+            items,
+            wire_nodes,
+            False,
+        )
+        sheet_data.append({
+            "bid": bid,
+            "filename": filename,
+            "sheet_uuid": sheet_uuid,
+            "page": page,
+            "nets": sorted(block_interfaces.get(bid, set())),
+        })
+
+    # Lay out root sheet symbols left-to-right in signal-flow order, wrapping
+    # deterministically on the A3 sheet. Interface direction is approximate:
+    # nets from earlier blocks enter on the left; everything else leaves right.
+    root_items: list[Node] = []
+    root_wires = WireBuilder()
+    cursor_x = 30.0
+    cursor_y = 35.0
+    row_height = 0.0
+    max_x = 370.0
+    for data in sheet_data:
+        bid = str(data["bid"])
+        nets = cast(list[str], data["nets"])
+        own_rank = block_rank[bid]
+        left_nets: list[str] = []
+        right_nets: list[str] = []
+        for net in nets:
+            other_ranks = [block_rank[other] for other in net_blocks.get(net, set()) if other != bid]
+            if other_ranks and max(other_ranks) < own_rank:
+                left_nets.append(net)
+            else:
+                right_nets.append(net)
+        longest = max([len(net) for net in nets] + [len(bid) + 4])
+        width = snap(max(38.0, longest * 0.82 + 17.0))
+        height = snap(max(20.32, (max(len(left_nets), len(right_nets)) + 2) * 5.08))
+        if cursor_x + width > max_x and cursor_x > 30.0:
+            cursor_x = 30.0
+            cursor_y += row_height + 7.62
+            row_height = 0.0
+        x = snap(cursor_x)
+        y = snap(cursor_y)
+        sheet_pins: list[tuple[str, float, float, int]] = []
+        for i, net in enumerate(left_nets):
+            py = snap(y + 5.08 * (i + 1))
+            sheet_pins.append((net, x, py, 180))
+        for i, net in enumerate(right_nets):
+            py = snap(y + 5.08 * (i + 1))
+            sheet_pins.append((net, snap(x + width), py, 0))
+        root_items.append(_sheet_node(
+            bid,
+            str(data["filename"]),
+            str(data["sheet_uuid"]),
+            x,
+            y,
+            width,
+            height,
+            sheet_pins,
+            project,
+            root_uuid,
+            cast(int, data["page"]),
+        ))
+        for net, px, py, rot in sheet_pins:
+            direction = (-1 if rot == 180 else 1, 0)
+            end = (snap(px + direction[0] * 2 * GRID), py)
+            root_wires.add_path([(px, py), end])
+            root_items.append(_label_node(net, end[0], end[1], direction))
+        cursor_x += width + 20.32
+        row_height = max(row_height, height)
+
+    files[root_name] = _schematic_document(
+        root_uuid,
+        paper,
+        project,
+        ["lib_symbols"],
+        root_items,
+        root_wires.nodes(),
+        True,
+    )
+    return files
