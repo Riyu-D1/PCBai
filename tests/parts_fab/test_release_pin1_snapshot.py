@@ -405,7 +405,7 @@ def test_render_gate_report_v2_sections_and_printable_html():
             bom=[
                 BomLine(
                     designators=["R1"],
-                    value="10k",
+                    value="10k ![tracking](https://invalid.example/pixel.png)",
                     footprint="0603",
                     lcsc="C25804",
                     qty=1,
@@ -445,6 +445,8 @@ def test_render_gate_report_v2_sections_and_printable_html():
     assert "@page" in page and "Save as PDF" in page and "<h2>Ordering readiness</h2>" in page
     assert '<a href="pin1/pin1-U1.svg">U1</a>' in page
     assert "<table>" in page
+    assert "<img" not in page and "invalid.example" not in page
+    assert "tracking" in page
     assert "kicad-cli" not in page.lower()
 
 
