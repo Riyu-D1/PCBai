@@ -286,9 +286,9 @@ def jlc_plot_layer(name: str) -> str | None:
     """Map a Gerber filename to the JLC-relevant KiCad copper/overlay layer."""
     normalized = _normalized_gerber_name(name)
     for layer in (*_STANDARD_JLC_LAYERS, *_OPTIONAL_JLC_LAYERS):
-        if layer.upper() in normalized:
+        if normalized.endswith("_" + layer.upper()) or normalized == layer.upper():
             return layer
-    inner = re.search(r"(?:^|_)IN(\d+)_CU(?:_|$)", normalized)
+    inner = re.search(r"(?:^|_)IN(\d+)_CU$", normalized)
     if inner:
         return f"In{inner.group(1)}_Cu"
     return None
