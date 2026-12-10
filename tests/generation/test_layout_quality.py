@@ -148,6 +148,17 @@ def test_usb_connector_is_flush_with_bottom_edge_and_esd_sits_between_it_and_mcu
     assert abs(placements["U1"].x - placements["J1"].x) < 5.0
 
 
+def test_generated_pcb_carries_schematic_block_metadata(tmp_path):
+    spec_data = yaml.safe_load((REPO / "examples" / "fast-test" / "spec.yaml").read_text())
+    result = generate(yaml.safe_dump(spec_data), tmp_path / "out", route=False)
+    assert result.ok, result.errors
+
+    pcb_text = next((tmp_path / "out").glob("*.kicad_pcb")).read_text(encoding="utf-8")
+
+    assert '(property "PCBAI_BLOCK" "usb"' in pcb_text
+    assert '(property "PCBAI_BLOCK" "reg"' in pcb_text
+
+
 def test_reference_labels_stay_visible_and_inside_board_on_generated_examples():
     for example, width, height in (("fast-test", 40, 30), ("esp32s3-usbc-breakout", 90, 70)):
         spec, errors = validate_spec_text((REPO / "examples" / example / "spec.yaml").read_text())
