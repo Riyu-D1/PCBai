@@ -783,7 +783,7 @@ def test_too_dense_board_fails_instead_of_placing_parts_in_keepout(tmp_path):
     from pcbai_core.gen.pipeline import generate
 
     spec_text = (REPO / "examples" / "esp32s3-usbc-breakout" / "spec.yaml").read_text(encoding="utf-8")
-    spec_text = spec_text.replace("  - 90\n  - 70", "  - 90\n  - 60")
+    spec_text = spec_text.replace("  - 90\n  - 70", "  - 90\n  - 58")
     result = generate(spec_text, tmp_path / "out", route=False)
     assert not result.ok
     assert any("without overlapping another footprint or keepout" in error for error in result.errors)
@@ -794,7 +794,7 @@ def test_hierarchical_child_sheets_are_not_overwritten(tmp_path: Path):
     count = 41
     spec = {
         "spec_version": 1,
-        "board": {"name": "hiergpio", "size_mm": [100, 80], "layers": 2, "shape": "rect"},
+        "board": {"name": "hiergpio", "size_mm": [100, 200], "layers": 2, "shape": "rect"},
         "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "ldo"}]},
         "blocks": [
             {"type": "header_gpio", "id": f"h{i}", "params": {"pins": ["IO1", "IO2"]}}
@@ -819,7 +819,7 @@ def test_component_property_commands_write_generated_child_sheets(tmp_path: Path
     count = 41
     spec = {
         "spec_version": 1,
-        "board": {"name": "hiergpio", "size_mm": [100, 80], "layers": 2, "shape": "rect"},
+        "board": {"name": "hiergpio", "size_mm": [100, 200], "layers": 2, "shape": "rect"},
         "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "ldo"}]},
         "blocks": [
             {"type": "header_gpio", "id": f"h{i}", "params": {"pins": ["IO1", "IO2"]}}
@@ -840,3 +840,41 @@ def test_component_property_commands_write_generated_child_sheets(tmp_path: Path
 
     apply_command(out, SetFieldCommand("J1", "LCSC", "C000000"))
     assert "C000000" in child.read_text(encoding="utf-8")
+
+
+def test_route_project_offsets_stitching_vias_for_shifted_board_origin(tmp_path, monkeypatch):
+    import types
+
+    import pcbai_core.gen.pipeline as pipeline
+    from pcbai_core.kicad.sexpr import child_value, children, first_child, parse_file, write_file
+    from pcbai_core.models import RouterResult
+
+    spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text(encoding="utf-8")
+    generated = generate(spec_text, tmp_path / "out", route=False)
+    assert generated.ok, generated.errors
+    pcb_path = tmp_path / "out" / "fast-test.kicad_pcb"
+    parsed = parse_file(pcb_path)
+    for node in children(parsed[0], "gr_rect") + children(parsed[0], "gr_line"):
+        if child_value(node, "layer") != "Edge.Cuts":
+            continue
+        for endpoint_name in ("start", "end"):
+            endpoint = first_child(node, endpoint_name)
+            if endpoint and len(endpoint) >= 3:
+                endpoint[1] = str(float(str(endpoint[1])) + 10.0)
+                endpoint[2] = str(float(str(endpoint[2])) + 20.0)
+    write_file(pcb_path, parsed)
+
+    outcome = types.SimpleNamespace(result=RouterResult(ok=True, router="tscircuit"), traces=[], vias=[])
+    monkeypatch.setattr(pipeline, "run_router", lambda *args, **kwargs: outcome)
+    monkeypatch.setattr(pipeline, "refill_zones", lambda path: (True, "copper zones refilled"))
+
+    result = pipeline.route_project(tmp_path / "out", router="tscircuit")
+    assert result["ok"] is True
+    routed = parse_file(pcb_path)
+    vias = []
+    for via in children(routed[0], "via"):
+        at = first_child(via, "at")
+        if at and len(at) >= 3:
+            vias.append((float(str(at[1])), float(str(at[2]))))
+    assert vias
+    assert all(x >= 10.0 and y >= 20.0 for x, y in vias)

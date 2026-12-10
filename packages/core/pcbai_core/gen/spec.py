@@ -112,6 +112,9 @@ def validate_spec(data: Any) -> tuple[ValidatedSpec | None, list[str]]:
     shape = board.get("shape", "rect")
     if shape not in SHAPES:
         err("board.shape", f"unknown shape {shape!r}; valid: {', '.join(SHAPES)}")
+    stackup_preset = board.get("stackup_preset")
+    if stackup_preset is not None and stackup_preset not in FAB_PRESETS:
+        err("board.stackup_preset", f"unknown fabrication preset {stackup_preset!r}; valid: {', '.join(FAB_PRESETS)}")
     mh = board.get("mounting_holes")
     if mh is not None:
         if not isinstance(mh, dict):

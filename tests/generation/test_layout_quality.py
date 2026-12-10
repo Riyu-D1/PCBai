@@ -161,3 +161,57 @@ def test_committed_esp32_layout_metrics_stay_under_regression_threshold():
     assert metrics.longest_net
     assert metrics.longest_net_length_mm > 0
     assert metrics.nets_on_both_layers > 0
+
+
+def test_oversized_edge_header_fails_explicit_small_board_and_auto_grows():
+    spec, errors = validate_spec_text(yaml.safe_dump({
+        "spec_version": 1,
+        "board": {"name": "h8", "size_mm": [40, 30], "layers": 2},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "input"}]},
+        "blocks": [{"type": "header_gpio", "id": "gpio", "params": {"count": 12}}],
+        "connections": [],
+    }))
+    assert errors == []
+    assert spec is not None
+    design = expand_spec(spec)
+
+    from pcbai_core.gen.pcb import PlacementError
+
+    with pytest.raises(PlacementError, match="inside a 40 × 30 mm board outline"):
+        plan_placement(design, 40, 30)
+    assert fit_auto_board_size(design)[1] >= 35.0
+
+
+def test_fabrication_presets_are_allowlisted_and_rules_copy_preserves_existing(tmp_path):
+    spec, errors = validate_spec_text(yaml.safe_dump({
+        "spec_version": 1,
+        "board": {"name": "bad-rules", "stackup_preset": "../outside", "layers": 2},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "input"}]},
+        "blocks": [{"type": "led_indicator", "id": "led"}],
+        "connections": [],
+    }))
+    assert spec is None
+    assert any("board.stackup_preset" in error for error in errors)
+
+    from pcbai_core.gen.pipeline import write_design_rules
+
+    target = write_design_rules(tmp_path, "bad-rules", "jlcpcb_2layer")
+    assert target is not None
+    target.write_text("custom project rules", encoding="utf-8")
+    write_design_rules(tmp_path, "bad-rules", "jlcpcb_2layer", overwrite=False)
+    assert target.read_text(encoding="utf-8") == "custom project rules"
+    write_design_rules(tmp_path, "bad-rules", "jlcpcb_2layer", overwrite=True)
+    assert "jlcpcb_hole_to_copper" in target.read_text(encoding="utf-8")
+
+
+def test_generate_overwrite_guard_includes_rules_sidecar(tmp_path):
+    spec_data = yaml.safe_load((REPO / "examples" / "fast-test" / "spec.yaml").read_text())
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "fast-test.kicad_dru").write_text("custom project rules", encoding="utf-8")
+
+    result = generate(yaml.safe_dump(spec_data), out, route=False)
+
+    assert not result.ok
+    assert "fast-test.kicad_dru" in result.errors[0]
+    assert (out / "fast-test.kicad_dru").read_text(encoding="utf-8") == "custom project rules"
