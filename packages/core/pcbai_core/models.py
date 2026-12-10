@@ -174,7 +174,11 @@ class Component(PCBaiModel):
 
     @property
     def lcsc(self) -> str | None:
-        return self.fields.get("LCSC") or self.fields.get("LCSC Part #") or self.fields.get("LCSC Part")
+        for key in ("LCSC", "LCSC Part #", "LCSC Part"):
+            value = self.fields.get(key)
+            if value:
+                return value
+        return None
 
 
 class Pin(PCBaiModel):

@@ -422,6 +422,7 @@ def command_classes() -> dict[str, type[BaseCommand]]:
     from .component import (
         AddComponentCommand,
         AssignLcscCommand,
+        ClearLcscCommand,
         LabelCommand,
         RemoveComponentCommand,
         SetDnpCommand,
@@ -451,6 +452,7 @@ def command_classes() -> dict[str, type[BaseCommand]]:
         SetFootprintPropCommand,
         SetDnpCommand,
         AssignLcscCommand,
+        ClearLcscCommand,
         SwapPartCommand,
         AddComponentCommand,
         RemoveComponentCommand,

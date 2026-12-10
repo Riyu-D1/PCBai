@@ -571,6 +571,15 @@ def test_board_and_schematic_inspector_command_types_are_supported(tmp_path: Pat
     journal = client.get(f"/projects/{key}/journal", headers=auth()).json()["data"]
     assert [entry["command"]["type"] for entry in journal[-4:]] == ["set_footprint", "set_dnp", "swap_part", "flip_footprint"]
 
+    response = client.post(
+        f"/projects/{key}/commands",
+        json={"actor": "human", "commands": [{"type": "clear_lcsc", "params": {"ref": "R1"}}]},
+        headers=auth(),
+    )
+    assert response.status_code == 200, response.text
+    journal = client.get(f"/projects/{key}/journal", headers=auth()).json()["data"]
+    assert journal[-1]["command"]["type"] == "clear_lcsc"
+
 
 def test_3d_model_report_uses_footprint_model_paths(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)

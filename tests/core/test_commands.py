@@ -477,3 +477,28 @@ def test_swap_part_updates_reference_in_hierarchical_child_sheet(project_dir):
     child_text = child_path.read_text(encoding="utf-8")
     assert '(property "Value" "5.1k"' in child_text
     assert '(property "LCSC" "C23186"' in child_text
+
+
+def test_clear_lcsc_is_one_undoable_command_across_supplier_aliases(project_dir) -> None:
+    from pcbai_core.commands import ClearLcscCommand
+    from pcbai_core.graph.build import build_design_graph
+
+    sch_path = project_dir / "demo.kicad_sch"
+    sch_path.write_text(
+        sch_path.read_text(encoding="utf-8").replace(
+            '(property "LCSC" "C25804" (at 100 106 0))',
+            '(property "LCSC" "C25804" (at 100 106 0))\n    (property "LCSC Part #" "COLD" (at 100 108 0))',
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    entry = apply_command(project_dir, ClearLcscCommand("R1"))
+
+    assert entry.command.type == "clear_lcsc"
+    graph = build_design_graph(open_project(project_dir))
+    assert graph.components["R1"].lcsc is None
+    undo_last(project_dir)
+    graph = build_design_graph(open_project(project_dir))
+    assert graph.components["R1"].fields["LCSC"] == "C25804"
+    assert graph.components["R1"].fields["LCSC Part #"] == "COLD"

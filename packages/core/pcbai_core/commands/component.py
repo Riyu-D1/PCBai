@@ -270,6 +270,49 @@ class AssignLcscCommand(SetFieldCommand):
         return cmd
 
 
+class ClearLcscCommand(BaseCommand):
+    """Clear every supported LCSC supplier-property alias as one undoable edit."""
+
+    type = "clear_lcsc"
+    aliases = ("LCSC", "LCSC Part #", "LCSC Part")
+
+    def __init__(self, ref: str) -> None:
+        super().__init__()
+        self.ref = ref
+
+    def params(self) -> dict[str, Any]:
+        return {"ref": self.ref}
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        require_annotated_reference(self.ref)
+        return {
+            key: SetFieldCommand(ref=self.ref, key=key, value="").compute_inverse(root)
+            for key in self.aliases
+        }
+
+    def apply(self, root: Path) -> None:
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        for key in self.aliases:
+            command = SetFieldCommand(ref=self.ref, key=key, value="")
+            command.inverse = self.inverse[key]
+            command.apply(root)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("command has no recorded inverse")
+        for key in reversed(self.aliases):
+            command = SetFieldCommand(ref=self.ref, key=key, value="")
+            command.inverse = self.inverse[key]
+            command.apply_inverse(root)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> ClearLcscCommand:
+        cmd = cls(ref=params["ref"])
+        cmd.inverse = inverse
+        return cmd
+
+
 class SetFootprintPropCommand(SetFieldCommand):
     """Set the Footprint field on the schematic symbol.
 
