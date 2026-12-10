@@ -41,8 +41,13 @@ function checkPlaywrightInstalled() {
 function getCodeToExecute() {
   const args = process.argv.slice(2);
 
-  // Case 1: File path provided
+  // Case 1: File path provided. A shell-expanded wildcard can pass several
+  // script paths; refuse that instead of silently executing only the first.
   if (args.length > 0 && fs.existsSync(path.resolve(invocationDir, args[0]))) {
+    const extraFiles = args.slice(1).filter((arg) => fs.existsSync(path.resolve(invocationDir, arg)));
+    if (extraFiles.length > 0) {
+      throw new Error(`Multiple script files were provided (${[args[0], ...extraFiles].join(', ')}); run one script per invocation`);
+    }
     const filePath = inputFile(args[0]);
     console.log(`📄 Executing file: ${filePath}`);
     return fs.readFileSync(filePath, 'utf8');
