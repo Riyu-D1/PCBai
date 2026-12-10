@@ -512,7 +512,12 @@ def get_registered_board(key: str) -> FileResponse:
 
 
 def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
-    from pcbai_core.commands import MoveFootprintCommand, SetSymbolPropertyCommand
+    from pcbai_core.commands import (
+        AssignLcscCommand,
+        MoveFootprintCommand,
+        SetFieldCommand,
+        SetValueCommand,
+    )
 
     command_type = str(item.get("type", ""))
     raw_params = item.get("params")
@@ -524,14 +529,14 @@ def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
         key = str(params.get("key", ""))
         if not key:
             raise ValueError("set_field requires params.key")
-        return SetSymbolPropertyCommand(ref=ref, key=key, value=str(params.get("value", "")))
+        return SetFieldCommand(ref=ref, key=key, value=str(params.get("value", "")))
     if command_type == "set_value":
-        return SetSymbolPropertyCommand(ref=ref, key="Value", value=str(params.get("value", "")))
+        return SetValueCommand(ref=ref, value=str(params.get("value", "")))
     if command_type in {"assign_lcsc", "swap_part"}:
         lcsc = str(params.get("lcsc", "")).strip()
         if not lcsc:
             raise ValueError(f"{command_type} requires params.lcsc")
-        return SetSymbolPropertyCommand(ref=ref, key="LCSC", value=lcsc)
+        return AssignLcscCommand(ref=ref, lcsc=lcsc)
     if command_type == "move_footprint":
         return MoveFootprintCommand(
             ref=ref,
