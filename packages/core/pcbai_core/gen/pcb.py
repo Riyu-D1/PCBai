@@ -1175,7 +1175,7 @@ def build_pcb(
                 pad_nets,
                 sheet_path,
                 sheetfile,
-                comp.fields,
+                {**comp.fields, "PCBAI_BLOCK": comp.block_id},
                 reference_labels[ref],
             )
         )
