@@ -858,5 +858,6 @@ def test_agent_brief_windows_command_line_quoting() -> None:
     from pcbai_api.app import _shell_quote_path
 
     assert _shell_quote_path(Path("C:/boards/demo board"), platform="nt") == '"C:/boards/demo board"'
-    assert _shell_quote_path(Path("C:/boards/demo"), platform="nt") == "C:/boards/demo"
+    assert _shell_quote_path(Path("C:/boards/demo"), platform="nt") == '"C:/boards/demo"'
+    assert _shell_quote_path(Path("C:/boards/Sensor(v2)"), platform="nt") == '"C:/boards/Sensor(v2)"'
     assert not _shell_quote_path(Path("C:/boards/demo board"), platform="nt").startswith("'")
