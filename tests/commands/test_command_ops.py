@@ -468,7 +468,7 @@ def test_route_net_command_is_registered_and_validates_router(project_dir):
         cmd.apply(project_dir)
 
 
-def test_generate_project_cancellation_restores_existing_project(project_dir, monkeypatch):
+def test_generate_project_cancellation_restores_existing_project(project_dir, tmp_path, monkeypatch):
     import pcbai_core.gen.pipeline as pipeline
 
     original = pcb_text(project_dir)
@@ -483,6 +483,10 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, mo
     readonly_dir.mkdir()
     readonly_file = readonly_dir / "part.kicad_sym"
     readonly_file.write_text("read only", encoding="utf-8")
+    victim = tmp_path / "victim.txt"
+    victim.write_text("do not chmod", encoding="utf-8")
+    victim.chmod(0o444)
+    (readonly_dir / "linked-victim").symlink_to(victim)
     readonly_dir.chmod(0o555)
 
     def cancelled_generate(spec_text, out_dir, route=True, overwrite=False):
@@ -500,6 +504,8 @@ def test_generate_project_cancellation_restores_existing_project(project_dir, mo
         assert script.stat().st_mode & 0o111
         assert not script.stat().st_mode & 0o4000
         assert readonly_dir.stat().st_mode & 0o7777 == 0o555
+        assert victim.stat().st_mode & 0o777 == 0o444
+    victim.chmod(0o644)
     readonly_dir.chmod(0o755)
 
 
