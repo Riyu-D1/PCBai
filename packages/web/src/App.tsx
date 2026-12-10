@@ -1,4 +1,21 @@
-import { NavLink, Navigate, Route, Routes, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import {
+  Box,
+  CircuitBoard,
+  ClipboardCheck,
+  FileText,
+  LayoutDashboard,
+  Moon,
+  Package,
+  Play,
+  ScrollText,
+  Settings as SettingsIcon,
+  ShieldCheck,
+  Sun,
+  Undo2,
+  Users,
+} from "lucide-react";
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { createContext, useContext } from "react";
 import Projects from "./screens/Projects";
 import Overview from "./screens/Overview";
@@ -10,8 +27,14 @@ import OrderGate from "./screens/OrderGate";
 import FabReview from "./screens/FabReview";
 import Journal from "./screens/Journal";
 import Agents from "./screens/Agents";
+import Settings from "./screens/Settings";
 import AuthGate from "./components/AuthGate";
 import CommandPalette from "./components/CommandPalette";
+import { api } from "./api/client";
+import type { Project } from "./api/types";
+import { Button } from "./ui/Button";
+import { Select } from "./ui/controls";
+import { Pill, statusTone } from "./ui/Pill";
 
 export const ProjectContext = createContext<string | null>(null);
 
@@ -20,51 +43,186 @@ export function useProject(): string | null {
 }
 
 const NAV = [
-  { to: "overview", label: "Overview" },
-  { to: "schematic", label: "Schematic" },
-  { to: "board", label: "Board" },
-  { to: "3d", label: "3D" },
-  { to: "bom", label: "BOM & Parts" },
-  { to: "gate", label: "Order gate" },
-  { to: "fab-review", label: "Fab review" },
-  { to: "journal", label: "Journal" },
-  { to: "agents", label: "Agents" },
+  { to: "overview", label: "Overview", icon: LayoutDashboard },
+  { to: "schematic", label: "Schematic", icon: FileText },
+  { to: "board", label: "Board", icon: CircuitBoard },
+  { to: "3d", label: "3D", icon: Box },
+  { to: "bom", label: "Parts", icon: Package },
+  { to: "gate", label: "Gate", icon: ShieldCheck },
+  { to: "agents", label: "Agents", icon: Users },
+  { to: "journal", label: "Journal", icon: ScrollText },
+  { to: "settings", label: "Settings", icon: SettingsIcon },
 ];
+
+type ThemeMode = "light" | "dark";
+
+function initialTheme(): ThemeMode {
+  const stored = window.localStorage.getItem("pcbai-theme");
+  if (stored === "light" || stored === "dark") return stored;
+  return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+}
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState<ThemeMode>(initialTheme);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem("pcbai-theme", theme);
+  }, [theme]);
+  const Icon = theme === "dark" ? Sun : Moon;
+  return (
+    <Button type="button" size="sm" variant="ghost" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+      <Icon aria-hidden />
+    </Button>
+  );
+}
 
 function ProjectLayout() {
   const { name } = useParams<{ name: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [project, setProject] = useState<Project | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [gateStatus, setGateStatus] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!name) return;
+    let cancelled = false;
+    Promise.all([
+      api.getProject(name).catch(() => null),
+      api.listProjects().catch(() => []),
+      api.getGateStatus(name).catch(() => null),
+    ]).then(([current, all, gate]) => {
+      if (cancelled) return;
+      setProject(current);
+      setProjects(all);
+      setGateStatus(gate?.status ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [name]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const handle = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(handle);
+  }, [toast]);
+
   if (!name) return <Navigate to="/projects" replace />;
+
+  async function undo() {
+    if (!name) return;
+    setBusy("undo");
+    try {
+      const result = await api.undo(name);
+      window.dispatchEvent(new CustomEvent("pcbai:journal-undo", { detail: { project: name } }));
+      setToast(`Undid ${result.entries.length} command${result.entries.length === 1 ? "" : "s"}.`);
+    } catch (exc) {
+      setToast(exc instanceof Error ? exc.message : "Undo failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runDrc() {
+    if (!name) return;
+    setBusy("drc");
+    try {
+      const result = await api.runDrc(name);
+      setToast(`DRC finished with exit ${result.exit_code}. Report path is available in the project artifacts.`);
+    } catch (exc) {
+      setToast(exc instanceof Error ? exc.message : "DRC failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runGate() {
+    if (!name) return;
+    setBusy("gate");
+    try {
+      const result = await api.runGate(name);
+      setGateStatus(result.status);
+      setToast(`Gate finished: ${result.status.replace(/_/g, " ")}.`);
+    } catch (exc) {
+      setToast(exc instanceof Error ? exc.message : "Gate failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const viewerRoute = /\/(schematic|board|3d)(?:\/|$)/.test(location.pathname);
   return (
     <ProjectContext.Provider value={name}>
-      <div className="layout">
-        <nav>
-          <NavLink to="/projects" style={{ fontWeight: 700, color: "#fff" }}>
-            PCBai
+      <div className="app-shell">
+        <aside className="app-rail" aria-label="Project navigation">
+          <NavLink to="/projects" className="rail-brand">
+            <span className="brand-mark">P</span>
+            <span>PCBai</span>
           </NavLink>
-          <div style={{ fontSize: "0.75rem", color: "#667", padding: "0.3rem 0.6rem" }}>
-            {name}
+          <div className="rail-section">
+            <div className="rail-section-label">Project</div>
+            <Select aria-label="Project switcher" value={name} onChange={(event) => navigate(`/project/${encodeURIComponent(event.target.value)}/overview`)}>
+              {!projects.some((item) => (item.id ?? item.name) === name) && <option value={name}>{project?.name ?? name}</option>}
+              {projects.map((item) => {
+                const key = item.id ?? item.name;
+                return <option key={key} value={key}>{item.name}</option>;
+              })}
+            </Select>
           </div>
           <CommandPalette project={name} />
-          {NAV.map((item) => (
-            <NavLink key={item.to} to={`/project/${name}/${item.to}`}>
-              {item.label}
+          <nav className="rail-nav">
+            {NAV.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink key={item.to} to={`/project/${name}/${item.to}`} className="rail-nav-link">
+                  <Icon aria-hidden />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+            <NavLink to={`/project/${name}/fab-review`} className="rail-nav-link">
+              <ClipboardCheck aria-hidden />
+              <span>Fab review</span>
             </NavLink>
-          ))}
-        </nav>
-        <main>
-          <Routes>
-            <Route path="overview" element={<Overview />} />
-            <Route path="schematic" element={<Schematic />} />
-            <Route path="board" element={<Board />} />
-            <Route path="3d" element={<ThreeD />} />
-            <Route path="bom" element={<BomParts />} />
-            <Route path="gate" element={<OrderGate />} />
-            <Route path="fab-review" element={<FabReview />} />
-            <Route path="journal" element={<Journal />} />
-            <Route path="agents" element={<Agents />} />
-            <Route path="*" element={<Navigate to="overview" replace />} />
-          </Routes>
+          </nav>
+          <div className="rail-footer">
+            <span className="small-muted">Local-first · no accounts</span>
+          </div>
+        </aside>
+        <main className="app-main">
+          <div className="app-topbar">
+            <div className="topbar-title">
+              <strong>{project?.name ?? name}</strong>
+              <span className="topbar-meta">KiCad {project?.kicad_version ?? "unknown"}</span>
+              <Pill tone={statusTone(gateStatus)}>{gateStatus ? gateStatus.replace(/_/g, " ") : "gate not run"}</Pill>
+            </div>
+            <div className="topbar-actions">
+              <Button type="button" size="sm" variant="ghost" onClick={undo} disabled={busy !== null}><Undo2 aria-hidden /> Undo</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={runDrc} disabled={busy !== null}><Play aria-hidden /> Run DRC</Button>
+              <Button type="button" size="sm" variant="primary" onClick={runGate} disabled={busy !== null}><ShieldCheck aria-hidden /> Run gate</Button>
+              <ThemeToggle />
+            </div>
+          </div>
+          <div className={`app-workspace${viewerRoute ? " app-workspace--viewer" : ""}`}>
+            <Routes>
+              <Route path="overview" element={<Overview />} />
+              <Route path="schematic" element={<Schematic />} />
+              <Route path="board" element={<Board />} />
+              <Route path="3d" element={<ThreeD />} />
+              <Route path="bom" element={<BomParts />} />
+              <Route path="gate" element={<OrderGate />} />
+              <Route path="fab-review" element={<FabReview />} />
+              <Route path="journal" element={<Journal />} />
+              <Route path="agents" element={<Agents />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="*" element={<Navigate to="overview" replace />} />
+            </Routes>
+          </div>
         </main>
+        {toast && <div role="status" className="toast ui-card">{toast}</div>}
       </div>
     </ProjectContext.Provider>
   );

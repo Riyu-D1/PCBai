@@ -21,6 +21,8 @@ PCBai is original MIT-licensed code. This file tracks external projects whose be
 - KiCad symbol libraries — CC-BY-SA 4.0 with the KiCad library exception — `packages/core/pcbai_core/gen/data/pcbai.kicad_sym` contains symbols copied or adapted from upstream `kicad-symbols` commit `63659d9742145fe38f5a04081971d3ca3944c313` and the installed KiCad 10.0.8 library, then combined into PCBai's compact generator library. Source: <https://gitlab.com/kicad/libraries/kicad-symbols>.
 - The required upstream license text and exception are included at `packages/core/pcbai_core/gen/data/KICAD_LIBRARIES_LICENSE.md`. The exception covers use of library data in electronic designs; it does not remove attribution/share-alike duties when redistributing the library collection itself.
 
+- lucide-react — ISC — browser UI icon components.
+
 ## EasyEDA/JLCEDA CAD data access
 
 `pcbai parts verify-footprints` reads package PAD geometry through the unofficial public EasyEDA component endpoint also used by easyeda2kicad. Responses are cached only on the user's machine. Official-library CAD data is attributed here as required: **JLCEDA/EasyEDA Official Library — <https://lceda.cn/> and <https://easyeda.com>**. PCBai does not copy the CAD responses into this repository.

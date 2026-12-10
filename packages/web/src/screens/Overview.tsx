@@ -2,6 +2,8 @@ import { useProject } from "../App";
 import { api } from "../api/client";
 import { Async, EmptyState } from "../components/states";
 import { useProjectEvents } from "../useProjectEvents";
+import { basename, formatDateTime } from "../ui/format";
+import { PageHeader } from "../ui/PageHeader";
 
 export default function Overview() {
   const project = useProject();
@@ -10,7 +12,7 @@ export default function Overview() {
 
   return (
     <div>
-      <h1>Overview</h1>
+      <PageHeader title="Overview" eyebrow="Project status">Current board structure, checks, orderability, and recent activity.</PageHeader>
       <Async
         load={() => Promise.all([
           api.getProject(project),
@@ -35,7 +37,7 @@ export default function Overview() {
                 <div className="card" data-testid="project-card">
                   <strong>Project</strong>
                   <p>{p.name}</p>
-                  <p>{p.path}</p>
+                  <p className="small-muted" title={p.path}>{basename(p.path)}</p>
                   <p>KiCad version: {p.kicad_version ?? "unknown"}</p>
                 </div>
                 <div className="card">
@@ -70,7 +72,7 @@ export default function Overview() {
                   <ul>
                     {[...journal].slice(-5).reverse().map((entry) => (
                       <li key={`${entry.command.id}-${entry.applied_at}`}>
-                        {new Date(entry.applied_at).toLocaleString()} — {entry.command.type} by {entry.command.actor}
+                        <span title={entry.applied_at}>{formatDateTime(entry.applied_at)}</span> — {entry.command.type} by {entry.command.actor}
                       </li>
                     ))}
                   </ul>

@@ -1,34 +1,24 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiUnavailable } from "../api/client";
+import { StateBlock } from "../ui/StateBlock";
 
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {
-  return (
-    <div className="state-box" data-testid="empty-state">
-      <strong>{title}</strong>
-      {hint && <p style={{ marginBottom: 0 }}>{hint}</p>}
-    </div>
-  );
+  return <StateBlock title={title} hint={hint} testId="empty-state" />;
 }
 
 export function LoadingState() {
-  return (
-    <div className="state-box" data-testid="loading-state">
-      Loading…
-    </div>
-  );
+  return <StateBlock title="Loading project data" hint="Reading the local KiCad project and PCBai artifacts." testId="loading-state" />;
 }
 
 export function ErrorState({ error }: { error: Error }) {
   const offline = error instanceof ApiUnavailable;
   return (
-    <div className="state-box" data-testid="error-state">
-      <strong>{offline ? "API server not running" : "Failed to load"}</strong>
-      <p style={{ marginBottom: 0 }}>
-        {offline
-          ? "Start the local PCBai API server with `pcbai serve` and reload."
-          : error.message}
-      </p>
-    </div>
+    <StateBlock
+      title={offline ? "API server not running" : "Failed to load"}
+      hint={offline ? "Start the local PCBai API server with `pcbai serve` and reload." : error.message}
+      tone="danger"
+      testId="error-state"
+    />
   );
 }
 

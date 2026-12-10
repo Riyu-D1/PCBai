@@ -3,6 +3,9 @@ import { useProject } from "../App";
 import { api } from "../api/client";
 import { Async, EmptyState } from "../components/states";
 import { useProjectEvents } from "../useProjectEvents";
+import { Button } from "../ui/Button";
+import { formatDateTime, formatParams } from "../ui/format";
+import { PageHeader } from "../ui/PageHeader";
 
 export default function Journal() {
   const project = useProject();
@@ -27,9 +30,9 @@ export default function Journal() {
 
   return (
     <div>
-      <h1>Journal</h1>
+      <PageHeader title="Journal" eyebrow="Command history">Every journalable mutation, newest first.</PageHeader>
       <div className="button-row">
-        <button type="button" onClick={() => undo(1)}>Undo last command</button>
+        <Button type="button" onClick={() => undo(1)}>Undo last command</Button>
       </div>
       {message && <p role="status">{message}</p>}
       {error && <p role="alert">{error}</p>}
@@ -55,10 +58,10 @@ export default function Journal() {
               <tbody>
                 {[...entries].reverse().map((e) => (
                   <tr key={`${e.command.id}-${e.applied_at}`}>
-                    <td>{new Date(e.applied_at).toLocaleString()}</td>
+                    <td><span title={e.applied_at}>{formatDateTime(e.applied_at)}</span></td>
                     <td>{e.command.type}</td>
                     <td>{e.command.actor}</td>
-                    <td><code>{JSON.stringify(e.command.params)}</code></td>
+                    <td>{formatParams(e.command.params)}</td>
                     <td>{e.result}</td>
                     <td>{e.message ?? ""}</td>
                   </tr>
