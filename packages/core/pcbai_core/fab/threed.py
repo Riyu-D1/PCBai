@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +14,8 @@ def _candidate_paths(raw: str, project: Project, ref: str) -> list[Path]:
     expanded = raw.replace("${REFERENCE}", ref).replace("${KIPRJMOD}", str(project.path))
     for version in ("10", "9", "8", "7", "6"):
         expanded = expanded.replace(f"${{KICAD{version}_3DMODEL_DIR}}", "/usr/share/kicad/3dmodels")
-    expanded = os.path.expandvars(expanded)
+    # Only KiCad-documented path aliases are expanded. Arbitrary environment
+    # expansion would disclose server-side secret values through this report.
     path = Path(expanded)
     if path.is_absolute():
         return [path]
