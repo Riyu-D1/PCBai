@@ -29,6 +29,10 @@ From `vercel-labs/agent-skills`, deployment/token/optimization skills tied to Ve
 
 `packages/web` already uses `@playwright/test` `^1.49.0` and has `pnpm test:e2e`. The separate Playwright skill is installed for browser-automation practice guidance. Before use it may require its own setup step because it ships a standalone executor; project verification should prefer the repository's pinned `@playwright/test` dependency so CI and local runs use the same browser automation stack.
 
+## Schematic-layout reference studied
+
+For run-2 A2 I studied `John-owo/pcb-agent-workflow` `skills/readable-schematic-layout/` locally at `/tmp/pcb-agent-workflow` (MIT upstream). Conventions applied: positive rails point upward and GND downward, power rails use power symbols rather than ordinary labels, real wires connect local circuitry, labels are reserved for interface/cross-block signals, decoupling sits beside power pins, and visual inspection supplements ERC/netlist comparison. No prose or file content was copied into PCBai.
+
 ## Conflicts and deviations
 
 1. **taste-skill asset pack size:** the complete upstream `taste-skill` includes roughly 38 MB of `assets/` media. Committing that pack would conflict with the PCBai rule against large vendored assets/binaries. The installed copy keeps `SKILL.md`, scripts, library metadata, text references, and the small runtime helper `assets/effects/fx.js` required by those scripts, but omits the remaining media-heavy asset pack. Consequence: its guidance/checklists and token scripts can run, but asset-dependent marketing-page gates cannot be run as-is. That is acceptable here because the deliverable is a dense local EDA application, not a marketing website.
