@@ -497,10 +497,10 @@ def get_registered_schematic_files(key: str) -> JSONResponse:
         files = []
         for path in schematic_hierarchy_files(project.sch_path):
             try:
-                path.resolve().relative_to(project_root)
+                relative = path.resolve().relative_to(project_root)
             except ValueError:
                 continue
-            files.append({"name": path.name, "content": path.read_text(encoding="utf-8")})
+            files.append({"name": relative.as_posix(), "content": path.read_text(encoding="utf-8")})
         return {"files": files}
 
     return respond(work)
