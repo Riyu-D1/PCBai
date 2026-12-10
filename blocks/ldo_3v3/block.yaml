@@ -19,16 +19,35 @@ parts:
   value: AMS1117-3.3
   footprint: SOT-223-3_TabPin2
   package: SOT-223
-  lcsc: null
-  lcsc_note: part chosen at bom-fit time with evidence; AMS1117-3.3 pinout class
+  lcsc: C6186
   datasheet: https://www.advanced-monolithic.com/pdf/ds1117.pdf
+  mpn: AMS1117-3.3
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-09'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
 - role: cin
   value: 10uF
   footprint: C_0603_1608Metric
   package: '0603'
+  lcsc: C19702
+  mpn: CL10A106KP8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-09'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
 - role: cout
   value: 10uF
   footprint: C_0603_1608Metric
   package: '0603'
+  lcsc: C19702
+  mpn: CL10A106KP8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-09'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
 rationale: cheap, widely stocked 3.3V rail from 5V USB input; AMS1117 class is the
   hobbyist default
