@@ -25,7 +25,7 @@ import yaml
 from pcbai_core.commands.journal import JournalError, apply_command, undo_last
 from pcbai_core.diff import DiffError, diff_project
 from pcbai_core.events import record_project_event
-from pcbai_core.fab.gate import apply_signoff, run_gate
+from pcbai_core.fab.gate import apply_signoff, invalidate_signoff, run_gate
 from pcbai_core.fab.gate import gate_status as core_gate_status
 from pcbai_core.fab.integrations import export_interactive_bom, export_kikit_panel
 from pcbai_core.fab.project import export_bom, export_cpl, export_gerbers, record_verified_rotation
@@ -41,7 +41,7 @@ from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli, KiCadError
 from pcbai_core.kicad.ipc import detect_ipc_adapter
 from pcbai_core.kicad.project import ProjectError, init_project, open_project
-from pcbai_core.models import GateReport, GateStatus, Project, Summary
+from pcbai_core.models import GateStatus, Project, Summary
 from pcbai_core.parts import alternatives_for_line, bom_lines_from_graph, fit_bom
 from pcbai_core.parts.easyeda_geometry import DEFAULT_CACHE_DIR, compare_package_geometry
 from pcbai_core.parts.fixture import FixturePartsProvider
@@ -706,7 +706,7 @@ def gate_report_export(path: Path = PathArg, output: Path | None = typer.Option(
             report_path = project.path / report_path
         if not report_path.exists():
             raise SurfaceError("missing_artifact", "gate report JSON does not exist; run pcbai gate run first", {"report": str(report_path)})
-        gate_report = GateReport.model_validate_json(report_path.read_text(encoding="utf-8"))
+        gate_report = invalidate_signoff(report_path)
         suffix = ".html" if fmt == "html" else ".md"
         target = output or report_path.with_suffix(suffix)
         if not target.is_absolute():
