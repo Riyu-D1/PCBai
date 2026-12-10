@@ -51,7 +51,7 @@ export default function CommandPalette({ project }: { project: string }) {
         setOpen(false);
         return;
       }
-      if (isEditableTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.repeat || isEditableTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key === "u") {
         event.preventDefault();
