@@ -36,6 +36,7 @@ from pcbai_core.fab.release import (
     standalone_pin1_link_prefix,
     validate_jlc_release,
 )
+from pcbai_core.features import feature_registry, product_edition
 from pcbai_core.firmware.pinmap import build_pinmap, write_firmware_docs
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli, KiCadError
@@ -1003,6 +1004,8 @@ def doctor(json_output: bool = JsonOpt) -> None:
             return (proc.stdout or proc.stderr).strip().splitlines()[0] if (proc.stdout or proc.stderr).strip() else None
 
         checks: dict[str, Any] = {
+            "edition": product_edition(),
+            "features": feature_registry(),
             "python": {"ok": sys.version_info >= (3, 10), "version": platform.python_version()},
             "kicad_cli": {"ok": False, "path": None},
             "git": {"ok": bool(git), "path": git, "version": executable_version(git, ["--version"])},
