@@ -166,12 +166,24 @@ class RouteNetCommand(BaseCommand):
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
         project = self._project(root)
-        return {"pcb_bytes_b64": base64.b64encode(project.pcb_path.read_bytes()).decode("ascii")}
+        rules_path = project.path / f"{project.pcb_path.stem}.kicad_dru"
+        inverse = {
+            "pcb_bytes_b64": base64.b64encode(project.pcb_path.read_bytes()).decode("ascii"),
+            "dru_existed": rules_path.exists(),
+        }
+        if rules_path.exists():
+            inverse["dru_bytes_b64"] = base64.b64encode(rules_path.read_bytes()).decode("ascii")
+        return inverse
 
     def _restore_inverse(self, root: Path) -> None:
         if self.inverse is None:
             raise CommandError("route command has no recorded inverse")
         project = self._project(root)
+        rules_path = project.path / f"{project.pcb_path.stem}.kicad_dru"
+        if self.inverse.get("dru_existed") is True and isinstance(self.inverse.get("dru_bytes_b64"), str):
+            rules_path.write_bytes(base64.b64decode(str(self.inverse["dru_bytes_b64"])))
+        elif self.inverse.get("dru_existed") is False:
+            rules_path.unlink(missing_ok=True)
         encoded = self.inverse.get("pcb_bytes_b64")
         if isinstance(encoded, str):
             project.pcb_path.write_bytes(base64.b64decode(encoded))

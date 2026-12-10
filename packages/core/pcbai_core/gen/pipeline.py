@@ -28,7 +28,7 @@ from .pcb import (
 )
 from .router_bridge import run_router
 from .schematic import build_schematic_files
-from .spec import safe_project_filename_stem, validate_spec_text
+from .spec import FAB_PRESETS, safe_project_filename_stem, validate_spec_text
 from .symbols import FOOTPRINT_DIR, SYMBOL_LIB, load_footprint, transform_footprint_local_point
 
 
@@ -135,7 +135,6 @@ def route_project(project_path: str | Path, timeout_s: int = 120, router: str = 
     if validated is None or errors:
         raise ValueError("stored generation spec is invalid: " + "; ".join(errors))
     design = expand_spec(validated)
-    write_design_rules(project.path, project.pcb_path.stem, validated.board.get("stackup_preset"))
 
     parsed = parse_file(project.pcb_path)
     if len(parsed) != 1 or not isinstance(parsed[0], list):
@@ -148,6 +147,7 @@ def route_project(project_path: str | Path, timeout_s: int = 120, router: str = 
 
     graph = build_design_graph(project)
     require_spec_board_connectivity(design, graph)
+    write_design_rules(project.path, project.pcb_path.stem, validated.board.get("stackup_preset"), overwrite=False)
     comp_by_ref = {comp.ref: comp for comp in design.components}
     placements: dict[str, GenPlacement] = {}
     for ref in sorted(comp_by_ref):
@@ -205,7 +205,11 @@ def route_project(project_path: str | Path, timeout_s: int = 120, router: str = 
     parsed_final = parse_file(project.pcb_path)
     if parsed_final and isinstance(parsed_final[0], list):
         final_pcb = parsed_final[0]
-        added_stitching = add_stitching_vias(final_pcb, gnd_stitching_positions(design, placements, width, height))
+        stitching_positions = [
+            (x + x0, y + y0)
+            for x, y in gnd_stitching_positions(design, placements, width, height)
+        ]
+        added_stitching = add_stitching_vias(final_pcb, stitching_positions)
         if added_stitching:
             write_file(project.pcb_path, parsed_final)
     filled, fill_message = refill_zones(project.pcb_path)
@@ -303,15 +307,18 @@ def fab_rule_source(preset: str) -> Path | None:
     return next((path for path in candidates if path.exists()), None)
 
 
-def write_design_rules(out: Path, board_name: str, preset: object) -> Path | None:
+def write_design_rules(out: Path, board_name: str, preset: object, overwrite: bool = True) -> Path | None:
     """Copy the selected fabrication house rules as KiCad's board sidecar."""
     if not isinstance(preset, str) or not preset:
         return None
+    if preset not in FAB_PRESETS:
+        raise ValueError(f"unknown fabrication preset {preset!r}; valid: {', '.join(FAB_PRESETS)}")
     source = fab_rule_source(preset)
     if source is None:
         raise ValueError(f"fabrication rule file for {preset!r} is missing from rules/")
     target = out / f"{board_name}.kicad_dru"
-    shutil.copyfile(source, target)
+    if overwrite or not target.exists():
+        shutil.copyfile(source, target)
     return target
 
 
@@ -387,7 +394,11 @@ def generate(
     pro_path = out / f"{board_name}.kicad_pro"
     prl_path = out / f"{board_name}.kicad_prl"
     yaml_path = out / "pcbai.yaml"
-    existing = [path for path in (sch_path, pcb_path, pro_path, yaml_path) if path.exists()]
+    dru_path = out / f"{board_name}.kicad_dru"
+    generated_paths = [sch_path, pcb_path, pro_path, yaml_path]
+    if board.get("stackup_preset"):
+        generated_paths.append(dru_path)
+    existing = [path for path in generated_paths if path.exists()]
     if existing and not overwrite:
         return GenerateResult(
             ok=False,

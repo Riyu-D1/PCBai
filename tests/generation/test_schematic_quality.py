@@ -150,7 +150,7 @@ def test_large_design_uses_hierarchical_sheets(tmp_path: Path) -> None:
     count = 41
     spec = {
         "spec_version": 1,
-        "board": {"name": "hiergpio", "size_mm": [100, 80], "layers": 2, "shape": "rect"},
+        "board": {"name": "hiergpio", "size_mm": [100, 200], "layers": 2, "shape": "rect"},
         "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "ldo"}]},
         "blocks": [
             {"type": "header_gpio", "id": f"h{i}", "params": {"pins": ["IO1", "IO2"]}}

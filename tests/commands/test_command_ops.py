@@ -821,3 +821,34 @@ def test_kicad_sch_loads_after_schematic_mutations(project_dir):
         capture_output=True, text=True, cwd=project_dir,
     )
     assert proc.returncode == 0, f"kicad-cli rejected mutated schematic: {proc.stdout} {proc.stderr}"
+
+
+def test_route_net_inverse_restores_rules_sidecar(project_dir):
+    project = open_project(project_dir)
+    rules_path = project.path / f"{project.pcb_path.stem}.kicad_dru"
+    rules_path.write_text("original rules", encoding="utf-8")
+    cmd = RouteNetCommand()
+    cmd.inverse = cmd.compute_inverse(project_dir)
+
+    rules_path.write_text("overwritten rules", encoding="utf-8")
+    cmd.apply_inverse(project_dir)
+    assert rules_path.read_text(encoding="utf-8") == "original rules"
+
+    rules_path.write_text("original rules", encoding="utf-8")
+    cmd = RouteNetCommand()
+    cmd.inverse = cmd.compute_inverse(project_dir)
+    rules_path.unlink()
+    cmd.apply_inverse(project_dir)
+    assert rules_path.read_text(encoding="utf-8") == "original rules"
+
+
+def test_route_net_inverse_removes_rules_sidecar_created_by_failed_route(project_dir):
+    project = open_project(project_dir)
+    rules_path = project.path / f"{project.pcb_path.stem}.kicad_dru"
+    rules_path.unlink(missing_ok=True)
+    cmd = RouteNetCommand()
+    cmd.inverse = cmd.compute_inverse(project_dir)
+
+    rules_path.write_text("created during route", encoding="utf-8")
+    cmd.apply_inverse(project_dir)
+    assert not rules_path.exists()
