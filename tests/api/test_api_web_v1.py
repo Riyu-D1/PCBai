@@ -615,6 +615,28 @@ def test_registered_project_payload_preserves_selected_sibling_board(tmp_path: P
     assert response.json()["data"]["id"] == zeta_id
 
 
+def test_registered_gate_refuses_shared_multi_project_directory(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "shared"
+    target.mkdir()
+    for stem in ("alpha", "zeta"):
+        for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro", "kicad_prl"):
+            src_file = source / f"fast-test.{suffix}"
+            if src_file.exists():
+                shutil.copyfile(src_file, target / f"{stem}.{suffix}")
+        opened = client.post("/projects/open", params={"path": str(target / f"{stem}.kicad_sch")}, headers=auth())
+        assert opened.status_code == 200, opened.text
+
+    monkeypatch.setattr("pcbai_core.fab.gate.run_gate", lambda *args, **kwargs: {"status": "ready_for_signoff"})
+    projects = client.get("/projects", headers=auth()).json()["data"]
+    zeta_id = {item["name"]: item["id"] for item in projects}["zeta"]
+    response = client.post(f"/projects/{zeta_id}/gate/run", json={"boards": 1}, headers=auth())
+
+    assert response.status_code == 400
+    assert "multiple KiCad projects" in response.json()["error"]["message"]
+
+
 def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     project = tmp_path / "demo"

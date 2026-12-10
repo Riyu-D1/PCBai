@@ -1001,6 +1001,7 @@ def run_registered_gate(key: str, payload: dict[str, Any] = Body(default={})) ->
             raise ValueError("margin must not be negative")
         download_parts = bool(payload.get("download_parts", True))
         project = project_from_key(key, require_id=True)
+        require_unambiguous_command_target(project)
         provider = gate_parts_provider(project, auto_download_snapshot=download_parts)
         return run_gate(project, boards=boards, margin=margin, provider=provider, auto_download_snapshot=download_parts, write_artifacts=True)
 
@@ -1444,6 +1445,7 @@ def sign_registered_gate(key: str, payload: dict[str, Any] = Body(...)) -> JSONR
         if actor != "human" or not name:
             raise ValueError("gate signoff requires actor='human' and a non-empty human name")
         p = project_from_key(key, require_id=True)
+        require_unambiguous_command_target(p)
         report_path = _gate_report_path(p)
         if not report_path.exists():
             raise FileNotFoundError("no gate report exists; run the order gate first")
@@ -1497,6 +1499,7 @@ def save_visual_check(key: str, payload: dict[str, Any] = Body(...)) -> JSONResp
         if status not in {"looks_right", "looks_wrong", "unchecked"}:
             raise ValueError("status must be looks_right, looks_wrong, or unchecked")
         p = project_from_key(key, require_id=True)
+        require_unambiguous_command_target(p)
         data = read_pcbai_yaml(p.path)
         gate = dict(data.get("gate") or {})
         checks = dict(gate.get("visual_checks") or {})
@@ -1571,6 +1574,7 @@ def get_registered_board_glb(key: str) -> Any:
 def export_registered_board_glb(key: str) -> JSONResponse:
     def work() -> dict[str, Any]:
         p = project_from_key(key, require_id=True)
+        require_unambiguous_command_target(p)
         target = p.path / "build" / "pcbai" / "board.glb"
         target.parent.mkdir(parents=True, exist_ok=True)
         proc = KiCadCli.discover().export_glb(p.pcb_path, target)
