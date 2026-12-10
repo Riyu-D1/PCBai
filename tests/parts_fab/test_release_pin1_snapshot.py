@@ -535,3 +535,41 @@ def test_rewrite_provenance_preserves_publish_date_for_same_snapshot(tmp_path):
     assert record is not None
     assert record["published_at"] == "Wed, 03 Dec 2026 04:05:06 GMT"
     assert snapshot_age_days(cache) is not None
+
+
+def test_default_snapshot_provider_replaces_empty_catalog_on_first_use(tmp_path, monkeypatch):
+    from pcbai_core.parts.snapshot import default_snapshot_provider
+
+    cache = tmp_path / "cache"
+    empty_db = tmp_path / "empty.sqlite"
+    make_snapshot_db(empty_db, 0)
+    current_db = tmp_path / "current.sqlite"
+    make_snapshot_db(current_db, MIN_SNAPSHOT_ROWS)
+    write_provenance(
+        cache,
+        SnapshotSpec(url="https://snapshot.invalid/base", filename="empty-parts-fts5.db"),
+        empty_db,
+        sha256_file(empty_db),
+        row_count=0,
+    )
+    calls = []
+
+    def fake_download(cache_root, variant="current-parts", **kwargs):
+        calls.append(variant)
+        write_provenance(
+            cache_root,
+            SnapshotSpec(url="https://snapshot.invalid/base", filename="current-parts-fts5.db"),
+            current_db,
+            sha256_file(current_db),
+            row_count=MIN_SNAPSHOT_ROWS,
+        )
+        return {"path": str(current_db)}
+
+    monkeypatch.setattr("pcbai_core.parts.snapshot.download_bouni_snapshot", fake_download)
+
+    with pytest.raises(ValueError, match="not usable as the default catalog"):
+        default_snapshot_provider(cache, auto_download=False)
+    provider = default_snapshot_provider(cache, auto_download=True)
+
+    assert calls == ["current-parts"]
+    assert provider.db_path == current_db

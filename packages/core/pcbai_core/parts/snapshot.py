@@ -582,7 +582,17 @@ def default_snapshot_provider(
     record = read_provenance(cache_root)
     path = Path(str(record.get("path", ""))).expanduser() if record else None
     if path is not None and path.exists():
-        return SnapshotPartsProvider(path, snapshot_date_from_provenance(record))
+        provider = SnapshotPartsProvider(path, snapshot_date_from_provenance(record))
+        try:
+            provider.validate_usable()
+        except ValueError as exc:
+            if not auto_download:
+                raise ValueError(
+                    f"cached parts snapshot is not usable as the default catalog: {exc}. "
+                    "Run `pcbai parts update --force`."
+                ) from exc
+        else:
+            return provider
     if not auto_download:
         raise ValueError(
             "no dated parts snapshot is cached; run `pcbai parts update` first "
@@ -590,7 +600,9 @@ def default_snapshot_provider(
         )
     result = download_bouni_snapshot(cache_root, variant=variant)
     record = read_provenance(cache_root)
-    return SnapshotPartsProvider(result["path"], snapshot_date_from_provenance(record))
+    provider = SnapshotPartsProvider(result["path"], snapshot_date_from_provenance(record))
+    provider.validate_usable()
+    return provider
 
 
 def update_snapshot(

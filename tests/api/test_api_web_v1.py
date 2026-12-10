@@ -27,6 +27,15 @@ def make_client(tmp_path: Path, monkeypatch) -> TestClient:
     return TestClient(app)
 
 
+def make_snapshot_db(path: Path, rows: int = 10_000) -> None:
+    fixture_path = Path(__file__).parents[1] / "parts_fab" / "test_release_pin1_snapshot.py"
+    spec = importlib.util.spec_from_file_location("snapshot_test_helpers", fixture_path)
+    assert spec and spec.loader
+    helpers = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helpers)
+    helpers.make_snapshot_db(path, rows)
+
+
 def auth() -> dict[str, str]:
     return {"Authorization": "Bearer test-token"}
 
@@ -450,7 +459,7 @@ def test_parts_snapshot_status_and_refresh_endpoints(tmp_path: Path, monkeypatch
 def test_api_configured_provider_can_bootstrap_snapshot_first_run(tmp_path: Path, monkeypatch) -> None:
     cache = tmp_path / "cache"
     snapshot_file = tmp_path / "snapshot.sqlite"
-    snapshot_file.write_bytes(b"sqlite")
+    make_snapshot_db(snapshot_file)
     calls = []
 
     def fake_download(cache_root, variant="current-parts", **kwargs):
@@ -462,7 +471,7 @@ def test_api_configured_provider_can_bootstrap_snapshot_first_run(tmp_path: Path
             SnapshotSpec(url="https://snapshot.invalid/base", filename="snapshot.sqlite"),
             snapshot_file,
             sha256_file(snapshot_file),
-            row_count=0,
+            row_count=10_000,
             published_at="Wed, 03 Dec 2026 04:05:06 GMT",
         )
         return {"path": str(snapshot_file)}
