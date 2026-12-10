@@ -53,6 +53,7 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai rotations verify FOOTPRINT --deg N --by NAME [--rules CSV]` | Records a named human-verified exact rotation correction. |
 | `pcbai doctor` | Reports Python, KiCad, git, node, snapshot provenance/age, JLC Open API key configuration, provider environment, and versions. |
 | `pcbai mcp serve` | Starts the MCP stdio server; with `--json`, prints launch metadata without blocking. |
+| `pcbai mcp doctor [--server-command CMD]` | Starts the MCP stdio server, lists registered tools, and performs the read-only `project_status` call. |
 | `pcbai serve [--host H] [--port P]` | Starts the local FastAPI server; with `--json`, prints launch metadata without blocking. |
 
 
@@ -511,4 +512,4 @@ Generation, routing, spec expansion, and LCSC library import are implemented. Mi
 }
 ```
 
-Omit `--json` to run the stdio server. `pcbai serve` starts the FastAPI server on localhost and prints the local API token; `pcbai serve --json` only reports the host/port launch metadata. The web frontend is not started by this CLI command in this checkout.
+`pcbai mcp doctor --json` is the host troubleshooting command: it starts the real stdio server as a subprocess, initializes an official-SDK client session, lists tool names, and performs one read-only `project_status` call. It reports structured failure when startup, initialization, tool listing, or the read-only call cannot complete. For `pcbai mcp serve`, omit `--json` to run the stdio server. `pcbai serve` starts the FastAPI server on localhost and prints the local API token; `pcbai serve --json` only reports the host/port launch metadata. The web frontend is not started by this CLI command in this checkout.
