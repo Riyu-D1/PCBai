@@ -15,7 +15,6 @@ import os
 import re
 import secrets
 import shlex
-import subprocess
 import threading
 from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict
@@ -859,7 +858,7 @@ def _journal_summary(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _shell_quote_path(path: Path, platform: str | None = None) -> str:
     if (platform or os.name) == "nt":
-        return subprocess.list2cmdline([str(path)])
+        return f'"{str(path).replace(chr(34), "")}"'
     return shlex.quote(str(path))
 
 
