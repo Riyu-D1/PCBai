@@ -323,7 +323,8 @@ def test_export_orchestration_with_fake_external_cli(tmp_path):
     class FakeCli:
         def export_gerbers(self, pcb, output_dir):
             output_dir.mkdir(parents=True, exist_ok=True)
-            (output_dir / "board.gtl").write_text("gerber fixture", encoding="utf-8")
+            (output_dir / "board-F_Cu.gtl").write_text("gerber fixture", encoding="utf-8")
+            (output_dir / "board-job.gbrjob").write_text("stray fixture", encoding="utf-8")
 
         def export_drill(self, pcb, output_dir):
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -334,8 +335,10 @@ def test_export_orchestration_with_fake_external_cli(tmp_path):
 
     with zipfile.ZipFile(result["zip"]) as zf:
         names = set(zf.namelist())
-    assert "gerbers/board.gtl" in names
-    assert "drill/board.drl" in names
+    assert "board-F_Cu.gtl" in names
+    assert "board.drl" in names
+    assert "gerbers/board-F_Cu.gtl" not in names
+    assert "board-job.gbrjob" not in names
 
 
 def test_release_package_zip_and_manifest(tmp_path):
