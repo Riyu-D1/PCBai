@@ -1,5 +1,7 @@
 """Validator tests: report adapters, parity, BOM/CPL, DFM, review heuristics."""
 
+import json
+
 import pytest
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.project import open_project
@@ -12,6 +14,7 @@ from pcbai_core.validators import (
     check_parity,
     check_review,
 )
+from pcbai_core.validators.kicad_reports import drc_metadata_path, run_drc
 
 ERC_SAMPLE = {
     "violations": [
@@ -74,6 +77,25 @@ def test_adapters_include_kicad10_nested_sections():
     assert erc[0].rule == "pin_not_connected"
     drc = adapt_drc({"unconnected_items": [{"severity": "error", "type": "unconnected_items", "description": "Missing connection", "items": []}], "schematic_parity": [{"severity": "error", "type": "footprint_mismatch", "description": "Mismatch", "items": []}]})
     assert {f.rule for f in drc} == {"unconnected_items", "footprint_mismatch"}
+
+
+
+
+def test_run_drc_records_schematic_parity_metadata(tmp_path):
+    class Result:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    class FakeCli:
+        def drc(self, pcb, output, schematic_parity=False):
+            output.write_text(json.dumps({"violations": [], "unconnected_items": [], "schematic_parity": []}), encoding="utf-8")
+            return Result()
+
+    findings = run_drc(FakeCli(), tmp_path / "demo.kicad_pcb", tmp_path, schematic_parity=False)
+
+    assert findings == []
+    assert json.loads(drc_metadata_path(tmp_path / "drc.json").read_text(encoding="utf-8")) == {"schematic_parity": False}
 
 
 def test_adapt_empty():

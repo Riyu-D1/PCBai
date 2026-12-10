@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -99,6 +100,16 @@ def adapt_kicad_report(data: dict[str, Any], source: str) -> list[Finding]:
     return findings
 
 
+def drc_metadata_path(report_path: Path) -> Path:
+    return report_path.with_name(f"{report_path.stem}.pcbai.json")
+
+
+def write_drc_metadata(report_path: Path, *, schematic_parity: bool) -> Path:
+    path = drc_metadata_path(report_path)
+    path.write_text(json.dumps({"schematic_parity": schematic_parity}, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
 def adapt_erc(data: dict[str, Any]) -> list[Finding]:
     return adapt_kicad_report(data, source="kicad_erc")
 
@@ -128,4 +139,5 @@ def run_drc(cli: KiCadCli, pcb: Path, workdir: Path, schematic_parity: bool = Fa
         from ..kicad.cli import KiCadError
 
         raise KiCadError(f"DRC failed without report: {proc.stderr.strip() or proc.stdout.strip()}")
+    write_drc_metadata(out, schematic_parity=schematic_parity)
     return adapt_drc(read_json_report(out))
