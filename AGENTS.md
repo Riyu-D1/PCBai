@@ -57,7 +57,7 @@ Stop for a human before ordering, spending money, changing vendors, releasing fa
 pcbai gate sign <project> --name "Human Name" --json
 ```
 
-Agents must not run that command on a user's behalf without explicit, current-user confirmation.
+Agents must not run that command on a user's behalf without explicit, current-user confirmation. Likewise, never run `pcbai events add ordered|received|powered|working` unless the user explicitly confirms that the physical event has already happened; those commands are records of real-world events, not workflow transitions.
 
 ## Honest hardware status
 
