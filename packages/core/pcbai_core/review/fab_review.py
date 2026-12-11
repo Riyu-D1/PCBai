@@ -26,7 +26,7 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
         re.compile(
             r"\bmin(?:imum)?\s+(?:trace|track)(?:\s+width)?\b"
             r"|\b(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b"
-            r"|\b(?:trace|track)\s+width\b(?=.{0,120}\b(?:too\s+small|below|less\s+than|minimum|process\s+limit)\b)",
+            r"|\b(?:trace|track)\s+width\b(?=\s+(?:at\s+\w+\s+)?(?:is\s+)?(?:(?:too\s+small|below|less\s+than)\b|only\b|(?:\d+(?:\.\d+)?\s*mm\s*,?\s*)+(?:below|less\s+than)\b))",
             re.I,
         ),
         Severity.error,
@@ -80,7 +80,7 @@ def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabR
     public rules, not proof that the fab message is correct.
     """
     findings: list[FabReviewFinding] = []
-    emitted: set[tuple[str, tuple[str, ...]]] = set()
+    emitted: set[tuple[str, tuple[str, ...], str, str]] = set()
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
     for sentence in sentences:
         matches: list[tuple[int, int, int, Severity, str, str]] = []
@@ -120,14 +120,14 @@ def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabR
                 left = (groups[index - 1]["end"] + group_start) // 2
             if index + 1 < len(groups):
                 right = (group_end + groups[index + 1]["start"]) // 2
-            refs = _extract_refs(sentence[left:right])
+            refs = _refs_in_range(sentence, left, right)
 
             group_rules: set[str] = set()
             for _start, _end, _pattern_index, severity, rule, action in group["matches"]:
                 if rule in group_rules:
                     continue
                 group_rules.add(rule)
-                key = (rule, tuple(refs))
+                key = (rule, tuple(refs), sentence, str(group_start)) if refs else (rule, (), "", "")
                 if key in emitted:
                     continue
                 emitted.add(key)
@@ -221,6 +221,15 @@ def _extract_refs(sentence: str) -> list[str]:
     refs: list[str] = []
     for _start, _end, ref in _extract_ref_spans(sentence):
         if ref not in refs:
+            refs.append(ref)
+    return refs
+
+
+def _refs_in_range(sentence: str, left: int, right: int) -> list[str]:
+    refs: list[str] = []
+    for start, end, ref in _extract_ref_spans(sentence):
+        center = (start + end) / 2
+        if left <= center < right and ref not in refs:
             refs.append(ref)
     return refs
 
