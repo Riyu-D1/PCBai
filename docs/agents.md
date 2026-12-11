@@ -71,7 +71,7 @@ Operational rules:
 
 ## Host setup
 
-See [agent-hosts.md](agent-hosts.md) for executed Claude Code/Codex install commands, Cursor/Devin MCP configuration, and a 60-second first task for each host.
+See [agent-hosts.md](agent-hosts.md) for executed Claude Code/Codex install commands, Cursor/Devin MCP configuration, and a 60-second first task for each host. See [agent-tests.md](agent-tests.md) for the current host-by-host verification status; installation evidence must not be confused with completed separate-agent design-task transcripts.
 
 ## Worked example: what was actually run on the ESP32-S3 example
 
