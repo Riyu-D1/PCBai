@@ -73,6 +73,9 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
 
 
 def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
+    matched = sentence[start:end].lower()
+    if re.match(r"min(?:imum)?\s+", matched):
+        return True
     prefix = sentence[max(0, start - 12) : start].lower()
     if re.search(r"\bmin(?:imum)?\s+$", prefix):
         return True
@@ -85,9 +88,21 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
         clause_end = min(clause_end, separator.start())
         break
     clause = tail[:clause_end].lower()
-    return bool(
-        re.search(r"\btoo\s+small\b|\bbelow\b|\bless\s+than\b|\bsmaller\s+than\b|\bunder\b|\bonly\b", clause)
+    violation = re.compile(
+        r"\btoo\s+small\b"
+        r"|\bbelow\b(?=\s+(?:the\b|our\b|their\b|a\b|an\b|process\b|\d))"
+        r"|\bless\s+than\b"
+        r"|\bsmaller\s+than\b"
+        r"|\bunder\b(?=\s+(?:the\b|our\b|their\b|a\b|an\b|process\b|\d))"
+        r"|\bonly\b(?=\s+(?:about\s+|approximately\s+)?\d)",
+        re.I,
     )
+    for match in violation.finditer(clause):
+        prefix = clause[max(0, match.start() - 16) : match.start()]
+        if re.search(r"\b(?:not|no)\W+$", prefix):
+            continue
+        return True
+    return False
 
 
 def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabReviewFinding]:
