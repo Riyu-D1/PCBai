@@ -25,7 +25,7 @@ from pcbai_core.fab.gate import apply_signoff, validate_signoff
 from pcbai_core.fab.gate import run_gate as core_run_gate
 from pcbai_core.fab.jlc import write_jlc_bom, write_jlc_cpl
 from pcbai_core.firmware.pinmap import write_firmware_docs
-from pcbai_core.graph.build import build_design_graph
+from pcbai_core.graph.build import cached_design_graph
 from pcbai_core.kicad.cli import KiCadCli, KiCadError
 from pcbai_core.kicad.project import (
     ProjectError,
@@ -211,7 +211,7 @@ class PCBaiState:
         return self.project
 
     def graph(self) -> DesignGraph:
-        return build_design_graph(self.require_project())
+        return cached_design_graph(self.require_project())
 
     def output_path(self, output: str | None, default: Path) -> Path:
         project = self.require_project()
@@ -293,7 +293,7 @@ def provider_for_project(project: Project, auto_download_snapshot: bool = False)
 
 
 def bom_lines_for_project(project: Project, auto_download_snapshot: bool = False) -> tuple[list[BomLine], str | None]:
-    graph = build_design_graph(project)
+    graph = cached_design_graph(project)
     groups: dict[tuple[str, str, str | None, bool], list[Component]] = {}
     for component in graph.components.values():
         if not component.in_bom:

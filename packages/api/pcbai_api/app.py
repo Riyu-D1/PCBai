@@ -31,7 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pcbai_core.fab.threed import footprint_model_report
 from pcbai_core.features import feature_registry, product_edition
-from pcbai_core.graph.build import build_design_graph
+from pcbai_core.graph.build import cached_design_graph
 from pcbai_core.kicad.cli import KiCadCli
 from pcbai_core.kicad.project import (
     ProjectError,
@@ -751,7 +751,7 @@ def get_registered_project(key: str) -> JSONResponse:
 
 @app.get("/projects/{key}/graph")
 def get_registered_graph(key: str) -> JSONResponse:
-    return respond(lambda: build_design_graph(project_from_key(key)))
+    return respond(lambda: cached_design_graph(project_from_key(key)))
 
 
 @app.post("/projects/{key}/erc")
@@ -772,7 +772,7 @@ def get_registered_validation(key: str) -> JSONResponse:
         from pcbai_core.models import Finding, FindingSource, Location, Severity
 
         p = project_from_key(key)
-        graph = build_design_graph(p)
+        graph = cached_design_graph(p)
         findings = []
         for ref, comp in sorted(graph.components.items()):
             if not comp.footprint and not comp.dnp:
@@ -881,7 +881,7 @@ def gate_parts_provider(p: Project, auto_download_snapshot: bool = False) -> Any
 def fitted_bom_lines(p: Project, variant: str | None = None) -> list[Any]:
     from pcbai_core.parts import bom_lines_from_graph, fit_bom
 
-    graph = build_design_graph(p)
+    graph = cached_design_graph(p)
     try:
         provider = configured_parts_provider(p)
     except PartsProviderError as provider_error:
@@ -1061,7 +1061,7 @@ def add_component_from_lcsc(key: str, payload: dict[str, Any] = Body(...)) -> JS
             from pcbai_core.pcb_sync import validate_router_available
 
             validate_router_available(str(payload.get("router", "auto")))
-        graph = build_design_graph(p)
+        graph = cached_design_graph(p)
         if ref in graph.components:
             raise ValueError(f"component {ref} already exists")
         actor = str(payload.get("actor") or "human")
@@ -1545,7 +1545,7 @@ def apply_registered_commands(key: str, payload: dict[str, Any] = Body(...)) -> 
             raise ValueError("commands must be a non-empty list")
         actor = str(payload.get("actor") or "human")
         with mutation_lock_for(p.path):
-            graph = build_design_graph(p)
+            graph = cached_design_graph(p)
             commands = []
             for raw in raw_commands:
                 if not isinstance(raw, dict):
@@ -1808,7 +1808,7 @@ def get_bom_alternatives(key: str, line_index: int, variant: str | None = None) 
             bom_lines_from_graph,
         )
 
-        graph = build_design_graph(project_from_key(key))
+        graph = cached_design_graph(project_from_key(key))
         lines = bom_lines_from_graph(graph, variant=variant)
         if line_index < 0 or line_index >= len(lines):
             raise FileNotFoundError(f"no BOM line at index {line_index}")
@@ -1884,7 +1884,7 @@ def get_project(path: str = Query(...)) -> JSONResponse:
 @app.get("/project/status")
 def get_status(path: str = Query(...)) -> JSONResponse:
     def work() -> dict[str, Any]:
-        graph = build_design_graph(project(path))
+        graph = cached_design_graph(project(path))
         return {**project_payload(path), "components": len(graph.components), "nets": len(graph.nets)}
 
     return respond(work)
@@ -1893,7 +1893,7 @@ def get_status(path: str = Query(...)) -> JSONResponse:
 @app.get("/project/check")
 def check_project(path: str = Query(...)) -> JSONResponse:
     def work() -> dict[str, Any]:
-        graph = build_design_graph(project(path))
+        graph = cached_design_graph(project(path))
         findings = []
         for ref, comp in sorted(graph.components.items()):
             if not comp.footprint and not comp.dnp:
@@ -1934,7 +1934,7 @@ def kicad_report(path: str, kind: str, report_name: str | None = None) -> JSONRe
 
 @app.get("/graph")
 def get_graph(path: str = Query(...)) -> JSONResponse:
-    return respond(lambda: build_design_graph(project(path)))
+    return respond(lambda: cached_design_graph(project(path)))
 
 
 @app.post("/render")
@@ -2050,7 +2050,7 @@ def pinmap(path: str = Query(...)) -> JSONResponse:
     def work() -> dict[str, Any]:
         from pcbai_core.firmware.pinmap import build_pinmap, infer_mcu_ref
 
-        graph = build_design_graph(project(path))
+        graph = cached_design_graph(project(path))
         rows = build_pinmap(graph)
         return {"mcu_ref": infer_mcu_ref(graph), "rows": rows}
 
