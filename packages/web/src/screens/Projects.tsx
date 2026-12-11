@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState, type DragEvent } from "react";
+import { FormEvent, useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, desktopBridge } from "../api/client";
 import { Async, EmptyState } from "../components/states";
@@ -27,7 +27,7 @@ function environmentRow(
   available: boolean,
   availableText: string,
   unavailableText: string,
-  detail?: string | null,
+  detail?: ReactNode,
   tone?: "neutral" | "success" | "warning" | "danger" | "info",
 ) {
   return (
@@ -185,7 +185,15 @@ export default function Projects() {
                   environment.kicad.available,
                   environment.kicad.version ? `KiCad ${environment.kicad.version}` : "available",
                   "not found",
-                  environment.kicad.available ? environment.kicad.path : environment.kicad.message,
+                  environment.kicad.available ? (
+                    environment.kicad.path
+                  ) : (
+                    <span>
+                      {environment.kicad.message ?? "kicad-cli was not found"}{" "}
+                      <a href="https://www.kicad.org/download/" target="_blank" rel="noreferrer">Install KiCad 8-10</a>.
+                      Schematic and PCB viewing can still open local files; ERC, DRC, export, and gate actions are unavailable.
+                    </span>
+                  ),
                 )}
                 {environmentRow(
                   "Parts snapshot",

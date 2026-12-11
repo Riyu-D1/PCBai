@@ -1413,6 +1413,38 @@ def test_environment_reports_local_capabilities(tmp_path: Path, monkeypatch) -> 
     assert data["jlc_open_api"]["configured"] is False
 
 
+def test_environment_rejects_unsupported_kicad_major_version(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+
+    class FakeKiCadCli:
+        executable = Path("/opt/kicad/bin/kicad-cli")
+
+        def version(self) -> str:
+            return "7.0.11"
+
+    monkeypatch.setattr("pcbai_api.app.KiCadCli.discover", lambda: FakeKiCadCli())
+
+    data = client.get("/environment", headers=auth()).json()["data"]
+
+    assert data["kicad"]["available"] is False
+    assert data["kicad"]["version"] == "7.0.11"
+    assert "KiCad 8-10" in data["kicad"]["message"]
+
+
+def test_environment_reports_degraded_mcp_and_configured_jlc(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    monkeypatch.setattr("pcbai_api.app.shutil.which", lambda name: None)
+    monkeypatch.setenv("JLCPCB_APP_ID", "app")
+    monkeypatch.setenv("JLCPCB_ACCESS_KEY", "access")
+    monkeypatch.setenv("JLCPCB_SECRET_KEY", "secret")
+
+    data = client.get("/environment", headers=auth()).json()["data"]
+
+    assert data["mcp"]["available"] is False
+    assert "pcbai CLI is not on PATH" in data["mcp"]["message"]
+    assert data["jlc_open_api"]["configured"] is True
+
+
 def test_project_list_survives_malformed_gate_report(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     project = tmp_path / "demo"

@@ -460,7 +460,12 @@ def environment() -> JSONResponse:
         kicad: dict[str, Any] = {"available": False, "path": None, "version": None}
         try:
             cli = KiCadCli.discover()
-            kicad = {"available": True, "path": str(cli.executable), "version": cli.version()}
+            version = cli.version()
+            major_match = re.match(r"\s*(\d+)\.", version)
+            major = int(major_match.group(1)) if major_match else None
+            kicad = {"available": major in {8, 9, 10}, "path": str(cli.executable), "version": version}
+            if not kicad["available"]:
+                kicad["message"] = f"KiCad {version} is unsupported; install KiCad 8-10 or set PCBAI_KICAD_CLI to a compatible kicad-cli"
         except Exception as exc:
             kicad["message"] = str(exc)
         provenance = read_provenance(default_cache_dir())
