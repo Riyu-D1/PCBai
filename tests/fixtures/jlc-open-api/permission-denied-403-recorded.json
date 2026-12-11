@@ -1,0 +1,13 @@
+{
+  "provenance": {
+    "status": "recorded real error response reported by an independent public integration; no credentials or component data included",
+    "source": "https://github.com/OXYGEN-CRO/oxygen-cad/blob/main/docs/JLCAPI.md",
+    "observed_by_source": "2026-10-24",
+    "note": "The source reports that a signed detail request for C25804 returned HTTP 403 and this provider JSON error when the app lacked the required API permission scope."
+  },
+  "response": {
+    "code": 403,
+    "message": "API insufficient permissions, access denied",
+    "success": false
+  }
+}

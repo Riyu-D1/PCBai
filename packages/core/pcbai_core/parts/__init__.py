@@ -2,7 +2,7 @@ from .bom import alternatives_for_line, bom_lines_from_graph, fit_bom
 from .easyeda_geometry import compare_package_geometry
 from .fit import find_alternatives, score_fit
 from .fixture import FixturePartsProvider, initialize_fixture_db
-from .jlc_api import JlcOpenApiClient, sign_request
+from .jlc_api import JlcOpenApiBusinessError, JlcOpenApiClient, JlcOpenApiError, sign_request
 from .normalize import load_aliases, normalize_package, packages_match
 from .provider import PartsProvider
 from .select import PartsProviderError, provider_from_environment, provider_from_project
@@ -46,5 +46,7 @@ __all__ = [
     "provider_from_environment",
     "provider_from_project",
     "score_fit",
+    "JlcOpenApiBusinessError",
+    "JlcOpenApiError",
     "sign_request",
 ]

@@ -1,0 +1,34 @@
+{
+  "provenance": {
+    "status": "shape fixture, not a captured successful supplier response",
+    "field_shape_sources": [
+      "https://github.com/wavenumber-eng/supply-chain-monkey/blob/main/docs/research/jlc/JLCPCB_API_RESEARCH.md",
+      "https://github.com/mixelpixx/KiCAD-MCP-Server/blob/main/python/commands/jlcpcb.py"
+    ],
+    "note": "The field names and envelope shape come from public live-probing/integration evidence. Values are synthetic test data and must not be presented as live price or stock."
+  },
+  "response": {
+    "code": 200,
+    "data": [
+      {
+        "componentCode": "C25804",
+        "componentModel": "0603WAF1002T5E",
+        "componentSpecification": "0603",
+        "firstTypeName": "Resistors",
+        "secondTypeName": "Chip Resistor - Surface Mount",
+        "libraryType": "base",
+        "description": "synthetic 10k resistor shape-test row",
+        "datasheetUrl": "https://example.invalid/datasheet.pdf",
+        "solderJointCount": 2,
+        "priceRanges": [
+          {"startQuantity": 1, "endQuantity": 99, "unitPrice": 0.002},
+          {"startQuantity": 100, "endQuantity": 499, "unitPrice": 0.0015}
+        ],
+        "stockCount": 12345,
+        "parameters": [],
+        "assemblyComponentFlag": true,
+        "rohsFlag": true
+      }
+    ]
+  }
+}
