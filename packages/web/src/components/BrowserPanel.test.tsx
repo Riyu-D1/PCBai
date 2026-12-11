@@ -64,7 +64,7 @@ describe("CAD browser panel", () => {
     render(
       <MemoryRouter initialEntries={["/project/demo/schematic"]}>
         <WorkspaceSelectionContext.Provider value={{ selection: { ref: null, net: null }, selectComponent, selectNet, clearSelection: vi.fn() }}>
-          <BrowserPanel projectKey="demo-id" project={project} />
+          <BrowserPanel projectKey="demo-id" project={project} eventVersion={0} />
         </WorkspaceSelectionContext.Provider>
       </MemoryRouter>,
     );

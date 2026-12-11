@@ -254,7 +254,7 @@ function ProjectLayout() {
               </Select>
             </div>
             <CommandPalette project={key} />
-            <BrowserPanel projectKey={key} project={currentProject} />
+            <BrowserPanel projectKey={key} project={currentProject} eventVersion={eventVersion} />
           </aside>
           <main className="app-main cad-main">
             <div className="app-topbar">
@@ -315,7 +315,7 @@ function ProjectLayout() {
                 <Route path="*" element={<Navigate to="schematic" replace />} />
               </Routes>
             </div>
-            <BottomPanel projectKey={key} open={bottomOpen} onToggle={() => setBottomOpen((value) => !value)} />
+            <BottomPanel projectKey={key} eventVersion={eventVersion} open={bottomOpen} onToggle={() => setBottomOpen((value) => !value)} />
           </main>
           {toast && <div role="status" className="toast ui-card">{toast}</div>}
         </div>
