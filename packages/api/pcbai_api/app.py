@@ -751,9 +751,12 @@ def get_registered_validation(key: str) -> JSONResponse:
                     continue
                 report_time = erc_report.stat().st_mtime_ns
                 belongs_to_schematic = report_data.get("source") == p.sch_path.name
+                erc_sources = schematic_hierarchy_files(p.sch_path)
+                if p.pro_path.exists():
+                    erc_sources.append(p.pro_path)
                 fresh_for_sources = all(
                     source.exists() and report_time >= source.stat().st_mtime_ns
-                    for source in schematic_hierarchy_files(p.sch_path)
+                    for source in erc_sources
                 )
                 if belongs_to_schematic and fresh_for_sources and report_time > freshest_time:
                     freshest_time = report_time
@@ -1708,11 +1711,13 @@ def _watch_signature(p: Project) -> str:
     paths = [
         p.sch_path,
         p.pcb_path,
+        p.pro_path,
         p.path / "pcbai.yaml",
         p.path / ".pcbai" / "journal.jsonl",
         p.path / "build" / "pcbai" / "reports" / "drc.json",
         p.path / "build" / "pcbai" / "reports" / f"drc-{p.name}.json",
         p.path / "build" / "pcbai" / "reports" / "erc.json",
+        p.path / "build" / "pcbai" / "reports" / f"erc-{p.name}.json",
         gate_report,
         gate_report.with_suffix(".signoff.json"),
     ]
