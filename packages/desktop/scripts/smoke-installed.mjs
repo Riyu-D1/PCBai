@@ -24,7 +24,7 @@ async function smokeExecutable(executable) {
   try {
     app = await electron.launch({
       executablePath: resolved,
-      args: [],
+      args: [`--user-data-dir=${path.join(homeDir, 'electron-profile')}`],
       cwd: desktopDir,
       env: {
         ...process.env,
