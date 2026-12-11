@@ -35,7 +35,7 @@ def _run(command: list[str], timeout: int = 180) -> subprocess.CompletedProcess[
     try:
         proc = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise IntegrationError(str(exc)) from exc
+        raise IntegrationError(f"{Path(command[0]).name} failed to start: {exc}") from exc
     if proc.returncode != 0:
         detail = proc.stderr.strip() or proc.stdout.strip()
         raise IntegrationError(f"{Path(command[0]).name} failed with exit {proc.returncode}: {detail}")
