@@ -840,6 +840,18 @@ def validate_router_available(router: str) -> None:
         raise PcbSyncError(f"no autorouter is available (tscircuit: {bridge_reason}; freerouting: {freerouting_reason}); board was not changed")
 
 
+def _sync_result_payload(sync_result: PcbSyncResult) -> dict[str, object]:
+    return {
+        "inserted": sync_result.inserted,
+        "replaced": sync_result.replaced,
+        "updated_pads": sync_result.updated_pads,
+        "updated_properties": sync_result.updated_properties,
+        "assigned_pads": sync_result.assigned_pads,
+        "renamed_nets": sync_result.renamed_nets,
+        "skipped_no_footprint": sync_result.skipped_no_footprint,
+    }
+
+
 def route_synchronized_project(project: Project, timeout_s: int = 300, router: str = "auto") -> dict[str, object]:
     """Synchronize the PCB, then route its authoritative schematic connectivity.
 
@@ -858,6 +870,7 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
     initial_graph = build_design_graph(project)
     assignments = resolve_pcb_assignments(schematic_nets, initial_graph)
     sync_result = sync_project_pcb(project, schematic_nets, assignments)
+    sync_bytes = project.pcb_path.read_bytes()
     parsed = parse_file(project.pcb_path)
     if not parsed or not isinstance(parsed[0], list):
         raise PcbSyncError(f"cannot parse PCB: {project.pcb_path}")
@@ -866,12 +879,27 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
     net_numbers = _legacy_net_numbers(root_node) if legacy else {}
     payload, net_names, x0, y0 = build_board_route_input(root_node, assignments)
 
+    def concurrent_response(router_name: str) -> dict[str, object]:
+        return {
+            "ok": False,
+            "router": router_name,
+            "routed_nets": [],
+            "unrouted_nets": net_names,
+            "segments_and_vias": 0,
+            "zones_refilled": 0,
+            "external_change": True,
+            "messages": ["PCB changed while autorouting; routed copper and zone refills were not written"],
+            "sync": _sync_result_payload(sync_result),
+        }
+
     result = None
     added = 0
     if router in {"auto", "tscircuit"} and bridge_ok:
         outcome = invoke_router(payload, net_names, timeout_s=timeout_s)
         result = outcome.result
         if outcome.result.ok and outcome.traces:
+            if project.pcb_path.read_bytes() != sync_bytes:
+                return concurrent_response("tscircuit")
             root_node[:] = [node for node in root_node if not (isinstance(node, list) and node and node[0] in {"segment", "via"})]
             traces, vias = _offset_route_geometry(outcome.traces, outcome.vias, x0, y0)
             added = apply_traces(root_node, traces, vias)
@@ -895,6 +923,8 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
         if freerouting_result.ok or router == "freerouting" or result is None:
             result = freerouting_result
             if freerouting_result.ok and routed_bytes is not None:
+                if project.pcb_path.read_bytes() != sync_bytes:
+                    return concurrent_response("freerouting")
                 project.pcb_path.write_bytes(routed_bytes)
                 parsed_routed = parse_file(project.pcb_path)
                 added = sum(
@@ -920,13 +950,5 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
         "segments_and_vias": added,
         "zones_refilled": filled,
         "messages": messages,
-        "sync": {
-            "inserted": sync_result.inserted,
-            "replaced": sync_result.replaced,
-            "updated_pads": sync_result.updated_pads,
-            "updated_properties": sync_result.updated_properties,
-            "assigned_pads": sync_result.assigned_pads,
-            "renamed_nets": sync_result.renamed_nets,
-            "skipped_no_footprint": sync_result.skipped_no_footprint,
-        },
+        "sync": _sync_result_payload(sync_result),
     }
