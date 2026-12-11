@@ -99,6 +99,24 @@ async function main() {
     const traceClearedCanvas = await viewerShot.screenshot();
     check("copper click net clears", traceClearedCanvas.equals(baselineCanvas), "trace overlay remained after Escape");
 
+    const crossingPick = await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      const segments = Array.from(viewer.board.items()).filter((candidate) => candidate.netname && candidate.start && candidate.end && !candidate.mid);
+      const target = segments[0];
+      const overlapping = segments.find((candidate) => candidate !== target && candidate.netname !== target.netname);
+      const point = {
+        x: (target.start.x + target.end.x) / 2,
+        y: (target.start.y + target.end.y) / 2,
+      };
+      viewer.on_pick(point, [{ bbox: { context: overlapping } }, { bbox: { context: target } }]);
+      return { expected: target.netname, overlapping: overlapping.netname };
+    });
+    await page.waitForTimeout(700);
+    const crossingNetText = await page.locator('[data-testid="net-find-result"] strong').textContent();
+    check("overlapping trace pick uses geometry", crossingNetText === `Net ${crossingPick.expected}`, `got ${crossingNetText}, expected Net ${crossingPick.expected} rather than ${crossingPick.overlapping}`);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+
     const legacyNumberedItems = await page.evaluate(() => {
       const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
       let count = 0;
