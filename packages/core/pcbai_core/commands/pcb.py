@@ -139,15 +139,30 @@ def _normalize_semantic_pcb_nodes(node: list[Node]) -> None:
             pass
 
 
-def _pcb_semantic_sha256(path: Path) -> str:
+def _parse_pcb_for_hash(path: Path) -> list[Node]:
     try:
-        parsed = parse_file(path)
+        return parse_file(path)
     except Exception as exc:
-        raise CommandError(f"cannot parse PCB before zone refill undo: {exc}") from exc
+        raise CommandError(f"cannot parse PCB before undo state comparison: {exc}") from exc
+
+
+def _pcb_unnormalized_semantic_sha256(path: Path) -> str:
+    return hashlib.sha256(dumps(_parse_pcb_for_hash(path)).encode("utf-8")).hexdigest()
+
+
+def _pcb_semantic_sha256(path: Path) -> str:
+    parsed = _parse_pcb_for_hash(path)
     for root in parsed:
         if isinstance(root, list):
             _normalize_semantic_pcb_nodes(root)
     return hashlib.sha256(dumps(parsed).encode("utf-8")).hexdigest()
+
+
+def _pcb_semantic_hash_matches(path: Path, expected: str) -> bool:
+    # Journals written before numeric/zero-rotation canonicalization stored the
+    # same key for the unnormalized parse digest. Accept both representations;
+    # a real geometric or connectivity edit changes both digests.
+    return expected in {_pcb_semantic_sha256(path), _pcb_unnormalized_semantic_sha256(path)}
 
 
 class RefillZonesCommand(BaseCommand):
@@ -196,7 +211,7 @@ class RefillZonesCommand(BaseCommand):
             post_hash = self.inverse.get("post_pcb_semantic_sha256")
             legacy_post_hash = self.inverse.get("post_pcb_sha256")
             if isinstance(post_hash, str):
-                changed = _pcb_semantic_sha256(project.pcb_path) != post_hash
+                changed = not _pcb_semantic_hash_matches(project.pcb_path, post_hash)
             elif isinstance(legacy_post_hash, str):
                 changed = hashlib.sha256(project.pcb_path.read_bytes()).hexdigest() != legacy_post_hash
             else:
@@ -889,7 +904,7 @@ class SyncPcbCommand(BaseCommand):
             post_hash = self.inverse.get("post_pcb_semantic_sha256")
             if not isinstance(post_hash, str):
                 raise CommandError("sync inverse cannot verify the post-sync PCB state; refusing undo")
-            if _pcb_semantic_sha256(project.pcb_path) != post_hash:
+            if not _pcb_semantic_hash_matches(project.pcb_path, post_hash):
                 raise CommandError("PCB changed since sync; refusing undo because byte-exact restoration would discard later unjournaled edits")
         project.pcb_path.write_bytes(base64.b64decode(str(self.inverse["pcb_bytes_b64"])))
 
