@@ -4,28 +4,20 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 
-def pcbnew_python_executable() -> str:
-    """Return the Python command used for GPL KiCad scripting subprocesses.
-
-    A PyInstaller sidecar cannot reuse ``sys.executable`` for ``python -c``:
-    that path is the API server executable, not a general Python interpreter.
-    Desktop users can override detection with ``PCBAI_KICAD_PYTHON`` when
-    their KiCad installation lays Python out differently.
-    """
-    configured = os.environ.get("PCBAI_KICAD_PYTHON")
-    if configured:
-        return configured
-    if not getattr(sys, "frozen", False):
-        return sys.executable
-
+def _candidate_commands() -> list[str]:
     candidates: list[str] = []
+    if not getattr(sys, "frozen", False):
+        candidates.append(sys.executable)
     if sys.platform == "darwin":
         candidates.extend([
             "/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3",
+            "/usr/bin/python3",
             "python3",
         ])
     elif sys.platform == "win32":
@@ -35,14 +27,54 @@ def pcbnew_python_executable() -> str:
             candidates.extend(str(path) for path in sorted(kicad_root.glob("*/bin/python.exe"), reverse=True))
         candidates.append("python")
     else:
-        candidates.extend(["python3", "python"])
+        candidates.extend(["/usr/bin/python3", "python3", "python"])
+    return candidates
 
-    for candidate in candidates:
-        if os.sep in candidate or (os.altsep and os.altsep in candidate):
-            if Path(candidate).exists():
-                return candidate
-        elif shutil.which(candidate):
-            resolved = shutil.which(candidate)
-            if resolved:
-                return resolved
-    return candidates[-1] if candidates else "python3"
+
+def _resolve_command(candidate: str) -> str | None:
+    if os.sep in candidate or (os.altsep and os.altsep in candidate):
+        return candidate if Path(candidate).exists() else None
+    return shutil.which(candidate)
+
+
+def _has_pcbnew(command: str) -> bool:
+    try:
+        return subprocess.run(
+            [command, "-c", "import pcbnew"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=8,
+            check=False,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+@lru_cache(maxsize=1)
+def _detect_pcbnew_python() -> str:
+    """Return the Python command used for GPL KiCad scripting subprocesses.
+
+    A PyInstaller sidecar cannot reuse ``sys.executable`` for ``python -c``:
+    that path is the API server executable, not a general Python interpreter.
+    PATH may also put an unrelated custom Python first, so candidates are
+    probed for the external ``pcbnew`` bindings before selection. Desktop users
+    can override detection with ``PCBAI_KICAD_PYTHON`` when their KiCad
+    installation lays Python out differently.
+    """
+    resolved: list[str] = []
+    for candidate in _candidate_commands():
+        command = _resolve_command(candidate)
+        if command and command not in resolved:
+            resolved.append(command)
+    for command in resolved:
+        if _has_pcbnew(command):
+            return command
+    return resolved[0] if resolved else "python3"
+
+
+def pcbnew_python_executable() -> str:
+    configured = os.environ.get("PCBAI_KICAD_PYTHON")
+    if configured:
+        return configured
+    return _detect_pcbnew_python()
