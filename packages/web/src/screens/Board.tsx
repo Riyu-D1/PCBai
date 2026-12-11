@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useProject } from "../App";
+import { useWorkspaceSelection } from "../workspaceSelection";
 import { api } from "../api/client";
 import type { DesignGraph } from "../api/types";
 import KiCanvasEmbed from "../components/KiCanvasEmbed";
@@ -13,6 +14,7 @@ type BoardCommand = { type: string; params: Record<string, unknown> };
 
 export default function Board() {
   const project = useProject();
+  const workspaceSelection = useWorkspaceSelection();
   const eventVersion = useProjectEvents(project);
   const [searchParams] = useSearchParams();
   const graphRef = useRef<DesignGraph | null>(null);
@@ -43,6 +45,17 @@ export default function Board() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, selectedRef]);
 
+  useEffect(() => {
+    const sharedRef = workspaceSelection.selection.ref;
+    if (sharedRef && sharedRef !== selectedRef) {
+      void selectFootprint(sharedRef);
+    } else if (!sharedRef && selectedRef) {
+      setSelectedRef(null);
+      populatePlacement(null, graphRef.current);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceSelection.selection.ref]);
+
   if (!project) return null;
 
   function populatePlacement(ref: string | null, graph: DesignGraph | null) {
@@ -57,6 +70,7 @@ export default function Board() {
   async function selectFootprint(ref: string | null) {
     const version = ++selectionVersionRef.current;
     setSelectedRef(ref);
+    workspaceSelection.selectComponent(ref);
     populatePlacement(ref, graphRef.current);
     if (!ref || graphRef.current?.placements[ref] || !project) return;
     try {
@@ -188,13 +202,14 @@ export default function Board() {
               const placements = Object.values(graph.placements).sort((a, b) => a.ref.localeCompare(b.ref));
               const selected = selectedRef ? graph.placements[selectedRef] : undefined;
               const requestedNet = searchParams.get("net");
-              const net = requestedNet ? graph.nets[requestedNet] : undefined;
+              const effectiveNet = workspaceSelection.selection.net ?? requestedNet;
+              const net = effectiveNet ? graph.nets[effectiveNet] : undefined;
               return (
                 <div>
                   <OpenInKiCad kind="board" />
-                  {requestedNet && (
+                  {effectiveNet && (
                     <div className="card" data-testid="net-find-result">
-                      <strong>Net {requestedNet}</strong>
+                      <strong>Net {effectiveNet}</strong>
                       {net ? <p className="muted">{net.pins.length} pins: {net.pins.slice(0, 10).map((pin) => `${pin.component_ref}.${pin.number}`).join(", ")}{net.pins.length > 10 ? "…" : ""}</p> : <p className="muted">No exact net match in the design graph.</p>}
                     </div>
                   )}

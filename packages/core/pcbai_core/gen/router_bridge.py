@@ -146,20 +146,15 @@ class BridgeOutcome:
     vias: list[dict[str, object]] = field(default_factory=list)
 
 
-def run_router(
-    design: ExpandedDesign,
-    placements: dict[str, Placement],
-    width: float,
-    height: float,
-    timeout_s: int = 120,
-    max_steps: int = 1000000,
-) -> BridgeOutcome:
+def invoke_router(payload: dict[str, object], net_names: list[str], timeout_s: int = 120) -> BridgeOutcome:
+    """Run the router bridge for an already serialized board."""
+
     def unavailable(message: str) -> BridgeOutcome:
         return BridgeOutcome(
             RouterResult(
                 ok=False,
                 router="tscircuit",
-                unrouted_nets=sorted(design.nets.keys()),
+                unrouted_nets=net_names,
                 message=message,
             )
         )
@@ -168,8 +163,6 @@ def run_router(
     if not ok:
         return unavailable(f"router unavailable: {reason}; board left as unrouted ratsnest")
     entry = bridge_dir() / "index.js"
-    payload = build_route_input(design, placements, width, height)
-    payload["max_steps"] = max_steps
     try:
         proc = subprocess.run(
             [node_executable() or "node", str(entry)],
@@ -206,3 +199,16 @@ def run_router(
         traces,
         vias,
     )
+
+
+def run_router(
+    design: ExpandedDesign,
+    placements: dict[str, Placement],
+    width: float,
+    height: float,
+    timeout_s: int = 120,
+    max_steps: int = 1000000,
+) -> BridgeOutcome:
+    payload = build_route_input(design, placements, width, height)
+    payload["max_steps"] = max_steps
+    return invoke_router(payload, sorted(design.nets.keys()), timeout_s=timeout_s)

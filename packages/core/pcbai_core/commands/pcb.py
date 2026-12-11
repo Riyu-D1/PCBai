@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import base64
-import contextlib
 import hashlib
 from pathlib import Path
 from typing import Any
 
+from ..gen.flip import flip_footprint_node_in_place, zone_coordinate_nodes
 from ..gen.symbols import rotate_kicad_point
 from ..kicad.project import open_project, position
-from ..kicad.sexpr import Node, children, dumps, first_child, parse_file, write_file
+from ..kicad.sexpr import Node, SAtom, children, dumps, first_child, parse_file, write_file
 from .base import (
     BaseCommand,
     CommandError,
@@ -65,27 +65,10 @@ def _inverse_rotate_kicad_point(x: float, y: float, rotation_deg: float) -> tupl
     return (x * c - y * s, x * s + y * c)
 
 
-def _zone_coordinate_nodes(zone: list[Node]) -> list[list[Node]]:
-    """Return coordinate nodes in zone outlines and saved filled copper."""
-    nodes: list[list[Node]] = []
-
-    def walk(item: list[Node], inside_geometry: bool) -> None:
-        for child in item:
-            if not isinstance(child, list):
-                continue
-            name = str(child[0]) if child else ""
-            if inside_geometry and name in {"xy", "start", "mid", "end"} and len(child) >= 3:
-                nodes.append(child)
-            walk(child, inside_geometry or name in {"polygon", "filled_polygon"})
-
-    walk(zone, False)
-    return nodes
-
-
 def _embedded_zone_coordinate_nodes(fp: list[Node]) -> list[list[Node]]:
     nodes: list[list[Node]] = []
     for zone in children(fp, "zone"):
-        nodes.extend(_zone_coordinate_nodes(zone))
+        nodes.extend(zone_coordinate_nodes(zone))
     return nodes
 
 
@@ -134,12 +117,52 @@ def _rotate_pads(fp: list[Node], rotation_delta: float) -> None:
             pad_at.append(text)
 
 
-def _pcb_semantic_sha256(path: Path) -> str:
+def _normalize_semantic_pcb_nodes(node: list[Node]) -> None:
+    """Canonicalize numeric spelling and omitted zero rotation for undo comparison."""
+    import math
+
+    for index, item in enumerate(node):
+        if isinstance(item, list):
+            _normalize_semantic_pcb_nodes(item)
+        elif isinstance(item, SAtom) and not getattr(item, "quoted", False):
+            try:
+                value = float(str(item))
+            except ValueError:
+                continue
+            if math.isfinite(value):
+                node[index] = num(value)
+    if node and str(node[0]) == "at" and len(node) == 4:
+        try:
+            if float(str(node[3])) == 0.0:
+                node.pop()
+        except (TypeError, ValueError):
+            pass
+
+
+def _parse_pcb_for_hash(path: Path) -> list[Node]:
     try:
-        parsed = parse_file(path)
+        return parse_file(path)
     except Exception as exc:
-        raise CommandError(f"cannot parse PCB before zone refill undo: {exc}") from exc
+        raise CommandError(f"cannot parse PCB before undo state comparison: {exc}") from exc
+
+
+def _pcb_unnormalized_semantic_sha256(path: Path) -> str:
+    return hashlib.sha256(dumps(_parse_pcb_for_hash(path)).encode("utf-8")).hexdigest()
+
+
+def _pcb_semantic_sha256(path: Path) -> str:
+    parsed = _parse_pcb_for_hash(path)
+    for root in parsed:
+        if isinstance(root, list):
+            _normalize_semantic_pcb_nodes(root)
     return hashlib.sha256(dumps(parsed).encode("utf-8")).hexdigest()
+
+
+def _pcb_semantic_hash_matches(path: Path, expected: str) -> bool:
+    # Journals written before numeric/zero-rotation canonicalization stored the
+    # same key for the unnormalized parse digest. Accept both representations;
+    # a real geometric or connectivity edit changes both digests.
+    return expected in {_pcb_semantic_sha256(path), _pcb_unnormalized_semantic_sha256(path)}
 
 
 class RefillZonesCommand(BaseCommand):
@@ -188,7 +211,7 @@ class RefillZonesCommand(BaseCommand):
             post_hash = self.inverse.get("post_pcb_semantic_sha256")
             legacy_post_hash = self.inverse.get("post_pcb_sha256")
             if isinstance(post_hash, str):
-                changed = _pcb_semantic_sha256(project.pcb_path) != post_hash
+                changed = not _pcb_semantic_hash_matches(project.pcb_path, post_hash)
             elif isinstance(legacy_post_hash, str):
                 changed = hashlib.sha256(project.pcb_path.read_bytes()).hexdigest() != legacy_post_hash
             else:
@@ -430,96 +453,6 @@ class RotateFootprintCommand(BaseCommand):
         return cmd
 
 
-def _swap_layer_token(token: str) -> str:
-    if token.startswith("F."):
-        return "B." + token[2:]
-    if token.startswith("B."):
-        return "F." + token[2:]
-    return token
-
-
-def _flip_node_in_place(fp: list[Node]) -> None:
-    """Flip a footprint using KiCad's left/right board-axis semantics.
-
-    KiCad 10.0.8 was used as the oracle on the ESP32-S3 footprint: the
-    footprint origin stays fixed, root rotation becomes ``180 - rotation``,
-    footprint-local x/y positions keep x and negate y, pad angles become
-    ``180 - angle``, text/property angles are negated, and absolute footprint
-    zone points mirror in board X around the footprint origin.
-    """
-
-    root_at = first_child(fp, "at")
-    origin_x = 0.0
-    old_rotation = 0.0
-    if root_at is not None:
-        with contextlib.suppress(TypeError, ValueError):
-            origin_x = float(str(root_at[1]))
-        if len(root_at) > 3:
-            with contextlib.suppress(TypeError, ValueError):
-                old_rotation = float(str(root_at[3]))
-    if root_at is not None:
-        new_rotation = (180.0 - old_rotation) % 360.0
-        while len(root_at) > 3:
-            root_at.pop()
-        if new_rotation:
-            root_at.append(num(new_rotation))
-
-    def mirror_zone_xy(zone: list[Node]) -> None:
-        for item in _zone_coordinate_nodes(zone):
-            with contextlib.suppress(TypeError, ValueError):
-                item[1] = num(2 * origin_x - float(str(item[1])))
-
-    def walk(node: list[Node], is_root: bool, parent_head: str) -> None:
-        for item in node:
-            if not isinstance(item, list):
-                continue
-            head = str(item[0]) if item and isinstance(item[0], str) else ""
-            if head == "zone":
-                mirror_zone_xy(item)
-            if head == "layer" and len(item) >= 2 and isinstance(item[1], str):
-                item[1] = q(_swap_layer_token(str(item[1])))
-            elif head == "layers":
-                for i in range(1, len(item)):
-                    if isinstance(item[i], str):
-                        item[i] = q(_swap_layer_token(str(item[i])))
-            elif head == "at" and not is_root and len(item) >= 3:
-                with contextlib.suppress(TypeError, ValueError):
-                    item[2] = num(-float(str(item[2])))
-                if parent_head == "pad":
-                    angle = 0.0
-                    if len(item) > 3:
-                        with contextlib.suppress(TypeError, ValueError):
-                            angle = float(str(item[3]))
-                        while len(item) > 3:
-                            item.pop()
-                    flipped_angle = (180.0 - angle) % 360.0
-                    if flipped_angle:
-                        item.append(num(flipped_angle))
-                elif len(item) > 3:
-                    with contextlib.suppress(TypeError, ValueError):
-                        angle = float(str(item[3]))
-                        item[3] = num((360.0 - angle) % 360.0)
-            elif head in {"xy", "start", "end", "center", "mid"} and head != "zone" and len(item) >= 3:
-                # Footprint-local graphic coordinates mirror in local Y. Zone
-                # xy nodes are excluded because they are absolute board points.
-                zone_ancestor = parent_head == "zone"
-                if not zone_ancestor:
-                    with contextlib.suppress(TypeError, ValueError):
-                        item[2] = num(-float(str(item[2])))
-            if head != "zone":
-                walk(item, False, head)
-            else:
-                # Layers inside the zone still swap F/B even though geometric
-                # xy coordinates use the absolute-board mirror above.
-                for sub in item:
-                    if isinstance(sub, list) and str(sub[0]) == "layers":
-                        for i in range(1, len(sub)):
-                            if isinstance(sub[i], str):
-                                sub[i] = q(_swap_layer_token(str(sub[i])))
-
-    walk(fp, True, "")
-
-
 class FlipFootprintCommand(BaseCommand):
     """Flip a footprint to the opposite board side."""
 
@@ -555,7 +488,7 @@ class FlipFootprintCommand(BaseCommand):
             self.inverse = self.compute_inverse(root)
         project, parsed, root_node = _load_pcb(root)
         fp = require_footprint(root_node, self.ref)
-        _flip_node_in_place(fp)
+        flip_footprint_node_in_place(fp)
         write_file(project.pcb_path, parsed)
 
     def apply_inverse(self, root: Path) -> None:
@@ -937,5 +870,101 @@ class AddViaCommand(BaseCommand):
             drill=float(params.get("drill", 0.4)),
             layers=params.get("layers"),
         )
+        cmd.inverse = inverse
+        return cmd
+
+
+class SyncPcbCommand(BaseCommand):
+    """Synchronize schematic connectivity into the PCB, optionally rerouting it.
+
+    The full pre-sync PCB is stored because this command can insert footprints,
+    rewrite pad nets, replace copper, and refill zones in one operation.
+    """
+
+    type = "sync_pcb"
+
+    def __init__(self, route: bool = True, router: str = "auto") -> None:
+        super().__init__()
+        self.route = route
+        self.router = router
+        self.result: dict[str, Any] | None = None
+
+    def params(self) -> dict[str, Any]:
+        return {"route": self.route, "router": self.router}
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        project, _parsed, _root_node = _load_pcb(root)
+        return {"pcb_bytes_b64": base64.b64encode(project.pcb_path.read_bytes()).decode("ascii")}
+
+    def _restore_inverse(self, root: Path, require_unchanged: bool = False) -> None:
+        if self.inverse is None or not isinstance(self.inverse.get("pcb_bytes_b64"), str):
+            raise CommandError("sync command has no recorded PCB inverse")
+        project, _parsed, _root_node = _load_pcb(root)
+        if require_unchanged:
+            post_hash = self.inverse.get("post_pcb_semantic_sha256")
+            if not isinstance(post_hash, str):
+                raise CommandError("sync inverse cannot verify the post-sync PCB state; refusing undo")
+            if not _pcb_semantic_hash_matches(project.pcb_path, post_hash):
+                raise CommandError("PCB changed since sync; refusing undo because byte-exact restoration would discard later unjournaled edits")
+        project.pcb_path.write_bytes(base64.b64decode(str(self.inverse["pcb_bytes_b64"])))
+
+    def apply(self, root: Path) -> None:
+        if self.router not in {"auto", "tscircuit", "freerouting"}:
+            raise CommandError("router must be auto, tscircuit, or freerouting")
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        project, _parsed, _root_node = _load_pcb(root)
+        routed_sync_started = False
+        try:
+            from ..pcb_sync import (
+                PcbSyncExternalChangeError,
+                PcbSyncRouteError,
+                _route_synchronized_project,
+                sync_project_pcb,
+            )
+
+            if self.route:
+                routed_sync_started = True
+                self.result, sync_result = _route_synchronized_project(project, router=self.router)
+                if self.inverse is not None:
+                    self.inverse["pcb_bytes_b64"] = base64.b64encode(sync_result.input_bytes).decode("ascii")
+            else:
+                result = sync_project_pcb(project)
+                if self.inverse is not None:
+                    self.inverse["pcb_bytes_b64"] = base64.b64encode(result.input_bytes).decode("ascii")
+                self.result = {
+                    "ok": True,
+                    "sync": {
+                        "inserted": result.inserted,
+                        "replaced": result.replaced,
+                        "updated_pads": result.updated_pads,
+                        "updated_properties": result.updated_properties,
+                        "assigned_pads": result.assigned_pads,
+                        "renamed_nets": result.renamed_nets,
+                        "skipped_no_footprint": result.skipped_no_footprint,
+                    },
+                }
+            if self.inverse is not None:
+                self.inverse["post_pcb_semantic_sha256"] = _pcb_semantic_sha256(project.pcb_path)
+        except (PcbSyncExternalChangeError, PcbSyncRouteError):
+            # These errors are raised only after the current file has been
+            # preserved or rolled back to the exact input PCBai parsed.
+            # Restoring the earlier inverse here would erase a KiCad save that
+            # was legitimately included in that input.
+            raise
+        except BaseException:
+            # Once routed sync starts, that layer owns rollback/preservation:
+            # it knows the exact synchronized input bytes, while the inverse
+            # here may predate a KiCad save included in that input.
+            if not routed_sync_started:
+                self._restore_inverse(root)
+            raise
+
+    def apply_inverse(self, root: Path) -> None:
+        self._restore_inverse(root, require_unchanged=True)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SyncPcbCommand:
+        cmd = cls(route=bool(params.get("route", True)), router=str(params.get("router", "auto")))
         cmd.inverse = inverse
         return cmd

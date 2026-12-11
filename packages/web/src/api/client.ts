@@ -196,7 +196,7 @@ export const api = {
   getJournal: (name: string) =>
     request<JournalEntry[]>(`/projects/${encodeURIComponent(name)}/journal`),
   getPlan: (name: string) =>
-    request<{ path: string; markdown: string }>(
+    request<{ path: string; markdown: string | null }>(
       `/projects/${encodeURIComponent(name)}/plan`,
     ),
   getAgents: (name: string) =>
@@ -215,7 +215,7 @@ export const api = {
     commands: Array<{ type: string; params: Record<string, unknown> }>,
     actor = "human",
   ) =>
-    request<{ applied: number; entries: JournalEntry[] }>(
+    request<{ applied: number; entries: JournalEntry[]; results?: Array<Record<string, unknown> | null> }>(
       `/projects/${encodeURIComponent(name)}/commands`,
       { method: "POST", body: JSON.stringify({ commands, actor }) },
     ),
@@ -255,7 +255,7 @@ export const api = {
       source_blocks: string[];
     }>>(`/projects/${encodeURIComponent(name)}/library/components`),
   addLcscComponent: (name: string, payload: { ref: string; lcsc: string; value?: string; x?: number; y?: number }) =>
-    request<{ ref: string; lcsc: string; lib_id: string; footprint: string; imported: boolean; note: string }>(
+    request<{ ref: string; lcsc: string; lib_id: string; footprint: string; imported: boolean; note: string; router?: { ok?: unknown; unrouted_nets?: unknown } }>(
       `/projects/${encodeURIComponent(name)}/components/add-lcsc`,
       { method: "POST", body: JSON.stringify(payload) },
     ),

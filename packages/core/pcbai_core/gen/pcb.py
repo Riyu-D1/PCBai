@@ -17,8 +17,15 @@ from typing import cast
 from ..kicad.sexpr import Node, SAtom, children, first_child, node_name
 from .blocks import GenComponent
 from .expand import ExpandedDesign
+from .flip import flip_footprint_node_in_place
 from .schematic import B, Q
-from .symbols import FootprintInfo, load_footprint, load_library, rotate_kicad_point
+from .symbols import (
+    FootprintInfo,
+    load_footprint,
+    load_library,
+    rotate_kicad_point,
+    transform_footprint_local_point,
+)
 
 
 def _uuid() -> str:
@@ -968,10 +975,30 @@ def embed_footprint(
     fields: dict[str, str] | None = None,
     reference_label: ReferenceLabel | None = None,
     dnp: bool = False,
+    footprint_info: FootprintInfo | None = None,
 ) -> list[Node]:
-    fp = load_footprint(footprint_name.split(":")[-1])
+    fp = footprint_info or load_footprint(footprint_name.split(":")[-1])
     node = deepcopy(fp.node)
     out: list[Node] = ["footprint", Q(footprint_name)]
+    requested_side = placement.side
+    if requested_side != "Top":
+        # Build the equivalent top-side footprint, then apply the same
+        # oracle-tested geometric flip as KiCad. The pre-flip centre is chosen
+        # so the flipped footprint origin lands at the correct bottom-side
+        # transform of the library bounding-box centre.
+        bottom_rotation = placement.rotation
+        top_rotation = (180.0 - bottom_rotation) % 360.0
+        bottom_cx, bottom_cy = transform_footprint_local_point(fp.center_x, fp.center_y, bottom_rotation, "Bottom")
+        origin_x_for_bottom = placement.x - bottom_cx
+        origin_y_for_bottom = placement.y - bottom_cy
+        top_cx, top_cy = rotate_kicad_point(fp.center_x, fp.center_y, top_rotation)
+        placement = Placement(
+            ref=placement.ref,
+            x=origin_x_for_bottom + top_cx,
+            y=origin_y_for_bottom + top_cy,
+            rotation=top_rotation,
+            side="Top",
+        )
 
     # `placement` is the desired centre of the footprint bounding box. KiCad's
     # `at` is the footprint origin, which is pin 1 for many connectors.
@@ -1108,6 +1135,8 @@ def embed_footprint(
     out.append(["sheetname", Q("/")])
     out.append(["sheetfile", Q(sheetfile)])
     out.append(["embedded_fonts", B("no")])
+    if requested_side != "Top":
+        flip_footprint_node_in_place(out)
     return out
 
 

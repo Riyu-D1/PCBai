@@ -459,6 +459,7 @@ def command_classes() -> dict[str, type[BaseCommand]]:
         RefillZonesCommand,
         RotateFootprintCommand,
         SetOutlineCommand,
+        SyncPcbCommand,
     )
     from .pcb import RouteNetCommand as ImplementedRouteNetCommand
 
@@ -484,6 +485,7 @@ def command_classes() -> dict[str, type[BaseCommand]]:
         AddViaCommand,
         ImplementedRouteNetCommand,
         RefillZonesCommand,
+        SyncPcbCommand,
         ImplementedImportLcscLibraryCommand,
         GenerateProjectCommand,
     ]
