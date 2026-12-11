@@ -17,8 +17,10 @@ from pcbai_core.gen import generate
 from pcbai_core.graph.build import load_graph
 from pcbai_core.kicad.project import footprint_reference, open_project, pcb_footprints, position
 from pcbai_core.kicad.sexpr import SAtom, children, first_child, parse_file, write_file
+from pcbai_core.models import DesignGraph, Net, Pin
 from pcbai_core.pcb_sync import (
     _sheet_link_for_footprint,
+    compute_safe_net_renames,
     pin_net_assignments,
     resolve_pcb_assignments,
     sync_project_pcb,
@@ -50,6 +52,34 @@ def pad_net(fp, number: str) -> str | None:
 
 def test_pin_assignment_preserves_kicad_netlist_spelling() -> None:
     assert pin_net_assignments({"/Sheet/mcu_PA0": {("U1", "1")}}) == {("U1", "1"): "/Sheet/mcu_PA0"}
+
+
+def test_compute_net_renames_translates_reannotated_references() -> None:
+    graph = DesignGraph(nets={"usb_cc1_old": Net(name="usb_cc1_old", pins=[Pin(component_ref="R1", number="1"), Pin(component_ref="C1", number="1")])})
+    assignments = {("R2", "1"): "usb_CC1", ("C1", "1"): "usb_CC1"}
+
+    renames = compute_safe_net_renames(graph, assignments, {"R1": "R2"})
+
+    assert renames == {"usb_cc1_old": "usb_CC1"}
+
+
+def test_compute_net_renames_supports_simultaneous_anonymous_swap() -> None:
+    graph = DesignGraph(
+        nets={
+            "Net-(R1-1)": Net(name="Net-(R1-1)", pins=[Pin(component_ref="R1", number="1"), Pin(component_ref="C1", number="1")]),
+            "Net-(R2-1)": Net(name="Net-(R2-1)", pins=[Pin(component_ref="R2", number="1"), Pin(component_ref="C2", number="1")]),
+        }
+    )
+    assignments = {
+        ("R1", "1"): "Net-(R1-1)",
+        ("C2", "1"): "Net-(R1-1)",
+        ("R2", "1"): "Net-(R2-1)",
+        ("C1", "1"): "Net-(R2-1)",
+    }
+
+    renames = compute_safe_net_renames(graph, assignments, {"R1": "R2", "R2": "R1"})
+
+    assert renames == {"Net-(R1-1)": "Net-(R2-1)", "Net-(R2-1)": "Net-(R1-1)"}
 
 
 def test_resolve_assignments_preserves_meaningful_generated_net_names() -> None:
