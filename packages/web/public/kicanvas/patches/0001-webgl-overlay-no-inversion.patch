@@ -1,0 +1,28 @@
+diff --git a/src/graphics/webgl/renderer.ts b/src/graphics/webgl/renderer.ts
+index e18824a..31f8478 100644
+--- a/src/graphics/webgl/renderer.ts
++++ b/src/graphics/webgl/renderer.ts
+@@ -214,18 +214,17 @@ class WebGL2RenderLayer extends RenderLayer {
+     }
+ 
+     render(transform: Matrix3, depth: number, global_alpha = 1) {
+-        const gl = this.renderer.gl!;
+         const total_transform =
+             this.renderer.projection_matrix.multiply(transform);
+ 
+         if (this.composite_operation != "source-over") {
+-            gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
++            // Canvas2D's overlay mode is conditional on the destination color
++            // and cannot be represented with WebGL's fixed-function blending.
++            // The previous approximation inverted colors instead. Use a
++            // translucent source-over highlight as the portable approximation.
++            global_alpha *= 0.35;
+         }
+ 
+         this.geometry.render(total_transform, depth, global_alpha);
+-
+-        if (this.composite_operation != "source-over") {
+-            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+-        }
+     }
+ }

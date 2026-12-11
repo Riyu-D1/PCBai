@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "validate:viewer-interactions": "node scripts/validate-viewer-interactions.mjs",
+    "validate:kicanvas-overlay": "node scripts/validate-kicanvas-overlay.mjs",
     "lint": "eslint src --max-warnings 0"
   },
   "dependencies": {
