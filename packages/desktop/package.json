@@ -1,0 +1,100 @@
+{
+  "name": "@pcbai/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PCBai Electron desktop shell",
+  "main": "main.cjs",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "prepare": "node scripts/prepare-renderer.mjs",
+    "dist": "node scripts/prepare-renderer.mjs && electron-builder --publish never",
+    "smoke": "node scripts/smoke-main.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "dev.pcbai.app",
+    "productName": "PCBai",
+    "copyright": "Copyright \u00a9 2026 PCBai contributors",
+    "asar": true,
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "sidecar",
+        "to": "sidecar"
+      },
+      {
+        "from": "../../rules",
+        "to": "pcbai-resources/rules"
+      },
+      {
+        "from": "../router-bridge",
+        "to": "pcbai-resources/packages/router-bridge"
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "kicad_pro",
+        "name": "KiCad Project",
+        "role": "Viewer"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "hardenedRuntime": false,
+      "identity": null,
+      "icon": "build/icon.png"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "sign": null,
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Development",
+      "maintainer": "PCBai contributors <riyanshdiwan@gmail.com>",
+      "executableName": "pcbai",
+      "icon": "build/icon.png"
+    },
+    "publish": null,
+    "artifactName": "${productName}-${version}-${arch}.${ext}"
+  },
+  "homepage": "https://github.com/Riyu-D1/PCBai",
+  "author": {
+    "name": "PCBai contributors",
+    "email": "riyanshdiwan@gmail.com"
+  }
+}

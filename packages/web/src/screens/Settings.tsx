@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { api } from "../api/client";
+import { useEffect, useState } from "react";
+import { api, desktopBridge } from "../api/client";
 import { Async } from "../components/states";
 import { Button } from "../ui/Button";
 import { Card, CardHeader } from "../ui/Card";
+import { Input } from "../ui/controls";
 import { formatDateTime } from "../ui/format";
 import { PageHeader } from "../ui/PageHeader";
 import { Pill, statusTone } from "../ui/Pill";
@@ -16,6 +17,48 @@ export default function Settings() {
   const [reload, setReload] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [llmBaseUrl, setLlmBaseUrl] = useState("");
+  const [llmModel, setLlmModel] = useState("");
+  const [llmKey, setLlmKey] = useState("");
+  const [desktopLlm, setDesktopLlm] = useState<{ configured: boolean; encryptionAvailable: boolean } | null>(null);
+
+  useEffect(() => {
+    const desktop = desktopBridge();
+    if (!desktop?.getLlmSettings) return;
+    void desktop.getLlmSettings().then((settings) => {
+      setLlmBaseUrl(settings.baseUrl);
+      setLlmModel(settings.model);
+      setDesktopLlm({ configured: settings.configured, encryptionAvailable: settings.encryptionAvailable });
+    }).catch(() => setDesktopLlm(null));
+  }, []);
+
+  async function saveDesktopLlm() {
+    const desktop = desktopBridge();
+    if (!desktop?.setLlmSettings) return;
+    setMessage(null);
+    setError(null);
+    try {
+      await desktop.setLlmSettings({ baseUrl: llmBaseUrl, model: llmModel });
+      if (llmKey.trim()) {
+        await desktop.setLlmSecret?.(llmKey.trim());
+        setLlmKey("");
+      }
+      const settings = await desktop.getLlmSettings?.();
+      if (settings) setDesktopLlm({ configured: settings.configured, encryptionAvailable: settings.encryptionAvailable });
+      setMessage("Desktop LLM settings saved. Restart PCBai so the local API sidecar picks them up.");
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "could not save desktop LLM settings");
+    }
+  }
+
+  async function clearDesktopLlmSecret() {
+    const desktop = desktopBridge();
+    if (!desktop?.clearLlmSecret) return;
+    await desktop.clearLlmSecret();
+    const settings = await desktop.getLlmSettings?.();
+    if (settings) setDesktopLlm({ configured: settings.configured, encryptionAvailable: settings.encryptionAvailable });
+    setMessage("Stored LLM API key cleared. Restart PCBai for the change to take effect.");
+  }
 
   async function refreshSnapshot() {
     setRefreshing(true);
@@ -95,6 +138,23 @@ export default function Settings() {
                 <p className="muted">
                   {settings.llm.configured ? `${settings.llm.model ?? "configured model"} through ${settings.llm.base_url}` : "Set PCBAI_LLM_BASE_URL and PCBAI_LLM_API_KEY on the local API server to enable drafting."}
                 </p>
+                {desktopBridge()?.setLlmSettings && (
+                  <div className="desktop-secret-editor">
+                    <p className="muted">
+                      Desktop storage: {desktopLlm?.encryptionAvailable ? "OS-backed encryption available" : "OS-backed encryption unavailable"}; key {desktopLlm?.configured ? "stored" : "not stored"}. The secret is never written into project files.
+                    </p>
+                    <label htmlFor="llm-base-url">Endpoint base URL</label>
+                    <Input id="llm-base-url" value={llmBaseUrl} onChange={(event) => setLlmBaseUrl(event.target.value)} placeholder="https://api.example.com/v1" />
+                    <label htmlFor="llm-model">Model</label>
+                    <Input id="llm-model" value={llmModel} onChange={(event) => setLlmModel(event.target.value)} placeholder="model name" />
+                    <label htmlFor="llm-key">API key</label>
+                    <Input id="llm-key" type="password" value={llmKey} onChange={(event) => setLlmKey(event.target.value)} placeholder={desktopLlm?.configured ? "stored; enter a replacement to rotate" : "not stored"} />
+                    <div className="button-row">
+                      <Button type="button" onClick={saveDesktopLlm} disabled={!desktopLlm?.encryptionAvailable}>Save desktop endpoint</Button>
+                      <Button type="button" variant="ghost" onClick={clearDesktopLlmSecret} disabled={!desktopLlm?.configured}>Clear key</Button>
+                    </div>
+                  </div>
+                )}
               </Card>
             </div>
           </div>
