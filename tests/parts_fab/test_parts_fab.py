@@ -799,6 +799,19 @@ def test_and_joined_distinct_defects_keep_their_own_references():
     assert drill.refs == ["U2"]
 
 
+def test_while_joined_defects_keep_their_own_references():
+    findings = parse_fab_review("Clearance at U1 is too small while drill hole at U2 is undersized.")
+    clearance = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    drill = next(finding for finding in findings if finding.rule == "drill-hole")
+    assert clearance.refs == ["U1"]
+    assert drill.refs == ["U2"]
+
+
+def test_while_joined_same_rule_defects_do_not_collapse():
+    findings = parse_fab_review("Annular ring at U1 pad 1 is too small while annular ring at U1 pad 2 is too small.")
+    assert len([finding for finding in findings if finding.rule == "annular-ring"]) == 2
+
+
 def test_distinct_unreferenced_trace_width_sentences_are_not_merged():
     findings = parse_fab_review(
         "Trace width is below the minimum. Trace width at the inner layer is also below the minimum."

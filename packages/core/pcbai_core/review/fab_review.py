@@ -175,7 +175,7 @@ def _is_non_minimum_width_requirement(sentence: str, start: int, end: int) -> bo
 def _issue_segment(sentence: str, start: int, end: int) -> str:
     left = 0
     right = len(sentence)
-    for separator in re.finditer(r"\.(?=\s|$)|[!?;:]|(?<!\d),(?!\d)|\s+(?:and|or)\s+", sentence, re.I):
+    for separator in re.finditer(r"\.(?=\s|$)|[!?;:]|(?<!\d),(?!\d)|\s+(?:and|or|while|but|whereas)\s+", sentence, re.I):
         if separator.end() <= start:
             left = separator.end()
         elif separator.start() >= end:
@@ -362,7 +362,7 @@ def _affected_by_refs(sentence: str, group_start: int) -> list[str]:
 def _refs_in_group_clause(sentence: str, group_start: int, group_end: int) -> list[str]:
     clause_left = 0
     clause_right = len(sentence)
-    for separator in re.finditer(r"[:,;]|\s+(?:and|or)\s+", sentence):
+    for separator in re.finditer(r"[:,;]|\s+(?:and|or|while|but|whereas)\s+", sentence):
         if separator.group().strip().lower() in {"and", "or"}:
             prefix = sentence[: separator.start()].rstrip()
             suffix = sentence[separator.end() :].lstrip()
