@@ -26,7 +26,7 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
         re.compile(
             r"\bmin(?:imum)?\s+(?:trace|track)(?:\s+width)?\b"
             r"|\b(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b"
-            r"|\b(?:trace|track)\s+width\b(?=\s+(?:at\s+\w+\s+)?(?:is\s+)?(?:(?:too\s+small|below|less\s+than)\b|only\b|(?:\d+(?:\.\d+)?\s*mm\s*,?\s*)+(?:below|less\s+than)\b))",
+            r"|\b(?:trace|track)\s+width\b",
             re.I,
         ),
         Severity.error,
@@ -72,6 +72,24 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
 ]
 
 
+def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
+    prefix = sentence[max(0, start - 12) : start].lower()
+    if re.search(r"\bmin(?:imum)?\s+$", prefix):
+        return True
+    if re.match(r"(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b", sentence[start:], re.I):
+        return True
+
+    tail = sentence[end:]
+    clause_end = len(tail)
+    for separator in re.finditer(r"[.!?;](?=\s|$)|\s+and\s+|\s+or\s+", tail, re.I):
+        clause_end = min(clause_end, separator.start())
+        break
+    clause = tail[:clause_end].lower()
+    return bool(
+        re.search(r"\btoo\s+small\b|\bbelow\b|\bless\s+than\b|\bsmaller\s+than\b|\bunder\b|\bonly\b", clause)
+    )
+
+
 def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabReviewFinding]:
     """Extract deterministic findings; never infer dimensions not present in text.
 
@@ -86,6 +104,8 @@ def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabR
         matches: list[tuple[int, int, int, Severity, str, str]] = []
         for pattern_index, (pattern, severity, rule, action) in enumerate(_PATTERNS):
             for match in pattern.finditer(sentence):
+                if rule == "minimum-trace" and not _is_trace_width_concern(sentence, match.start(), match.end()):
+                    continue
                 matches.append((match.start(), match.end(), pattern_index, severity, rule, action))
         if not matches:
             if re.search(r"\bR\d+\b|\bC\d+\b|\bU\d+\b", sentence):

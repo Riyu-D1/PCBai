@@ -605,6 +605,15 @@ def test_repeated_same_component_defects_are_not_deduplicated():
     assert all(finding.refs == ["U1"] for finding in spacing)
 
 
+def test_explicit_trace_width_defect_phrases_are_found():
+    findings = parse_fab_review("Trace width at U1 pad 14 is too small.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    assert trace.refs == ["U1"]
+
+    findings = parse_fab_review("Trace width is 0.08 mm, which is below our process limit.")
+    assert "minimum-trace" in [finding.rule for finding in findings]
+
+
 def test_real_public_fab_review_cases_parse_expected_rules():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")
