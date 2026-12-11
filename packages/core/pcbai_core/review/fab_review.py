@@ -97,9 +97,13 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
     matched_minimum = bool(re.match(r"min(?:imum)?\s+", matched))
     prefix = sentence[max(0, start - 12) : start].lower()
     prefixed_minimum = bool(re.search(r"\bmin(?:imum)?\s+$", prefix))
+    local_context = _issue_segment(sentence, start, end)
+    prefix_before_match = sentence[:start]
+    if re.match(rf"^\s*{_REF_BODY}\s*:\s*$", prefix_before_match, re.I):
+        local_context = f"{prefix_before_match.strip()} {local_context}"
     if (matched_minimum or prefixed_minimum) and (
-        re.search(rf"\b{_REF_BODY}\b", sentence, re.I)
-        or re.search(r"\b(?:found|measured|actual|detected)\b", sentence, re.I)
+        _extract_refs(local_context)
+        or re.search(r"\b(?:found|measured|actual|detected)\b", local_context, re.I)
     ):
         return True
     if re.match(r"(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b", sentence[start:], re.I):
@@ -369,7 +373,7 @@ def _refs_in_group_clause(sentence: str, left: int, right: int, group_start: int
         )
         backward_reference = re.match(
             rf"\s*{_REF_LIST}"
-            r"\s+(?:is|are|was|were)\s+(?:the\s+)?(?:parts?\s+)?affected\s+by\s+(?:this|that|the)\s+(?:issue|defect|problem)\b",
+            r"\s+(?:is|are|was|were)\s+(?:the\s+)?(?:parts?\s+)?affected\s+by\s+(?:this|that|the)\s+(?:issue|defect|problem)\b(?=\s*[.!?;:,]?\s*$)",
             after_separator,
             re.I,
         )

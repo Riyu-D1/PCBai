@@ -710,6 +710,29 @@ def test_backward_this_issue_reference_is_preserved():
     assert clearance.refs == ["U1", "U2"]
 
 
+def test_trace_width_limit_does_not_borrow_testpoint_from_later_clause():
+    findings = parse_fab_review("Minimum trace width is 0.10 mm; TP1 is affected by an undersized drill.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+    drill = next(finding for finding in findings if finding.rule == "drill-hole")
+    assert drill.refs == ["TP1"]
+
+
+def test_issue_with_new_defect_is_not_a_backward_reference():
+    findings = parse_fab_review("Clearance is too small, U1 is affected by the issue with solder mask expansion.")
+    clearance = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    soldermask = next(finding for finding in findings if finding.rule == "soldermask")
+    assert clearance.refs == []
+    assert soldermask.refs == ["U1"]
+
+
+def test_testpoint_does_not_cross_into_following_defect_clause():
+    findings = parse_fab_review("Clearance at TP1 is too small, U1 is affected by the issue with annular ring damage.")
+    clearance = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    annular = next(finding for finding in findings if finding.rule == "annular-ring")
+    assert clearance.refs == ["TP1"]
+    assert annular.refs == ["U1"]
+
+
 def test_distinct_unreferenced_trace_width_sentences_are_not_merged():
     findings = parse_fab_review(
         "Trace width is below the minimum. Trace width at the inner layer is also below the minimum."
