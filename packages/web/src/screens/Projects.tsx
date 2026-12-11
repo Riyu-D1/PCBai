@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState, type DragEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, desktopBridge } from "../api/client";
 import { Async, EmptyState } from "../components/states";
 import { Button } from "../ui/Button";
@@ -8,6 +8,7 @@ import { Input, Textarea } from "../ui/controls";
 import { basename } from "../ui/format";
 import { PageHeader } from "../ui/PageHeader";
 import { Pill, statusTone } from "../ui/Pill";
+import { clearRecovery, listRecoveries } from "../recovery";
 
 type Starter = { id: string; title: string; description: string; spec: string; blocks: string[] };
 type BlockDoc = { type: string; description: string; ports: string[]; params: Record<string, unknown>; parts: Array<Record<string, unknown>>; warnings: string[] };
@@ -40,6 +41,7 @@ function environmentRow(
 }
 
 export default function Projects() {
+  const navigate = useNavigate();
   const [path, setPath] = useState("");
   const [newPath, setNewPath] = useState("");
   const [intent, setIntent] = useState("");
@@ -54,6 +56,8 @@ export default function Projects() {
   const [starters, setStarters] = useState<Starter[]>([]);
   const [blockDocs, setBlockDocs] = useState<BlockDoc[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
+  const [recoveries, setRecoveries] = useState(() => listRecoveries());
+  const [inspectedRecovery, setInspectedRecovery] = useState<string | null>(null);
 
   useEffect(() => {
     api.getSpecStarters().then(setStarters).catch(() => setStarters([]));
@@ -319,6 +323,7 @@ export default function Projects() {
               <div className="project-list">
                 {projects.map((p) => {
                   const key = p.id ?? p.name;
+                  const recovery = recoveries.find((item) => item.project === key);
                   return (
                     <Card key={key} className="project-card">
                       <Link to={`/project/${encodeURIComponent(key)}/overview`}>
@@ -333,6 +338,31 @@ export default function Projects() {
                         <Pill tone={statusTone(p.gate_status)}>{p.gate_status ? `Gate ${p.gate_status.replace(/_/g, " ")}` : "Gate not run"}</Pill>
                       </div>
                       {p.gate_generated_at && <div className="small-muted">Checked {formatTimestamp(p.gate_generated_at)}</div>}
+                      {recovery && (
+                        <div className="recovery-card" data-testid="recovery-available">
+                          <div className="project-card-meta">
+                            <Pill tone="warning">Recovery available</Pill>
+                            <span>Autosaved {formatTimestamp(recovery.updatedAt)}</span>
+                          </div>
+                          <div className="button-row">
+                            <Button type="button" size="sm" variant="primary" onClick={() => navigate(`/project/${encodeURIComponent(key)}/overview?restoreRecovery=1`)}>Restore</Button>
+                            <Button type="button" size="sm" variant="ghost" onClick={() => setInspectedRecovery(inspectedRecovery === key ? null : key)}>Inspect</Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                if (!window.confirm(`Discard the stored recovery draft for ${p.name}?`)) return;
+                                clearRecovery(key);
+                                setRecoveries(listRecoveries());
+                              }}
+                            >
+                              Discard
+                            </Button>
+                          </div>
+                          {inspectedRecovery === key && <pre className="recovery-detail">{JSON.stringify(recovery.drafts, null, 2)}</pre>}
+                        </div>
+                      )}
                     </Card>
                   );
                 })}

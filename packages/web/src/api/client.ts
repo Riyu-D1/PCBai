@@ -97,6 +97,11 @@ export function logout(): void {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = init?.method?.toUpperCase() ?? "GET";
+  const mutation = method !== "GET";
+  if (mutation) {
+    window.dispatchEvent(new CustomEvent("pcbai:local-mutation", { detail: { path, method, phase: "start", at: Date.now() } }));
+  }
   let res: Response;
   try {
     const token = storedToken();
@@ -119,6 +124,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       // keep statusText
     }
     throw new ApiError(res.status, detail);
+  }
+  if (mutation) {
+    window.dispatchEvent(new CustomEvent("pcbai:local-mutation", { detail: { path, method, phase: "success", at: Date.now() } }));
   }
   const body = await res.json();
   if (body && typeof body === "object" && body.ok === true && "data" in body) {

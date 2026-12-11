@@ -360,6 +360,8 @@ dd { margin: 0; min-width: 0; }
 .project-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-4); }
 .project-card { margin-bottom: 0; }
 .project-card-meta { display: grid; justify-items: start; gap: 6px; margin-top: var(--space-2); color: var(--text-2); font-size: 0.78rem; }
+.recovery-card { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.recovery-detail { max-height: 180px; overflow: auto; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 11px; }
 .environment-card { margin-bottom: var(--space-4); }
 .environment-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--space-3); }
 .environment-row { display: grid; gap: 4px; align-content: start; min-width: 0; }

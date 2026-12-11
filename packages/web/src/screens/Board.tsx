@@ -9,6 +9,7 @@ import OpenInKiCad from "../components/OpenInKiCad";
 import { Async, EmptyState } from "../components/states";
 import { useDebouncedValue } from "../useDebouncedValue";
 import { useProjectEvents } from "../useProjectEvents";
+import { useAutosave } from "../useAutosave";
 
 type BoardCommand = { type: string; params: Record<string, unknown> };
 
@@ -25,7 +26,13 @@ export default function Board() {
   const [y, setY] = useState(0);
   const [rotation, setRotation] = useState(0);
   const [side, setSide] = useState<"Top" | "Bottom">("Top");
+  const [originalX, setOriginalX] = useState(0);
+  const [originalY, setOriginalY] = useState(0);
+  const [originalRotation, setOriginalRotation] = useState(0);
+  const [originalSide, setOriginalSide] = useState<"Top" | "Bottom">("Top");
   const [placementReady, setPlacementReady] = useState(false);
+  const boardWasDirtyRef = useRef(false);
+  const { saveDraft, restoreVersion, restoredDrafts, consumeRestoredDraft } = useAutosave();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,14 +63,68 @@ export default function Board() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceSelection.selection.ref]);
 
+  useEffect(() => {
+    if (!project || restoreVersion === 0) return;
+    const draft = restoredDrafts.board;
+    if (!draft) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const graph = await api.getGraph(project);
+        if (cancelled) return;
+        graphRef.current = graph;
+        setSelectedRef(draft.ref);
+        workspaceSelection.selectComponent(draft.ref);
+        populatePlacement(draft.ref, graph);
+        setX(draft.x);
+        setY(draft.y);
+        setRotation(draft.rotation);
+        setSide(draft.side);
+        setPlacementReady(Boolean(draft.ref && graph.placements[draft.ref]));
+        consumeRestoredDraft("board");
+      } catch {
+        if (!cancelled) setError("Recovery draft could not be read against the current board graph.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // The restore effect must run only for an explicit restore version; re-running on every selection change would overwrite the user's edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, restoreVersion]);
+
+  useEffect(() => {
+    if (!project) return;
+    const dirty = Boolean(
+      selectedRef &&
+        placementReady &&
+        (x !== originalX || y !== originalY || rotation !== originalRotation || side !== originalSide),
+    );
+    if (dirty) {
+      boardWasDirtyRef.current = true;
+      saveDraft("board", { ref: selectedRef, x, y, rotation, side });
+    } else if (boardWasDirtyRef.current) {
+      boardWasDirtyRef.current = false;
+      saveDraft("board", null);
+    }
+  }, [project, selectedRef, placementReady, x, y, rotation, side, originalX, originalY, originalRotation, originalSide, saveDraft]);
+
   if (!project) return null;
 
   function populatePlacement(ref: string | null, graph: DesignGraph | null) {
     const placement = ref ? graph?.placements[ref] : undefined;
-    setX(placement?.x_mm ?? 0);
-    setY(placement?.y_mm ?? 0);
-    setRotation(placement?.rotation_deg ?? 0);
-    setSide(placement?.side ?? "Top");
+    const nextX = placement?.x_mm ?? 0;
+    const nextY = placement?.y_mm ?? 0;
+    const nextRotation = placement?.rotation_deg ?? 0;
+    const nextSide = placement?.side ?? "Top";
+    setX(nextX);
+    setY(nextY);
+    setRotation(nextRotation);
+    setSide(nextSide);
+    setOriginalX(nextX);
+    setOriginalY(nextY);
+    setOriginalRotation(nextRotation);
+    setOriginalSide(nextSide);
     setPlacementReady(Boolean(ref && placement));
   }
 
@@ -203,6 +264,9 @@ export default function Board() {
               graphRef.current = graph;
               const placements = Object.values(graph.placements).sort((a, b) => a.ref.localeCompare(b.ref));
               const selected = selectedRef ? graph.placements[selectedRef] : undefined;
+              if (selectedRef && selected && !placementReady) {
+                queueMicrotask(() => populatePlacement(selectedRef, graph));
+              }
               const requestedNet = searchParams.get("net");
               if (requestedNet && workspaceSelection.selection.net !== requestedNet) {
                 queueMicrotask(() => {

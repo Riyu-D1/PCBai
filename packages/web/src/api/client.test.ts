@@ -69,6 +69,28 @@ describe("api client", () => {
   });
 
 
+  it("marks successful mutation requests as locally originated", async () => {
+    const listener = vi.fn();
+    window.addEventListener("pcbai:local-mutation", listener);
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true, data: { name: "demo" } }));
+
+    await api.openProject("/tmp/demo");
+
+    expect(listener).toHaveBeenCalled();
+    window.removeEventListener("pcbai:local-mutation", listener);
+  });
+
+  it("does not mark read requests as locally originated mutations", async () => {
+    const listener = vi.fn();
+    window.addEventListener("pcbai:local-mutation", listener);
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true, data: [] }));
+
+    await api.listProjects();
+
+    expect(listener).not.toHaveBeenCalled();
+    window.removeEventListener("pcbai:local-mutation", listener);
+  });
+
   it("checks sessions with the bearer token", async () => {
     window.localStorage.setItem("pcbai-api-token", "saved-token");
     mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true, data: { authenticated: true } }));
