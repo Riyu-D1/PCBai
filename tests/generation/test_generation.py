@@ -984,6 +984,29 @@ def test_route_project_offsets_stitching_vias_for_shifted_board_origin(tmp_path,
 # run-2 expanded block library and project-local blocks
 
 
+def test_four_layer_spec_generates_four_copper_layer_board(tmp_path: Path) -> None:
+    from pcbai_core.kicad.sexpr import child_value, children, first_child, parse_file
+
+    spec = base_spec()
+    spec["board"]["layers"] = 4
+    spec["board"]["stackup_preset"] = "jlcpcb_4layer"
+    result = generate(yaml.safe_dump(spec, sort_keys=False), tmp_path / "four-layer", route=False)
+    assert result.ok, result.errors
+
+    parsed = parse_file(tmp_path / "four-layer" / "t.kicad_pcb")
+    layers = first_child(parsed[0], "layers")
+    copper = [(str(node[0]), str(node[1])) for node in layers[1:] if str(node[1]).endswith(".Cu")]
+    assert copper == [("0", "F.Cu"), ("4", "In1.Cu"), ("6", "In2.Cu"), ("2", "B.Cu")]
+    zone_layers = {child_value(zone, "layer") for zone in children(parsed[0], "zone")}
+    assert {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu"} <= zone_layers
+    try:
+        import pcbnew
+    except ImportError:
+        return
+    board = pcbnew.LoadBoard(str(tmp_path / "four-layer" / "t.kicad_pcb"))
+    assert board.GetCopperLayerCount() == 4
+
+
 def test_project_local_custom_block_expands_and_validates(tmp_path: Path) -> None:
     block_dir = tmp_path / "blocks" / "led_resistor"
     block_dir.mkdir(parents=True)

@@ -543,6 +543,7 @@ def generate(
         project=board_name,
         sheetfile=sch_path.name,
         sheet_uuid=sheet_uuid,
+        copper_layers=int(board.get("layers", 2)),
     )
 
     raw_spec = yaml.safe_load(spec_text)

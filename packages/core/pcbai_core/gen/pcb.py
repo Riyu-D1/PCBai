@@ -1148,8 +1148,22 @@ def build_pcb(
     project: str = "pcbai",
     sheetfile: str = "pcbai.kicad_sch",
     sheet_uuid: str = "",
+    copper_layers: int = 2,
 ) -> tuple[list[Node], dict[str, Placement]]:
     placements = plan_placement(design, width, height)
+    if copper_layers not in {2, 4}:
+        raise ValueError(f"generated boards support 2 or 4 copper layers, got {copper_layers!r}")
+
+    copper_layer_nodes: list[Node] = [["0", Q("F.Cu"), B("signal")]]
+    copper_layer_names = ["F.Cu"]
+    if copper_layers == 4:
+        copper_layer_nodes.extend([
+            ["4", Q("In1.Cu"), B("signal")],
+            ["6", Q("In2.Cu"), B("signal")],
+        ])
+        copper_layer_names.extend(["In1.Cu", "In2.Cu"])
+    copper_layer_nodes.append(["2", Q("B.Cu"), B("signal")])
+    copper_layer_names.append("B.Cu")
 
     header: list[Node] = [
         ["version", "20260206"],
@@ -1158,8 +1172,7 @@ def build_pcb(
         ["general", ["thickness", "1.6"], ["legacy_teardrops", B("no")]],
         ["paper", Q("A4")],
         ["layers",
-         ["0", Q("F.Cu"), B("signal")],
-         ["2", Q("B.Cu"), B("signal")],
+         *copper_layer_nodes,
          ["13", Q("F.Paste"), B("user")],
          ["15", Q("B.Paste"), B("user")],
          ["5", Q("F.SilkS"), B("user"), Q("F.Silkscreen")],
@@ -1234,10 +1247,11 @@ def build_pcb(
     rect: list[Node] = ["gr_rect", start_node, end_node, cast(Node, stroke), ["layer", Q("Edge.Cuts")], ["uuid", Q(_uuid())]]
     outline: list[Node] = [rect]
 
-    # GND zones on both copper layers covering the whole outline
+    # GND zones on every generated copper layer covering the whole outline.
+    # Routing still uses the outer layers; inner copper is plane copper only.
     zones: list[Node] = []
     if "GND" in design.nets:
-        for layer in ("F.Cu", "B.Cu"):
+        for layer in copper_layer_names:
             zones.append([
                 "zone",
                 ["net", Q("GND")],
