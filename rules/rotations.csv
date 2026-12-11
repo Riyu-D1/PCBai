@@ -1,23 +1,47 @@
-# Footprint rotation corrections for JLCPCB assembly.
-#
-# Format: Pattern,Rotation,Offset X,Offset Y  (regex matched case-insensitively
-# against the KiCad footprint name; Rotation in degrees, added
-# counter-clockwise; offsets in mm — currently parsed but only Rotation is
-# applied by pcbai_core.fab).
-#
-# This file intentionally ships with NO corrections. KiCad footprint rotations
-# routinely differ from JLCPCB's library orientation, and an unverified entry
-# here is worse than none: PCBai's orderability validator flags every footprint
-# family without a correction entry for a human pin-1/orientation visual check
-# before ordering. Add entries only after visually verifying a footprint
-# against the JLCPCB assembly preview, and record the verification evidence in
-# the comment above the entry (part number, date, what was compared).
-#
-# Community correction databases you can mine — verify each entry yourself:
-#   https://github.com/Bouni/kicad-jlcpcb-tools (CORRECTIONS.md), derived from
-#   https://github.com/matthewlai/JLCKicadTools
-#   https://github.com/bennymeg/Fabrication-Toolkit (rotations.cf)
-# Project-specific overrides also belong in pcbai.yaml or per-footprint
-# JLC_Rotation_Offset fields.
-# Last reviewed: 2026-12-09.
-Pattern,Rotation,Offset X,Offset Y
+# Community rotation corrections. They are starting points only: verified=no means PCBai still requires the visual pin-1 check.
+# matthewlai/JLCKicadTools rotations are GPLv3-licensed and are documented in docs/adr/0013-rotation-correction-licensing.md rather than copied into this MIT repository.
+Pattern,Rotation,Offset X,Offset Y,Source,Verified,Verified By,Verified At
+^Bosch_LGA-,90,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^CP_EIA-,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^CP_Elec_,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^C_Elec_,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^DFN-,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^D_SOT-23,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^HTSSOP-,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^JST_GH_SM,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^JST_PH_S,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^LQFP-,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^MSOP-,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^PowerPAK_SO-8_Single,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^QFN-,90,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^R_Array_Concave_,90,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^R_Array_Convex_,90,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SC-74-6,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOIC-,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOIC-16_,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOIC-8_,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOIC127P798X216-8N,-90,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOP-(?!18_),270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOP-18_,0,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOP-4_,0,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOT-143,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOT-223,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOT-23,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOT-353,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOT-363,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SOT-89,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SSOP-,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^SW_SPST_B3,90,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^TDSON-8-1,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^TO-277,90,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^TQFP-,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^TSOT-23,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^TSSOP-,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^UDFN-10,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^USON-10,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^VSON-8_,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^VSSOP-10_-,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^VSSOP-8_,180,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^VSSOP-8_,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^VSSOP-8_3.0x3.0mm_P0.65mm,270,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,
+^qfn-,90,0,0,fabrication-toolkit:plugins/transformations.csv (Apache-2.0),no,,

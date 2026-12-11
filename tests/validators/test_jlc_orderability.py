@@ -235,6 +235,15 @@ def test_orderability_passives_not_flagged_for_pin1():
     assert not any(f.rule == "orderability_pin1_visual_check" for f in findings)
 
 
+def test_orderability_fixture_passive_descriptions_not_flagged_for_pin1():
+    part = make_part()
+    part.description = "-55℃~+155℃ 100mW 10kΩ Thick Film Resistor"
+    part.category = "Resistors / Chip Resistor - Surface Mount"
+    line = fitted_line(part=part)
+    findings = check_orderability(DesignGraph(), [line])
+    assert not any(f.rule == "orderability_pin1_visual_check" for f in findings)
+
+
 def test_orderability_stale_snapshot_warns():
     findings = check_orderability(DesignGraph(), [fitted_line()], snapshot_age_days=30)
     assert any(f.rule == "orderability_stale_snapshot" for f in findings)

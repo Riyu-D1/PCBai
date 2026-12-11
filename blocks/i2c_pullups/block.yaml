@@ -14,4 +14,11 @@ parts:
   footprint: R_0603_1608Metric
   package: '0603'
   qty: 2
+  lcsc: C23162
+  mpn: 0603WAF4701T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-09'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
 rationale: I2C buses need exactly one pull-up pair; 4.7k suits 100-400kHz short buses

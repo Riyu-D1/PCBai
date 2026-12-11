@@ -30,3 +30,5 @@ Regenerate the project with:
 pcbai generate examples/fast-test/spec.yaml --out examples/fast-test --overwrite --no-route
 pcbai route examples/fast-test --router freerouting
 ```
+
+Part-selection snapshot from the same date: the fixture-backed gate reported exactly 1 Extended BOM line, 0 unfitted lines, 0 blocking findings, and an estimated fixture parts cost of $8.844 for quantity 5. Rotation corrections shown by the gate are community/unverified unless explicitly recorded by a human.

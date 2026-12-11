@@ -455,3 +455,17 @@ def test_signoff_valid_when_sources_unchanged(tmp_path):
     report_path = write_gate_report(report, tmp_path / "gate.json")
     apply_signoff(report_path, "human:test")
     assert validate_signoff(report_path)
+
+def test_generate_pin1_removes_stale_svg_cards(tmp_path):
+    pcb = tmp_path / "board.kicad_pcb"
+    pcb.write_text("(kicad_pcb (version 20240108) (generator pcbai))", encoding="utf-8")
+    bom = []
+    out = tmp_path / "pin1"
+    out.mkdir()
+    stale = out / "pin1-OLD.svg"
+    stale.write_text("stale", encoding="utf-8")
+
+    generate_pin1_artifacts(DesignGraph(), pcb, bom, out)
+
+    assert not stale.exists()
+

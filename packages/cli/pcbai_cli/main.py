@@ -12,6 +12,7 @@ import platform
 import shutil
 import sys
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
@@ -23,7 +24,7 @@ from pcbai_core.diff import DiffError, diff_project
 from pcbai_core.fab.gate import apply_signoff, run_gate
 from pcbai_core.fab.gate import gate_status as core_gate_status
 from pcbai_core.fab.integrations import export_interactive_bom, export_kikit_panel
-from pcbai_core.fab.project import export_bom, export_cpl, export_gerbers
+from pcbai_core.fab.project import export_bom, export_cpl, export_gerbers, record_verified_rotation
 from pcbai_core.fab.release import build_release_package
 from pcbai_core.firmware.pinmap import build_pinmap, write_firmware_docs
 from pcbai_core.graph.build import build_design_graph
@@ -32,6 +33,7 @@ from pcbai_core.kicad.ipc import detect_ipc_adapter
 from pcbai_core.kicad.project import ProjectError, init_project, open_project
 from pcbai_core.models import GateStatus, Project, Summary
 from pcbai_core.parts import alternatives_for_line, bom_lines_from_graph, fit_bom
+from pcbai_core.parts.easyeda_geometry import DEFAULT_CACHE_DIR, compare_package_geometry
 from pcbai_core.parts.fixture import FixturePartsProvider
 from pcbai_core.parts.jlc_api import JlcOpenApiClient
 from pcbai_core.parts.provider import PartsProvider
@@ -63,6 +65,7 @@ gate_app = typer.Typer(help="Pre-order gate operations.", no_args_is_help=True)
 spec_app = typer.Typer(help="Design spec operations.", no_args_is_help=True)
 library_app = typer.Typer(help="Library import operations.", no_args_is_help=True)
 mcp_app = typer.Typer(help="MCP server operations.", no_args_is_help=True)
+rotations_app = typer.Typer(help="Rotation correction operations.", no_args_is_help=True)
 
 app.add_typer(parts_app, name="parts")
 app.add_typer(bom_app, name="bom")
@@ -72,6 +75,7 @@ app.add_typer(gate_app, name="gate")
 app.add_typer(spec_app, name="spec")
 app.add_typer(library_app, name="library")
 app.add_typer(mcp_app, name="mcp")
+app.add_typer(rotations_app, name="rotations")
 
 
 class SurfaceError(RuntimeError):
@@ -418,6 +422,46 @@ def update(url: str = typer.Option("https://z2amiller.github.io/kicad-jlcpcb-too
         else:
             result = download_bouni_snapshot(cache_dir.expanduser(), force=force, sha256=sha256, base_url=url, variant=variant)
         return {"snapshot": result["path"], "sha256": result["sha256"], "row_count": result["row_count"], "variant": result["variant"], "url": result["url"], "provenance": result["provenance"], "cache_dir": cache_dir.expanduser()}
+
+    run_surface(work, json_output)
+
+
+@parts_app.command(name="verify-footprints")
+def verify_footprints(
+    path: Path = PathArg,
+    cache_dir: Path = typer.Option(DEFAULT_CACHE_DIR, "--cache-dir"),
+    refresh: bool = typer.Option(False, "--refresh"),
+    json_output: bool = JsonOpt,
+) -> None:
+    """Compare project LCSC packages with unofficial EasyEDA CAD geometry."""
+
+    def work() -> dict[str, Any]:
+        project = project_at(path)
+        graph = build_design_graph(project)
+        seen: set[tuple[str, str]] = set()
+        checks = []
+        for comp in sorted(graph.components.values(), key=lambda item: item.ref):
+            if comp.dnp or not comp.in_bom or not comp.lcsc or not comp.footprint:
+                continue
+            key = (comp.lcsc, comp.footprint)
+            if key in seen:
+                continue
+            seen.add(key)
+            checks.append(asdict(compare_package_geometry(comp.lcsc, comp.footprint, cache_dir=cache_dir, refresh=refresh, board_path=project.pcb_path)))
+        return {
+            "checks": checks,
+            "summary": {
+                "total": len(checks),
+                "match": sum(1 for check in checks if check["status"] == "match"),
+                "review": sum(1 for check in checks if check["status"] == "review"),
+                "mismatch": sum(1 for check in checks if check["status"] == "mismatch"),
+                "unavailable": sum(1 for check in checks if check["status"] == "unavailable"),
+            },
+            "endpoint": "https://easyeda.com/api/products/{lcsc}/components",
+            "endpoint_status": "unofficial public endpoint; cached responses are stored per LCSC",
+            "attribution": "Package CAD data is from the JLCEDA/EasyEDA Official Library: https://lceda.cn/ and https://easyeda.com",
+            "cache_dir": cache_dir.expanduser(),
+        }
 
     run_surface(work, json_output)
 
@@ -874,6 +918,30 @@ def doctor(json_output: bool = JsonOpt) -> None:
         checks["environment"] = {k: bool(os.environ.get(k)) for k in ["PCBAI_KICAD_CLI", "PCBAI_PARTS_SNAPSHOT", "PCBAI_PARTS_FIXTURE", "JLCPCB_APP_ID", "JLC_OPEN_APP_ID"]}
         checks["generated_at"] = datetime.now(timezone.utc)
         return checks
+
+    run_surface(work, json_output)
+
+
+@rotations_app.command(name="verify")
+def rotations_verify(
+    footprint: str = typer.Argument(..., help="KiCad footprint name verified by a human."),
+    deg: float = typer.Option(..., "--deg", help="Verified JLC rotation correction in degrees."),
+    by: str = typer.Option(..., "--by", help="Name of the human who verified the orientation."),
+    rules: Path | None = typer.Option(None, "--rules", help="Rotation CSV to update; defaults to rules/rotations.csv."),
+    json_output: bool = JsonOpt,
+) -> None:
+    """Record that a human verified one footprint's JLC orientation."""
+
+    def work() -> dict[str, Any]:
+        rule = record_verified_rotation(footprint, deg, by, rules)
+        return {
+            "footprint": footprint,
+            "rotation": rule.rotation,
+            "verified": rule.verified,
+            "verified_by": rule.verified_by,
+            "verified_at": rule.verified_at,
+            "rules": rules or None,
+        }
 
     run_surface(work, json_output)
 

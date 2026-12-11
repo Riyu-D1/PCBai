@@ -73,7 +73,7 @@ blocks:
 - type: led_indicator
   id: userled
   params:
-    color: green
+    color: red
 - type: button
   id: boot
   params:

@@ -14,7 +14,8 @@ The same process-isolation pattern is acceptable for optional conversion tools e
 |---|---|---|---|
 | KiCad | External validation/export executable (`kicad-cli`) | GPL-3.0-or-later family; verify exact notices before redistribution | <https://www.kicad.org/> and <https://docs.kicad.org/10.0/en/cli/cli.html> |
 | Bouni/kicad-jlcpcb-tools | Format/workflow reference only | MIT (`master/LICENSE`) | <https://github.com/Bouni/kicad-jlcpcb-tools> |
-| bennymeg/Fabrication-Toolkit | Format/workflow reference only | Apache-2.0 (`master/LICENSE`) | <https://github.com/bennymeg/Fabrication-Toolkit> |
+| bennymeg/Fabrication-Toolkit | Format/workflow reference; community rotation regex rows adapted from `plugins/transformations.csv` with `verified=no` provenance | Apache-2.0 (`master/LICENSE`) | <https://github.com/bennymeg/Fabrication-Toolkit> |
+| matthewlai/JLCKicadTools | Rotation-table provenance reviewed; GPL CSV deliberately not copied into this MIT repository (ADR 0013) | GPL-3.0 (`master/LICENSE`) | <https://github.com/matthewlai/JLCKicadTools> |
 | yaqwsx/jlcparts | Snapshot-schema inspiration | MIT (`master/LICENSE`) | <https://github.com/yaqwsx/jlcparts> |
 | freerouting/freerouting | Optional external autorouter executable | GPL-3.0 (`master/LICENSE`) | <https://github.com/freerouting/freerouting> |
 | tscircuit/tscircuit-autorouter | Optional autorouting implementation behind bridge | MIT (`main/LICENSE`) | <https://github.com/tscircuit/tscircuit-autorouter> |
@@ -26,6 +27,10 @@ The same process-isolation pattern is acceptable for optional conversion tools e
 | kicad/libraries/kicad-symbols | Generator symbols copied/adapted into `pcbai.kicad_sym` at commit `63659d9742145fe38f5a04081971d3ca3944c313` (checked 2026-12-10) | CC-BY-SA 4.0 with KiCad library exception (`LICENSE.md`); license copy vendored in `packages/core/pcbai_core/gen/data/KICAD_LIBRARIES_LICENSE.md` | <https://gitlab.com/kicad/libraries/kicad-symbols> |
 | aklofas/kicad-happy | Agent-workflow/reference ideas only | MIT (`main/LICENSE`) | <https://github.com/aklofas/kicad-happy> |
 | John-owo/pcb-agent-workflow | Workflow/reference ideas only | MIT (`main/LICENSE`) | <https://github.com/John-owo/pcb-agent-workflow> |
+
+## EasyEDA package geometry endpoint
+
+`pcbai parts verify-footprints` uses the unofficial keyless endpoint `https://easyeda.com/api/products/{lcsc}/components`, the same endpoint easyeda2kicad calls. The endpoint response observed on 2026-12-10 states that official-library CAD data belongs to JLCEDA/EasyEDA and requires prominent attribution to “JLCEDA/EasyEDA Official Library” with links to <https://lceda.cn/> and <https://easyeda.com>. PCBai does not vendor the responses in this repository; user-initiated responses are cached on the user's machine under `~/.cache/pcbai/easyeda/`. The endpoint is unofficial and may change without notice.
 
 ## Dependency policy
 
