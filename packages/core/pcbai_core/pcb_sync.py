@@ -192,7 +192,7 @@ def compute_safe_net_renames(graph: DesignGraph, assignments: dict[tuple[str, st
     pins_by_new: dict[str, set[tuple[str, str]]] = {}
     for pin, new_name in assignments.items():
         pins_by_new.setdefault(new_name, set()).add(pin)
-    renames: dict[str, str] = {}
+    candidates: dict[str, str] = {}
     for old_name, net in graph.nets.items():
         old_pins = {(pin.component_ref, pin.number) for pin in net.pins}
         targets = {assignments.get(pin) for pin in old_pins}
@@ -203,8 +203,13 @@ def compute_safe_net_renames(graph: DesignGraph, assignments: dict[tuple[str, st
         if target_name is None or target_name == old_name or target_name in graph.nets:
             continue
         if old_pins and old_pins <= pins_by_new.get(target_name, set()):
-            renames[old_name] = target_name
-    return renames
+            candidates[old_name] = target_name
+    target_counts: dict[str, int] = {}
+    for target_name in candidates.values():
+        target_counts[target_name] = target_counts.get(target_name, 0) + 1
+    # Merging two existing copper nets needs a real net-table merge, not two
+    # independent renames to the same name. Leave that case for DRC/user review.
+    return {old_name: target_name for old_name, target_name in candidates.items() if target_counts[target_name] == 1}
 
 
 def _rename_net_nodes(node: list[Node], renames: dict[str, str], numbers: dict[str, int] | None = None) -> int:
