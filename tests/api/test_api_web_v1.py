@@ -505,7 +505,7 @@ def test_validation_ignores_drc_report_stale_after_schematic_edit(tmp_path: Path
         }],
     }), encoding="utf-8")
     schematic_path = project / "demo.kicad_sch"
-    newer = report_path.stat().st_mtime_ns + 10
+    newer = report_path.stat().st_mtime_ns + 1_000_000_000
     os.utime(schematic_path, ns=(newer, newer))
 
     response = client.get(f"/projects/{key}/validation", headers=auth())
@@ -534,7 +534,7 @@ def test_validation_keeps_board_only_drc_findings_after_schematic_edit(tmp_path:
     }), encoding="utf-8")
     (report_path.parent / "drc.pcbai.json").write_text(json.dumps({"schematic_parity": False}), encoding="utf-8")
     schematic_path = project / "demo.kicad_sch"
-    newer = report_path.stat().st_mtime_ns + 10
+    newer = report_path.stat().st_mtime_ns + 1_000_000_000
     os.utime(schematic_path, ns=(newer, newer))
 
     response = client.get(f"/projects/{key}/validation", headers=auth())
@@ -556,7 +556,7 @@ def test_kicanvas_assets_are_public_and_contained(tmp_path: Path, monkeypatch) -
     client = make_client(tmp_path, monkeypatch)
     dist = tmp_path / "dist"
     (dist / "kicanvas").mkdir(parents=True)
-    (dist / "kicanvas" / "kicanvas.js").write_text("export {};\n", encoding="utf-8")
+    (dist / "kicanvas" / "kicanvas.js").write_bytes(b"export {};\n")
     import pcbai_api.app as api_app
 
     monkeypatch.setattr(api_app, "web_dist_dir", lambda: dist)
@@ -693,7 +693,7 @@ def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monk
     assert any(item["source"] == "kicad_drc" and item["location"]["ref"] == "U1" for item in findings)
 
     pcb_path = project / "demo.kicad_pcb"
-    newer = report_path.stat().st_mtime_ns + 10
+    newer = report_path.stat().st_mtime_ns + 1_000_000_000
     os.utime(pcb_path, ns=(newer, newer))
     response = client.get(f"/projects/{key}/validation", headers=auth())
     findings = response.json()["data"]["findings"]
@@ -726,14 +726,14 @@ def test_validation_includes_only_fresh_erc_report_findings(tmp_path: Path, monk
     assert any(item["source"] == "kicad_erc" and item["rule"] == "pin_not_connected" and item["location"]["ref"] == "U1" for item in findings)
 
     pro_path = project / "demo.kicad_pro"
-    newer = report_path.stat().st_mtime_ns + 10
+    newer = report_path.stat().st_mtime_ns + 1_000_000_000
     os.utime(pro_path, ns=(newer, newer))
     response = client.get(f"/projects/{key}/validation", headers=auth())
     findings = response.json()["data"]["findings"]
     assert not any(item["source"] == "kicad_erc" for item in findings)
 
     schematic_path = project / "demo.kicad_sch"
-    newer = report_path.stat().st_mtime_ns + 10
+    newer = report_path.stat().st_mtime_ns + 1_000_000_000
     os.utime(schematic_path, ns=(newer, newer))
     response = client.get(f"/projects/{key}/validation", headers=auth())
     findings = response.json()["data"]["findings"]

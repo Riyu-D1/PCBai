@@ -17,6 +17,9 @@ sys.path.insert(0, str(ROOT / "packages" / "core"))
 from pcbai_core.fab.gate import routing_metrics_for_board  # noqa: E402
 from pcbai_core.gen import expand_spec, validate_spec  # noqa: E402
 from pcbai_core.gen.schematic_quality import analyze_schematic  # noqa: E402
+from pcbai_core.kicad.cli import KiCadCli  # noqa: E402
+
+KICAD_CLI = str(KiCadCli.discover().executable)  # noqa: E402
 
 GALLERY = [
     "esp32s3-usbc-breakout",
@@ -80,13 +83,13 @@ def validate_one(name: str, work: Path) -> dict[str, object]:
     erc = reports / "erc.rpt"
     drc = reports / "drc.json"
     xml = reports / "netlist.xml"
-    proc = run(["kicad-cli", "sch", "erc", "--severity-all", "--exit-code-violations", "--output", str(erc), str(sch)], example)
+    proc = run([KICAD_CLI, "sch", "erc", "--severity-all", "--exit-code-violations", "--output", str(erc), str(sch)], example)
     if proc.returncode != 0:
         errors.append(f"ERC failed: {(proc.stdout + proc.stderr).strip()}")
-    proc = run(["kicad-cli", "pcb", "drc", "--format", "json", "--severity-all", "--exit-code-violations", "--output", str(drc), str(pcb)], example)
+    proc = run([KICAD_CLI, "pcb", "drc", "--format", "json", "--severity-all", "--exit-code-violations", "--output", str(drc), str(pcb)], example)
     if proc.returncode != 0:
         errors.append(f"DRC failed: {(proc.stdout + proc.stderr).strip()}")
-    proc = run(["kicad-cli", "sch", "export", "netlist", "--format", "kicadxml", "-o", str(xml), str(sch)], example)
+    proc = run([KICAD_CLI, "sch", "export", "netlist", "--format", "kicadxml", "-o", str(xml), str(sch)], example)
     if proc.returncode != 0:
         errors.append(f"netlist export failed: {(proc.stdout + proc.stderr).strip()}")
     else:
