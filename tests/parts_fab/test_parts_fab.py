@@ -692,6 +692,10 @@ def test_instruction_does_not_hide_later_measured_trace_defect():
     trace = next(finding for finding in findings if finding.rule == "minimum-trace")
     assert trace.refs == ["U1"]
 
+    findings = parse_fab_review("Ensure trace width at R1 is corrected: trace width at U1 is below the minimum.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    assert trace.refs == ["U1"]
+
 
 def test_unrelated_acceptability_rejection_is_not_a_trace_error():
     findings = parse_fab_review("Trace width is compliant, but soldermask is not acceptable.")

@@ -183,7 +183,7 @@ def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabR
                 left = (groups[index - 1]["end"] + group_start) // 2
             if index + 1 < len(groups):
                 right = (group_end + groups[index + 1]["start"]) // 2
-            refs = _refs_in_range(sentence, left, right)
+            refs = _refs_in_group_clause(sentence, left, right, group_start, group_end)
 
             group_rules: set[str] = set()
             for _start, _end, _pattern_index, severity, rule, action in group["matches"]:
@@ -286,6 +286,18 @@ def _extract_refs(sentence: str) -> list[str]:
         if ref not in refs:
             refs.append(ref)
     return refs
+
+
+def _refs_in_group_clause(sentence: str, left: int, right: int, group_start: int, group_end: int) -> list[str]:
+    clause_left = 0
+    clause_right = len(sentence)
+    for separator in re.finditer(r"[:,;]", sentence):
+        if separator.end() <= group_start:
+            clause_left = separator.end()
+        elif separator.start() >= group_end:
+            clause_right = separator.start()
+            break
+    return _refs_in_range(sentence, max(left, clause_left), min(right, clause_right))
 
 
 def _refs_in_range(sentence: str, left: int, right: int) -> list[str]:
