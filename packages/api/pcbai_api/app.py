@@ -1060,12 +1060,9 @@ def check_registered_release(key: str) -> JSONResponse:
         if not report_path.exists():
             raise FileNotFoundError("no gate report exists; run the order gate first")
         report = json.loads(report_path.read_text(encoding="utf-8"))
-        manifest = (report.get("artifacts") or {}).get("manifest")
-        if not manifest:
+        if not (report.get("artifacts") or {}).get("manifest"):
             raise FileNotFoundError("no release manifest exists; run the order gate to build release artifacts")
-        manifest_path = Path(manifest)
-        if not manifest_path.exists():
-            raise FileNotFoundError(f"release manifest does not exist: {manifest_path}")
+        manifest_path = _artifact_path_for(p, "manifest")
         return validate_jlc_release(manifest_path.parent)
 
     return respond(work)
