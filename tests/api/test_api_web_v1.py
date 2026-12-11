@@ -98,6 +98,37 @@ def test_commands_apply_and_undo_through_api(tmp_path: Path, monkeypatch) -> Non
     assert [entry["command"]["type"] for entry in journal] == ["set_value", "undo"]
 
 
+def test_commands_batch_rolls_back_applied_prefix_on_failure(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    fixtures = fixture_module()
+    (project / "demo.kicad_sch").write_text(fixtures.SCH_WITH_PARTS, encoding="utf-8")
+    (project / "demo.kicad_pcb").write_text(fixtures.PCB_WITH_PARTS, encoding="utf-8")
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+
+    response = client.post(
+        f"/projects/{key}/commands",
+        json={
+            "actor": "human",
+            "commands": [
+                {"type": "set_value", "params": {"ref": "R1", "value": "4k7"}},
+                {"type": "set_value", "params": {"ref": "R99", "value": "1k"}},
+            ],
+        },
+        headers=auth(),
+    )
+
+    assert response.status_code != 200
+    # The first command applied successfully before the second failed; an
+    # atomic batch must not leave that partial prefix behind.
+    assert '(property "Value" "10k"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert '(property "Value" "4k7"' not in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    journal = client.get(f"/projects/{key}/journal", headers=auth()).json()["data"]
+    types = [entry["command"]["type"] for entry in journal]
+    assert types.count("undo") >= 1, f"expected rollback undo entries in {types}"
+
+
 def test_duplicate_registered_project_names_are_rejected_as_ambiguous(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     first = tmp_path / "first"
