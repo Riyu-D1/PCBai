@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_desktop_package_targets_and_native_integration() -> None:
     package = json.loads((ROOT / "packages" / "desktop" / "package.json").read_text())
     build = package["build"]
-    assert {"target": "dmg", "arch": ["x64", "arm64"]} in build["mac"]["target"]
+    assert "dmg" in build["mac"]["target"]
     assert "nsis" in build["win"]["target"]
     assert "AppImage" in build["linux"]["target"]
     assert "deb" in build["linux"]["target"]
@@ -27,7 +27,7 @@ def test_desktop_release_workflow_builds_sidecar_and_draft_release() -> None:
     triggers = workflow.get("on") or workflow.get(True)
     assert "workflow_dispatch" in triggers
     build = workflow["jobs"]["build-installer"]
-    assert build["strategy"]["matrix"]["os"] == ["macos-latest", "windows-latest", "ubuntu-latest"]
+    assert build["strategy"]["matrix"]["os"] == ["macos-13", "macos-14", "windows-latest", "ubuntu-latest"]
     steps = "\n".join(str(step.get("run", "")) for step in build["steps"])
     assert "PyInstaller" in steps
     assert "electron-builder" in steps
@@ -90,3 +90,9 @@ def test_frozen_sidecar_does_not_use_api_executable_as_python(monkeypatch) -> No
     assert pcbnew_python_executable() != sys.executable
     monkeypatch.setenv("PCBAI_KICAD_PYTHON", "/opt/kicad-python")
     assert pcbnew_python_executable() == "/opt/kicad-python"
+
+
+def test_macos_release_builds_native_sidecars_per_architecture() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "desktop-release.yml").read_text()
+    assert "macos-13) pnpm --filter @pcbai/desktop exec electron-builder --publish never --mac --x64" in workflow
+    assert "macos-14) pnpm --filter @pcbai/desktop exec electron-builder --publish never --mac --arm64" in workflow

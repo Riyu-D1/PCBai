@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: [macos-13, macos-14, windows-latest, ubuntu-latest]
     env:
       PYTHONIOENCODING: utf-8
     steps:
@@ -92,7 +92,8 @@ jobs:
           case "${{ matrix.os }}" in
             ubuntu-latest) pnpm --filter @pcbai/desktop exec electron-builder --publish never --linux ;;
             windows-latest) pnpm --filter @pcbai/desktop exec electron-builder --publish never --win ;;
-            macos-latest) pnpm --filter @pcbai/desktop exec electron-builder --publish never --mac ;;
+            macos-13) pnpm --filter @pcbai/desktop exec electron-builder --publish never --mac --x64 ;;
+            macos-14) pnpm --filter @pcbai/desktop exec electron-builder --publish never --mac --arm64 ;;
           esac
 
       - name: Upload installer artifacts
