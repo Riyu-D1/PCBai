@@ -37,13 +37,17 @@ export function Async<T>({ load, deps = [], children }: AsyncProps<T>) {
 
   useEffect(() => {
     let cancelled = false;
-    setState({ kind: "loading" });
+    // Keep previous data visible while refreshing: resetting to the loading
+    // state here unmounts children (and any status messages they render) for
+    // the whole refetch, which cascades badly when file-watch events arrive
+    // in bursts.
+    setState((previous) => (previous.kind === "data" ? previous : { kind: "loading" }));
     load()
       .then((data) => {
         if (!cancelled) setState({ kind: "data", data });
       })
       .catch((error) => {
-        if (!cancelled) setState({ kind: "error", error });
+        if (!cancelled) setState((previous) => (previous.kind === "data" ? previous : { kind: "error", error }));
       });
     return () => {
       cancelled = true;
