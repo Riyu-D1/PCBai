@@ -24,7 +24,7 @@ from .gen.symbols import (
     SymbolError,
     footprint_info_from_node,
     load_footprint,
-    transform_footprint_local_point,
+    rotate_kicad_point,
 )
 from .graph.build import build_design_graph, pad_position, schematic_component_map
 from .kicad.project import footprint_name, footprint_reference, position
@@ -353,9 +353,9 @@ def _rectangles_overlap(a: tuple[float, float, float, float], b: tuple[float, fl
 
 def _footprint_local_to_board(fp: list[Node], x: float, y: float) -> tuple[float, float]:
     fp_x, fp_y, fp_rot = position(fp)
-    layer = child_value(fp, "layer", "F.Cu") or "F.Cu"
-    side = "Bottom" if layer.startswith("B.") else "Top"
-    dx, dy = transform_footprint_local_point(x, y, fp_rot, side)
+    # Embedded bottom footprints already store mirrored child coordinates;
+    # unlike library-local geometry they need only the root rotation here.
+    dx, dy = rotate_kicad_point(x, y, fp_rot)
     return fp_x + dx, fp_y + dy
 
 
