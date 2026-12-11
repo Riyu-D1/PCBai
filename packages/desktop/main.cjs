@@ -21,9 +21,9 @@ function resourceRoot() {
 }
 
 function rendererIndex() {
-  return app.isPackaged
-    ? path.join(__dirname, "renderer", "index.html")
-    : path.join(repoRoot(), "packages", "web", "dist", "index.html");
+  // The staged copy rewrites Vite's root-relative asset URLs for file://
+  // loading in both development and packaged builds.
+  return path.join(__dirname, "renderer", "index.html");
 }
 
 function settingsFile() {
