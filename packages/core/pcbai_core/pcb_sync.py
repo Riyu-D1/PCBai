@@ -1033,9 +1033,8 @@ def _route_synchronized_project(project: Project, timeout_s: int = 300, router: 
     initial_graph = build_design_graph(project)
     assignments = resolve_pcb_assignments(schematic_nets, initial_graph)
     sync_result = sync_project_pcb(project, schematic_nets, assignments, allow_copper_overlap=True)
+    last_good_bytes = sync_result.output_bytes
     try:
-        sync_bytes = sync_result.output_bytes
-        last_good_bytes = sync_bytes
         parsed = parse_file(project.pcb_path)
         if not parsed or not isinstance(parsed[0], list):
             raise PcbSyncError(f"cannot parse PCB: {project.pcb_path}")
