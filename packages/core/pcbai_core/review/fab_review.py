@@ -17,6 +17,18 @@ class _MatchGroup(TypedDict):
 
 _REF_BODY = r"(?:TP|[RUCLDJQTPF])\d+[A-Z]?"
 _REF_LIST = rf"{_REF_BODY}(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+){_REF_BODY})*"
+_CONTRASTIVE_CONNECTORS = {"while", "but", "whereas"}
+_FEATURE_CLAUSE_START = re.compile(
+    r"^(?:the\s+|a\s+|an\s+)?"
+    r"(?:min(?:imum)?\s+)?"
+    r"(?:annular\s+ring|trace|track|spacing|clearance|drill|hole|exposed\s+copper|"
+    r"solder\s*mask|silk\s*screen|legend|castellated)\b",
+    re.I,
+)
+
+
+def _starts_new_fabrication_issue(sentence: str, start: int) -> bool:
+    return bool(_FEATURE_CLAUSE_START.match(sentence[start:].lstrip()))
 
 _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
     (
@@ -176,6 +188,9 @@ def _issue_segment(sentence: str, start: int, end: int) -> str:
     left = 0
     right = len(sentence)
     for separator in re.finditer(r"\.(?=\s|$)|[!?;:]|(?<!\d),(?!\d)|\s+(?:and|or|while|but|whereas)\s+", sentence, re.I):
+        connector = separator.group().strip().lower()
+        if connector in _CONTRASTIVE_CONNECTORS and not _starts_new_fabrication_issue(sentence, separator.end()):
+            continue
         if separator.end() <= start:
             left = separator.end()
         elif separator.start() >= end:
@@ -363,7 +378,8 @@ def _refs_in_group_clause(sentence: str, group_start: int, group_end: int) -> li
     clause_left = 0
     clause_right = len(sentence)
     for separator in re.finditer(r"[:,;]|\s+(?:and|or|while|but|whereas)\s+", sentence):
-        if separator.group().strip().lower() in {"and", "or"}:
+        connector = separator.group().strip().lower()
+        if connector in {"and", "or"}:
             prefix = sentence[: separator.start()].rstrip()
             suffix = sentence[separator.end() :].lstrip()
             connects_refs = re.search(rf"{_REF_BODY}(?:\s+pad\s+\d+)?$", prefix, re.I) and re.match(
@@ -371,6 +387,8 @@ def _refs_in_group_clause(sentence: str, group_start: int, group_end: int) -> li
             )
             if connects_refs:
                 continue
+        if connector in _CONTRASTIVE_CONNECTORS and not _starts_new_fabrication_issue(sentence, separator.end()):
+            continue
         if (
             separator.group() == ","
             and separator.start() > 0
@@ -411,6 +429,13 @@ def _refs_in_group_clause(sentence: str, group_start: int, group_end: int) -> li
     for ref in _affected_by_refs(sentence, group_start):
         if ref not in refs:
             refs.append(ref)
+    if not refs:
+        prefix = sentence[:group_start]
+        connector = re.search(r"\b(?:but|while|whereas)\s+$", prefix, re.I)
+        if connector:
+            prior_refs = _extract_refs(prefix[: connector.start()])
+            if len(prior_refs) == 1:
+                refs = prior_refs
     return refs
 
 
