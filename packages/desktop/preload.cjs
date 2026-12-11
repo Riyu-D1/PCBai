@@ -6,7 +6,7 @@ function argumentValue(prefix) {
 }
 
 const apiBase = argumentValue("--pcbai-api-base=");
-const token = argumentValue("--pcbai-api-token=");
+const token = ipcRenderer.sendSync("pcbai:get-api-token");
 
 contextBridge.exposeInMainWorld("pcbaiDesktop", {
   apiBase,
