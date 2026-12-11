@@ -1,16 +1,14 @@
 import { useState } from "react";
 import { api } from "../api/client";
 import { Async } from "./states";
-import { useProjectEvents } from "../useProjectEvents";
 import { formatDateTime, formatParams } from "../ui/format";
 import { Pill, statusTone } from "../ui/Pill";
 import { useWorkspaceSelection } from "../workspaceSelection";
 
 type Tab = "messages" | "checks" | "journal" | "agents";
 
-export default function BottomPanel({ projectKey, open, onToggle }: { projectKey: string; open: boolean; onToggle: () => void }) {
+export default function BottomPanel({ projectKey, eventVersion, open, onToggle }: { projectKey: string; eventVersion: number; open: boolean; onToggle: () => void }) {
   const [tab, setTab] = useState<Tab>("checks");
-  const eventVersion = useProjectEvents(projectKey);
   const { selectComponent, selectNet } = useWorkspaceSelection();
   return (
     <section className={`bottom-panel${open ? " is-open" : ""}`} aria-label="Messages, checks, journal, and agents">

@@ -3,15 +3,13 @@ import { api } from "../api/client";
 import type { Project } from "../api/types";
 import { Async } from "./states";
 import { useWorkspaceSelection } from "../workspaceSelection";
-import { useProjectEvents } from "../useProjectEvents";
 
 function basename(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-export default function BrowserPanel({ projectKey, project }: { projectKey: string; project: Project | null }) {
+export default function BrowserPanel({ projectKey, project, eventVersion }: { projectKey: string; project: Project | null; eventVersion: number }) {
   const location = useLocation();
-  const eventVersion = useProjectEvents(projectKey);
   const { selection, selectComponent, selectNet } = useWorkspaceSelection();
   const workspace = location.pathname.split("/")[3] || "overview";
   return (
