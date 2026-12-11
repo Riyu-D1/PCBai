@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-11 02:40 UTC
+Last updated: 2026-12-11 07:55 UTC
 
 Legend:
 
@@ -18,6 +18,7 @@ Legend:
 - [x] The unpacked Linux desktop app launched under `xvfb-run`; the embedded Python sidecar started on an ephemeral port and the renderer connected through CDP. The Playwright/CDP smoke check observed `file:...#/projects`, populated project examples, `window.pcbaiDesktop.apiBase` set, a token present, and `/projects` returning HTTP 200. This verifies shell/API/render integration on this Linux VM only.
 - [~] Release workflow `.github/workflows/desktop-release.yml` is implemented for macOS `.dmg`, Windows NSIS `.exe`, Linux AppImage/`.deb`, sidecar smoke, artifact upload, and draft-release attachment. It has not yet produced a hosted cross-platform artifact set because repository Actions remain constrained by the account billing/public-visibility problem; do not treat the workflow as green.
 - [x] Professional CAD workspace layout is implemented in the React shell: persistent left project browser (Files/Design/Nets/Findings), horizontal Schematic/PCB/3D/Parts/Manufacture workspace tabs, right inspectors in the editor workspaces, collapsible Messages/Checks/Journal/Agents bottom panel, shared component/net selection, cross-probe action, and keyboard shortcuts. Browser validation on 2026-12-11 against `examples/esp32s3-usbc-breakout` passed project open, component selection, cross-probe schematic→PCB selection preservation, GND net selection, bottom-panel real/empty states, workspace keyboard switching, collapse/expand, 3D highlight, and light/dark rendering at 1440×900. Eighteen `docs/screenshots/cad-*.png` captures cover all main screens in both themes. Remaining truthful gaps: KiCanvas in-canvas selection highlight was not visually confirmed, Ctrl+J focus evidence is not captured, the Projects home is not yet the full specced environment/recent-projects home, and no separate Console tab exists.
+- [~] Cross-platform KiCad CI coverage is now defined in `.github/workflows/kicad.yml`: the existing Linux container acceptance job remains, and new macOS/Windows jobs install KiCad, resolve `kicad-cli`, run `pcbai check`, Gerber/BOM/CPL exports, and the fixture-backed order gate, then upload their JSON/CSV/zip evidence. The exact command sequence was run locally on Linux on 2026-12-11 and reached `ready_for_signoff`; hosted macOS/Windows runs are still not verified because Actions runners do not start while the repository remains private/billing-constrained.
 - [ ] Installers have not yet been installed and smoke-tested on clean macOS, Windows, and Linux runners.
 
 ## Run 2 baseline

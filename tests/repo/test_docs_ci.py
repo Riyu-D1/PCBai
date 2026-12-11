@@ -47,6 +47,19 @@ def test_third_party_import_manifest_and_ci_are_documented():
         assert project["license"] in fixture_readme
 
 
+def test_kicad_checks_exports_and_gate_run_cross_platform_in_ci():
+    workflow = yaml.safe_load(read(".github/workflows/kicad.yml"))
+    job = workflow["jobs"]["kicad-cross-platform"]
+    assert set(job["strategy"]["matrix"]["os"]) == {"macos-latest", "windows-latest"}
+    run_steps = "\n".join(str(step.get("run", "")) for step in job["steps"])
+    assert "choco install kicad" in run_steps
+    assert "brew install --cask kicad" in run_steps
+    assert "pcbai check examples/fast-test" in run_steps
+    assert "pcbai gerbers export examples/fast-test" in run_steps
+    assert "pcbai gate run examples/fast-test" in run_steps
+    assert "example-acceptance" in workflow["jobs"]
+
+
 def test_validate_third_party_script_lists_projects():
     import subprocess
     import sys
