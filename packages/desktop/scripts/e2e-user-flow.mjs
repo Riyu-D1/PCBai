@@ -154,7 +154,20 @@ try {
   await page.getByText(new RegExp(`Valid spec: ${projectName}`)).waitFor({ timeout: 10000 });
   await shot(page, '01-new-project');
   await page.getByRole('button', { name: 'Generate project' }).click();
-  await page.getByText(new RegExp(`Created ${projectName}`)).waitFor({ timeout: timeoutMs });
+  // Race the success message against the error alert so a generation failure
+  // surfaces the server-side detail immediately instead of an opaque timeout.
+  const created = page.getByText(new RegExp(`Created ${projectName}`)).waitFor({ timeout: timeoutMs });
+  const failed = page.locator('[role="alert"]').first().waitFor({ timeout: timeoutMs }).then(async () => {
+    const detail = await page.locator('[role="alert"]').first().textContent();
+    throw new Error(`project generation failed in UI: ${detail}`);
+  });
+  // Attach rejection handlers up front so the loser of the race cannot crash
+  // the script with an unhandled rejection after the winner has settled.
+  const guardedCreated = created.catch((error) => ({ createdFailed: error }));
+  const guardedFailed = failed.catch((error) => ({ generationError: error }));
+  const winner = await Promise.race([guardedCreated, guardedFailed]);
+  if (winner?.generationError) throw winner.generationError;
+  if (winner?.createdFailed) throw winner.createdFailed;
   assert.ok(fs.existsSync(projectFile(`${projectName}.kicad_sch`)), 'generated schematic exists on disk');
   assert.ok(fs.existsSync(projectFile(`${projectName}.kicad_pcb`)), 'generated board exists on disk');
 

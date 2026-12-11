@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,5 +26,7 @@ const executable = process.platform === "win32" ? "pcbai-api.exe" : "pcbai-api";
 if (!fs.existsSync(path.join(sidecarDir, executable))) {
   console.warn(`warning: ${path.join(sidecarDir, executable)} is missing; build the PyInstaller sidecar before packaging`);
 }
+
+execFileSync(process.execPath, [path.join(desktopDir, "scripts", "stage-router-bridge.mjs")], { stdio: "inherit" });
 
 console.log(`prepared desktop renderer from ${source}`);

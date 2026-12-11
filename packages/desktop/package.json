@@ -43,7 +43,7 @@
         "to": "pcbai-resources/rules"
       },
       {
-        "from": "../router-bridge",
+        "from": "router-bridge-staged",
         "to": "pcbai-resources/packages/router-bridge"
       }
     ],
