@@ -96,3 +96,28 @@ def test_macos_release_builds_native_sidecars_per_architecture() -> None:
     workflow = (ROOT / ".github" / "workflows" / "desktop-release.yml").read_text()
     assert "macos-15-intel) pnpm --filter @pcbai/desktop exec electron-builder --publish never --mac --x64" in workflow
     assert "macos-15) pnpm --filter @pcbai/desktop exec electron-builder --publish never --mac --arm64" in workflow
+
+
+def test_pcbnew_python_probes_path_candidates(monkeypatch) -> None:
+    import sys
+
+    from pcbai_core.gen import kicad_python
+
+    monkeypatch.delenv("PCBAI_KICAD_PYTHON", raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "executable", "/tmp/frozen-pcbai-api")
+    monkeypatch.setattr(kicad_python.shutil, "which", lambda name: {"python3": "/custom/python3", "python": "/usr/bin/python"}.get(name))
+    monkeypatch.setattr(kicad_python.Path, "exists", lambda path: str(path) == "/usr/bin/python3")
+    calls: list[str] = []
+
+    def probe(command, *_args, **_kwargs):
+        calls.append(command[0])
+        class Result:
+            returncode = 1 if command[0] == "/custom/python3" else 0
+        return Result()
+
+    monkeypatch.setattr(kicad_python.subprocess, "run", probe)
+    kicad_python._detect_pcbnew_python.cache_clear()
+    assert kicad_python.pcbnew_python_executable() == "/usr/bin/python3"
+    assert calls == ["/usr/bin/python3"]
