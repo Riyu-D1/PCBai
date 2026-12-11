@@ -326,6 +326,31 @@ def test_jlc_detail_row_without_code_uses_requested_code():
     assert part.lcsc == "C25804"
 
 
+def test_jlc_price_tier_upper_bound_is_preserved_and_respected():
+    from pcbai_core.fab.gate import _price_for_qty
+    from pcbai_core.models import Part
+    from pcbai_core.parts.jlc_api import part_from_api
+
+    part = part_from_api(
+        {
+            "componentCode": "C1",
+            "priceRanges": [{"startQuantity": 1, "endQuantity": 99, "unitPrice": 0.01}],
+        }
+    )
+    assert part.price_tiers[0].end_qty == 99
+    assert _price_for_qty(part, 99) == 0.99
+    assert _price_for_qty(part, 100) is None
+
+    open_ended = part_from_api(
+        {
+            "componentCode": "C1",
+            "priceRanges": [{"startQuantity": 100, "endQuantity": -1, "unitPrice": 0.005}],
+        }
+    )
+    assert open_ended.price_tiers[0].end_qty is None
+    assert isinstance(open_ended, Part)
+
+
 def test_jlc_client_raises_recorded_permission_denied_response():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/jlc-open-api/permission-denied-403-recorded.json").read_text(encoding="utf-8")
