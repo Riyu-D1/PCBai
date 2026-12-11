@@ -8,7 +8,7 @@ vi.mock("../api/client", async () => {
   const actual = await vi.importActual("../api/client");
   return {
     ...actual,
-    api: { getGate: vi.fn(), getGateStatus: vi.fn(), signGate: vi.fn(), getProject: vi.fn(), saveVisualCheck: vi.fn(), getSnapshotStatus: vi.fn(), refreshSnapshot: vi.fn(), pin1Url: vi.fn(() => "/pin1.svg"), artifactUrl: vi.fn(() => "/artifact") },
+    api: { getGate: vi.fn(), getGateStatus: vi.fn(), signGate: vi.fn(), getProject: vi.fn(), saveVisualCheck: vi.fn(), getSnapshotStatus: vi.fn(), refreshSnapshot: vi.fn(), runGate: vi.fn(), checkRelease: vi.fn(), pin1Url: vi.fn(() => "/pin1.svg"), artifactUrl: vi.fn(() => "/artifact") },
   };
 });
 
@@ -143,4 +143,26 @@ describe("OrderGate screen", () => {
     fireEvent.click(button);
     await waitFor(() => expect(api.refreshSnapshot).toHaveBeenCalledTimes(1));
   });
+
+  it("clears a prior release verdict when the gate is rerun", async () => {
+    const readyGate = {
+      ...gateReport,
+      blocking: [],
+      status: "ready_for_signoff" as const,
+      artifacts: { gerbers_zip: "/demo.zip", bom_csv: "/bom.csv", cpl_csv: "/cpl.csv", manifest: "/manifest.json" },
+    };
+    vi.mocked(api.getGate).mockResolvedValue(readyGate);
+    vi.mocked(api.getGateStatus).mockResolvedValue({ status: "ready_for_signoff", signed_off: false, invalidated_by: null });
+    vi.mocked(api.getProject).mockResolvedValue({ path: "demo", name: "demo", kicad_version: 10, sch_path: "", pcb_path: "", pro_path: "", pcbai_yaml: {} });
+    vi.mocked(api.getSnapshotStatus).mockResolvedValue({ configured: true, path: "/snapshot.db", snapshot_date: "2026-12-10", published_at: null, fetched_at: null, row_count: 1, sha256: null, size_bytes: null, url: null, age_days: 0, stale: false, refresh_command: "pcbai parts update --force" });
+    vi.mocked(api.checkRelease).mockResolvedValue({ ok: true, path: "/release", errors: [], zip_check: { errors: [], layers: [], drill_files: [] } });
+    vi.mocked(api.runGate).mockImplementation(() => new Promise(() => {}));
+
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: "Check release package" }));
+    await screen.findByText(/ready for JLCPCB upload/);
+    fireEvent.click(screen.getByRole("button", { name: "Run gate / build artifacts" }));
+    await waitFor(() => expect(screen.queryByTestId("release-check-result")).not.toBeInTheDocument());
+  });
+
 });
