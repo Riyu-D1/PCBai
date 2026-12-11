@@ -41,25 +41,29 @@ def evaluate_gate(report: GateReport) -> GateReport:
     return report
 
 
-def write_gate_report(report: GateReport, output: str | Path) -> Path:
-    out = Path(output)
-    out.parent.mkdir(parents=True, exist_ok=True)
+def _atomic_write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     temporary: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
             "w",
             encoding="utf-8",
-            dir=out.parent,
-            prefix=f".{out.name}.",
+            dir=path.parent,
+            prefix=f".{path.name}.",
             suffix=".tmp",
             delete=False,
         ) as handle:
             temporary = Path(handle.name)
-            handle.write(report.model_dump_json(indent=2))
-        os.replace(temporary, out)
+            handle.write(content)
+        os.replace(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+def write_gate_report(report: GateReport, output: str | Path) -> Path:
+    out = Path(output)
+    _atomic_write_text(out, report.model_dump_json(indent=2))
     return out
 
 
@@ -136,7 +140,7 @@ def _write_signoff(report_path: Path, signer: str, output: Path) -> Path:
         "artifact_sha256": _artifact_hashes(report, report_path),
         "source_file_sha256": _source_file_hashes(report),
     }
-    output.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    _atomic_write_text(output, json.dumps(payload, indent=2, sort_keys=True))
     return output
 
 
