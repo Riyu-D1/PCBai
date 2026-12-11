@@ -81,6 +81,13 @@ describe("KiCanvasEmbed viewer bridge", () => {
     expect(onSelectRef).toHaveBeenCalledWith("U1");
   });
 
+  it("marks the host when KiCanvas finishes loading", async () => {
+    const view = render(<KiCanvasEmbed kind="board" src="/board" />);
+    await emitViewerLoad("board");
+
+    await waitFor(() => expect(view.container.querySelector('[data-testid="board-viewer"]')).toHaveAttribute("data-kicanvas-loaded", "true"));
+  });
+
   it("does not clear inspector state for programmatic highlight misses", async () => {
     const onSelectRef = vi.fn();
     const view = render(<KiCanvasEmbed kind="board" src="/board" selectedRef="R1" onSelectRef={onSelectRef} />);

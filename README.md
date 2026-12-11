@@ -91,6 +91,14 @@ pnpm --filter @pcbai/desktop test:e2e
 
 It creates a temporary generated board and exercises project generation, add/place/route, ERC/DRC, undo, 3D, gate artifacts, release validation, save, close, and reopen. Set `PCBAI_DESKTOP_E2E_EVIDENCE=/path/to/dir` to keep screenshots outside the temporary workspace. The flow uses the repository's labelled test fixture provider, not live supplier data.
 
+Desktop large-board responsiveness can be measured with:
+
+```bash
+PCBAI_DESKTOP_PERF_EVIDENCE=/tmp/pcbai-desktop-perf xvfb-run -a pnpm --filter @pcbai/desktop perf:500
+```
+
+It builds a synthetic 4-layer, 520-component fixture and records real Electron workspace load/switch/frame timings. Current measured numbers, methodology, and limitations are in `docs/desktop-performance.md`; the fixture is not a hardware design.
+
 The desktop shell spawns the same local FastAPI sidecar and uses the same React frontend. Installable packages are built by `.github/workflows/desktop-release.yml`: macOS `.dmg`, Windows NSIS `.exe`, Linux AppImage and `.deb`. They are unsigned development artifacts for now and must remain draft-release artifacts until OS signing/notarisation and update keys are deliberately configured. KiCad is not bundled; install KiCad 8–10 separately for ERC/DRC/export features.
 
 For the MCP server:

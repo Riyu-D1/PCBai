@@ -10,7 +10,8 @@
     "stage": "node scripts/prepare-renderer.mjs",
     "dist": "node scripts/prepare-renderer.mjs && electron-builder --publish never",
     "smoke": "node scripts/smoke-main.mjs",
-    "test:e2e": "node scripts/prepare-renderer.mjs && node scripts/e2e-user-flow.mjs"
+    "test:e2e": "node scripts/prepare-renderer.mjs && node scripts/e2e-user-flow.mjs",
+    "perf:500": "node scripts/prepare-renderer.mjs && node scripts/perf-500-board.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.3.9"

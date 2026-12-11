@@ -123,6 +123,8 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
     let cancelled = false;
     let retry = 0;
     let detach: (() => void) | null = null;
+    const host = hostRef.current;
+    host?.removeAttribute("data-kicanvas-loaded");
     (async () => {
       try {
         await loadScript(KICANVAS_SCRIPT);
@@ -203,7 +205,10 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
               zoomWhenObjectsExist();
             }
           };
-          const loadListener = () => window.setTimeout(initialZoom, 0);
+          const loadListener = () => {
+            host?.setAttribute("data-kicanvas-loaded", "true");
+            window.setTimeout(initialZoom, 0);
+          };
           nextViewer.addEventListener("kicanvas:load", loadListener);
           const loaded = nextViewer.loaded;
           if (loaded?.isOpen) {
@@ -229,6 +234,7 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
       cancelled = true;
       window.clearTimeout(retry);
       detach?.();
+      host?.removeAttribute("data-kicanvas-loaded");
       setViewer(null);
     };
   }, [kind, src, filesSrc]);
