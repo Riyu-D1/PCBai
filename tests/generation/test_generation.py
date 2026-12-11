@@ -1007,6 +1007,38 @@ def test_four_layer_spec_generates_four_copper_layer_board(tmp_path: Path) -> No
     assert board.GetCopperLayerCount() == 4
 
 
+def test_four_layer_rf_keepout_covers_inner_copper(tmp_path: Path) -> None:
+    from pcbai_core.kicad.sexpr import children, first_child, parse_file
+
+    spec = base_spec()
+    spec["board"]["size_mm"] = [90, 70]
+    spec["board"]["layers"] = 4
+    spec["blocks"].append({"type": "esp32s3_wroom1", "id": "mcu"})
+    result = generate(yaml.safe_dump(spec, sort_keys=False), tmp_path / "four-layer-rf", route=False)
+    assert result.ok, result.errors
+
+    parsed = parse_file(tmp_path / "four-layer-rf" / "t.kicad_pcb")
+    rf_zones = []
+    for footprint in children(parsed[0], "footprint"):
+        if "ESP32-S3-WROOM-1" not in str(footprint[1]):
+            continue
+        for zone in children(footprint, "zone"):
+            keepout = first_child(zone, "keepout")
+            if keepout and any(isinstance(item, list) and item[:2] == ["copperpour", "not_allowed"] for item in keepout[1:]):
+                rf_zones.append(zone)
+    assert rf_zones
+    for zone in rf_zones:
+        layers_node = first_child(zone, "layers")
+        assert layers_node is not None
+        assert {str(layer) for layer in layers_node[1:]} == {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu"}
+    try:
+        import pcbnew
+    except ImportError:
+        return
+    board = pcbnew.LoadBoard(str(tmp_path / "four-layer-rf" / "t.kicad_pcb"))
+    assert board.GetCopperLayerCount() == 4
+
+
 def test_project_local_custom_block_expands_and_validates(tmp_path: Path) -> None:
     block_dir = tmp_path / "blocks" / "led_resistor"
     block_dir.mkdir(parents=True)

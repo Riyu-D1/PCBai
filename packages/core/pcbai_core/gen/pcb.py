@@ -976,6 +976,7 @@ def embed_footprint(
     reference_label: ReferenceLabel | None = None,
     dnp: bool = False,
     footprint_info: FootprintInfo | None = None,
+    copper_layer_names: list[str] | None = None,
 ) -> list[Node]:
     fp = footprint_info or load_footprint(footprint_name.split(":")[-1])
     node = deepcopy(fp.node)
@@ -1067,6 +1068,18 @@ def embed_footprint(
             if not any(isinstance(c, list) and node_name(c) == "uuid" for c in child):
                 child.append(["uuid", Q(_uuid())])
         if name == "zone":
+            keepout = first_child(child, "keepout")
+            layers_node = first_child(child, "layers")
+            if keepout and layers_node and copper_layer_names:
+                copperpour_blocked = any(
+                    isinstance(item, list) and len(item) >= 2 and str(item[0]) == "copperpour" and str(item[1]) == "not_allowed"
+                    for item in keepout[1:]
+                )
+                existing_layers = [str(layer) for layer in layers_node[1:]]
+                if copperpour_blocked and {"F.Cu", "B.Cu"} <= set(existing_layers):
+                    for layer in copper_layer_names:
+                        if layer not in existing_layers:
+                            layers_node.append(Q(layer))
             # Unlike pads and footprint graphics, zones embedded in footprints
             # are stored in absolute board coordinates in .kicad_pcb files.
             # KiCad-written boards confirm this; copying the library-local
@@ -1225,6 +1238,7 @@ def build_pcb(
                 {**comp.fields, "PCBAI_BLOCK": comp.block_id},
                 reference_labels[ref],
                 dnp=comp.dnp,
+                copper_layer_names=copper_layer_names,
             )
         )
 
