@@ -122,10 +122,10 @@ async function main() {
       let count = 0;
       const mutate = (item) => {
         if (item.net === "GND") {
-          item.net = 1;
+          item.net = 7;
           count += 1;
         } else if (item.net?.name === "GND") {
-          item.net = { number: 1, name: "GND" };
+          item.net = { number: 7, name: "GND" };
           count += 1;
         }
         if (typeof item.items === "function") {
@@ -133,10 +133,15 @@ async function main() {
         }
       };
       for (const item of viewer.board.items()) mutate(item);
-      viewer.board.nets = [{ number: 1, name: "GND" }];
+      viewer.board.nets = [{ number: 7, name: "GND" }];
       return count;
     });
     check("legacy fixture has numbered GND copper", legacyNumberedItems > 0, `got ${legacyNumberedItems}`);
+    const legacyNetName = await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      return Array.from(viewer.board.items()).find((item) => item.net === 7)?.netname;
+    });
+    check("legacy netname lookup uses net number", legacyNetName === "GND", `got ${legacyNetName}`);
     await page.evaluate(() => {
       const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
       viewer.highlight_net("GND");

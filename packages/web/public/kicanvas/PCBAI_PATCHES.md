@@ -10,6 +10,8 @@ Upstream expects legacy numeric board nets. KiCad 10 writes direct string refere
 - parses `(net "NAME")` pad expressions into a net object with `name` while retaining legacy `(net 3 "NAME")` parsing;
 - matches highlight filters against either net numbers or net names;
 - resolves string highlight filters through the legacy numbered board net table when one exists;
+- looks up legacy net names by their declared net number rather than by array position;
+- prefers exact line/circular copper hit geometry when net bounding boxes overlap and refuses an ambiguous automatic net pick when KiCanvas cannot offer its disambiguation menu;
 - returns direct string nets from `netname` accessors;
 - treats numeric net zero as a real filter;
 - treats `highlight_net(null)` as an explicit overlay clear;
