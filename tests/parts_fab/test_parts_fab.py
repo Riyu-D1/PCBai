@@ -625,6 +625,18 @@ def test_negated_or_navigational_below_is_not_a_trace_violation():
     assert "minimum-trace" not in [finding.rule for finding in parse_fab_review("For trace width, see notes below.")]
 
 
+def test_trace_width_limit_specification_does_not_hide_defect():
+    findings = parse_fab_review("Minimum trace width is 0.10 mm. Trace width is below minimum.")
+    trace = [finding for finding in findings if finding.rule == "minimum-trace"]
+    assert len(trace) == 1
+    assert "below minimum" in trace[0].message
+
+
+def test_bare_minimum_trace_width_specification_is_not_an_error():
+    findings = parse_fab_review("Minimum trace width is 0.10 mm.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+
+
 def test_real_public_fab_review_cases_parse_expected_rules():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")
