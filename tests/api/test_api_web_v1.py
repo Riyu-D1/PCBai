@@ -1156,6 +1156,56 @@ def test_add_component_from_lcsc_imports_external_library_and_adds_symbol(tmp_pa
     assert not (project / "library" / "C999999").exists()
 
 
+def test_failed_lcsc_sync_error_names_inserted_component(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    repo = Path(__file__).parents[2]
+
+    def fake_import(lcsc: str, output_dir: str | Path, overwrite: bool = False, timeout_s: int = 120):
+        target = Path(output_dir)
+        target.mkdir(parents=True, exist_ok=True)
+        symbol_file = target / f"{lcsc}.kicad_sym"
+        symbol_text = (repo / "packages/core/pcbai_core/gen/data/pcbai.kicad_sym").read_text(encoding="utf-8")
+        symbol_file.write_text(symbol_text.replace('(symbol "pcbai:R"', '(symbol "R"', 1), encoding="utf-8")
+        footprint_dir = target / f"{lcsc}.pretty"
+        footprint_dir.mkdir(exist_ok=True)
+        footprint = footprint_dir / "R_0603_1608Metric.kicad_mod"
+        footprint.write_bytes((repo / "packages/core/pcbai_core/gen/data/footprints/R_0603_1608Metric.kicad_mod").read_bytes())
+        return {
+            "lcsc": lcsc,
+            "output_dir": target,
+            "symbol_file": symbol_file,
+            "symbols": ["R"],
+            "footprint_dir": footprint_dir,
+            "footprints": [footprint],
+            "converter": "fake-test-importer",
+        }
+
+    import pcbai_core.library
+    import pcbai_core.pcb_sync
+
+    def failed_route(*args, **kwargs):
+        raise pcbai_core.pcb_sync.PcbSyncRouteError("autorouting failed or is incomplete (unrouted nets: PWR); synchronization was rolled back")
+
+    monkeypatch.setattr(pcbai_core.library, "import_lcsc", fake_import)
+    monkeypatch.setattr(pcbai_core.pcb_sync, "validate_router_available", lambda _router: None)
+    monkeypatch.setattr(pcbai_core.pcb_sync, "_route_synchronized_project", failed_route)
+
+    response = client.post(
+        f"/projects/{key}/components/add-lcsc",
+        json={"ref": "R92", "lcsc": "C999999", "value": "4k7", "route": True},
+        headers=auth(),
+    )
+
+    assert response.status_code == 500
+    detail = response.json()["error"]["message"]
+    assert "R92 was imported and inserted in the schematic" in detail
+    assert "Do not retry the same reference" in detail
+    assert '"Reference" "R92"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
 def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     project = tmp_path / "demo board"

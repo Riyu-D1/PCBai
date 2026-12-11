@@ -932,6 +932,8 @@ def add_component_from_lcsc(key: str, payload: dict[str, Any] = Body(...)) -> JS
             raise ValueError("ref must be an annotated reference such as U9 or R12")
         if not lcsc.startswith("C") or not lcsc[1:].isdigit():
             raise ValueError("lcsc must be a part number such as C25804")
+        from pcbai_core.pcb_sync import PcbSyncRouteError
+
         if bool(payload.get("route", True)):
             from pcbai_core.pcb_sync import validate_router_available
 
@@ -975,7 +977,13 @@ def add_component_from_lcsc(key: str, payload: dict[str, Any] = Body(...)) -> JS
             )
             entries.append(apply_command(p.sch_path, add_command, actor=actor, git_commit=True))
             sync_command = SyncPcbCommand(route=bool(payload.get("route", True)), router=str(payload.get("router", "auto")))
-            entries.append(apply_command(p.sch_path, sync_command, actor=actor, git_commit=True))
+            try:
+                entries.append(apply_command(p.sch_path, sync_command, actor=actor, git_commit=True))
+            except PcbSyncRouteError as exc:
+                raise PcbSyncRouteError(
+                    f"{ref} was imported and inserted in the schematic, but {exc}. "
+                    "Do not retry the same reference; finish wiring/labels in KiCad and rerun PCB sync."
+                ) from exc
         return {
             "ref": ref,
             "lcsc": lcsc,
