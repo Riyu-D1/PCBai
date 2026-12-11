@@ -453,6 +453,29 @@ def test_external_change_sync_does_not_block_older_journal_undo(tmp_path: Path, 
     assert entry.command.params["undone_type"] == "add_component"
 
 
+def test_sync_result_tracks_exact_output_bytes(project_dir: Path) -> None:
+    result = sync_project_pcb(open_project(project_dir), {})
+
+    assert result.output_bytes == open_project(project_dir).pcb_path.read_bytes()
+
+
+def test_cancel_after_sync_write_rolls_back(project_dir: Path, monkeypatch) -> None:
+    import pcbai_core.pcb_sync as pcb_sync
+
+    before = open_project(project_dir).pcb_path.read_bytes()
+
+    def cancelled_parse(_path):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(pcb_sync, "parse_file", cancelled_parse)
+    monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (True, "ok"))
+
+    with pytest.raises(KeyboardInterrupt):
+        apply_command(project_dir, SyncPcbCommand(route=True, router="tscircuit"))
+
+    assert open_project(project_dir).pcb_path.read_bytes() == before
+
+
 def test_failed_route_rolls_back_synced_board(project_dir: Path, monkeypatch) -> None:
     import pcbai_core.gen.router_bridge as router_bridge
     import pcbai_core.pcb_sync as pcb_sync

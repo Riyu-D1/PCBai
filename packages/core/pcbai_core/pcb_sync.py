@@ -33,6 +33,7 @@ from .kicad.sexpr import (
     SAtom,
     child_value,
     children,
+    dumps,
     first_child,
     parse,
     parse_file,
@@ -63,6 +64,7 @@ class PcbSyncResult:
     renamed_nets: dict[str, str] = field(default_factory=dict)
     skipped_no_footprint: list[str] = field(default_factory=list)
     input_bytes: bytes = field(default_factory=bytes, repr=False)
+    output_bytes: bytes = field(default_factory=bytes, repr=False)
 
 
 def pin_net_assignments(schematic_nets: dict[str, set[tuple[str, str]]]) -> dict[tuple[str, str], str]:
@@ -824,7 +826,9 @@ def sync_project_pcb(
         _top_level_net_nodes(root_node, net_numbers)
     if project.pcb_path.read_bytes() != source_bytes:
         raise PcbSyncExternalChangeError("PCB changed outside PCBai while synchronization was being prepared; board was not changed")
-    write_file(project.pcb_path, parsed)
+    output_text = dumps(parsed)
+    project.pcb_path.write_text(output_text, encoding="utf-8")
+    result.output_bytes = output_text.encode("utf-8")
     return result
 
 
@@ -1029,9 +1033,9 @@ def _route_synchronized_project(project: Project, timeout_s: int = 300, router: 
     initial_graph = build_design_graph(project)
     assignments = resolve_pcb_assignments(schematic_nets, initial_graph)
     sync_result = sync_project_pcb(project, schematic_nets, assignments, allow_copper_overlap=True)
-    sync_bytes = project.pcb_path.read_bytes()
-    last_good_bytes = sync_bytes
     try:
+        sync_bytes = sync_result.output_bytes
+        last_good_bytes = sync_bytes
         parsed = parse_file(project.pcb_path)
         if not parsed or not isinstance(parsed[0], list):
             raise PcbSyncError(f"cannot parse PCB: {project.pcb_path}")
