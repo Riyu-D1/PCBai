@@ -55,7 +55,12 @@ export default function Schematic() {
 
   useEffect(() => {
     const sharedRef = workspaceSelection.selection.ref;
-    if (sharedRef && sharedRef !== selectedRef) selectComponent(sharedRef);
+    if (sharedRef && sharedRef !== selectedRef) {
+      selectComponent(sharedRef);
+    } else if (!sharedRef && selectedRef) {
+      setSelectedRef(null);
+      populateComponent(null, graphRef.current);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceSelection.selection.ref]);
 
