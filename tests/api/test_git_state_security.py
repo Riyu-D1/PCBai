@@ -13,7 +13,9 @@ def test_git_state_disables_repository_fsmonitor_hook(tmp_path: Path) -> None:
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     with (repo / ".git" / "config").open("a", encoding="utf-8") as handle:
-        handle.write(f"\n[core]\n\tfsmonitor = {hook}\n")
+        # Forward slashes only: backslashes are escape characters in git
+        # config values, so a native Windows path would corrupt the file.
+        handle.write(f"\n[core]\n\tfsmonitor = {hook.as_posix()}\n")
     (repo / "file.txt").write_text("data", encoding="utf-8")
 
     state = git_state_for(repo)

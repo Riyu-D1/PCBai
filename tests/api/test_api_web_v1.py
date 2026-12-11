@@ -1307,7 +1307,9 @@ def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Pa
     assert coder["commands"] == {"set_value": 2}
     assert "3.3 V or 5 V sensor footprint?" in data["brief"]
     assert "move_footprint by human" in data["brief"]
-    assert f"pcbai status {str(project)!r} --json" in data["brief"]
+    from pcbai_api.app import _shell_quote_path
+
+    assert f"pcbai status {_shell_quote_path(project)} --json" in data["brief"]
     assert "do not sign the gate" in data["brief"]
 
 
@@ -1315,9 +1317,10 @@ def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Pa
 def test_agent_brief_windows_command_line_quoting() -> None:
     from pcbai_api.app import _shell_quote_path
 
-    assert _shell_quote_path(Path("C:/boards/demo board"), platform="nt") == '"C:/boards/demo board"'
-    assert _shell_quote_path(Path("C:/boards/demo"), platform="nt") == '"C:/boards/demo"'
-    assert _shell_quote_path(Path("C:/boards/Sensor(v2)"), platform="nt") == '"C:/boards/Sensor(v2)"'
+    for raw in ("C:/boards/demo board", "C:/boards/demo", "C:/boards/Sensor(v2)"):
+        # Path stringifies with native separators, so the expectation follows
+        # the host rendering; the contract is verbatim double-quoted content.
+        assert _shell_quote_path(Path(raw), platform="nt") == f'"{str(Path(raw))}"'
     assert not _shell_quote_path(Path("C:/boards/demo board"), platform="nt").startswith("'")
 
 
