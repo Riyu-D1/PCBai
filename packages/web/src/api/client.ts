@@ -11,6 +11,7 @@ import type {
   JournalEntry,
   SnapshotStatus,
   SettingsStatus,
+  EnvironmentStatus,
   Project,
   ValidationReport,
 } from "./types";
@@ -128,6 +129,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   listProjects: () => request<Project[]>("/projects"),
+  getEnvironment: () => request<EnvironmentStatus>("/environment"),
   openProject: (path: string) =>
     request<Project>(`/projects/open?path=${encodeURIComponent(path)}`, {
       method: "POST",

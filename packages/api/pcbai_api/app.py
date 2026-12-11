@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -43,6 +44,12 @@ from pcbai_core.kicad.sexpr import SAtom, children, first_child, parse_file, wri
 from pcbai_core.models import Project
 from pcbai_core.parts import provider_from_environment, provider_from_project
 from pcbai_core.parts.select import PartsProviderError
+from pcbai_core.parts.snapshot import (
+    SnapshotPartsProvider,
+    default_cache_dir,
+    read_provenance,
+    snapshot_date_from_provenance,
+)
 from pcbai_core.resources import resource_root
 from pydantic import BaseModel
 
@@ -169,6 +176,20 @@ def git_state_for(path: Path) -> dict[str, Any]:
 
 
 def payload_for_project(p: Project) -> dict[str, Any]:
+    source_paths = [p.pro_path, p.sch_path, p.pcb_path, p.path / "pcbai.yaml"]
+    mtimes = [path.stat().st_mtime for path in source_paths if path.exists()]
+    modified_at = datetime.fromtimestamp(max(mtimes), timezone.utc).isoformat() if mtimes else None
+    gate_state = _registered_gate_status_for_project(p)
+    gate_status = gate_state.get("status") if gate_state.get("status") != "missing" else None
+    gate_generated_at = None
+    report_path = _gate_report_path(p)
+    if report_path.exists():
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            report = {}
+        if isinstance(report, dict):
+            gate_generated_at = report.get("generated_at")
     return {
         "id": project_id_for(p.sch_path),
         "path": p.path,
@@ -179,6 +200,9 @@ def payload_for_project(p: Project) -> dict[str, Any]:
         "pcb_path": p.pcb_path,
         "pro_path": p.pro_path,
         "pcbai_yaml": p.pcbai_yaml,
+        "modified_at": modified_at,
+        "gate_status": gate_status,
+        "gate_generated_at": gate_generated_at,
     }
 
 
@@ -426,6 +450,69 @@ def create_project(path: str, name: str | None = None, overwrite: bool = False) 
         p = init_project(path, name, overwrite)
         register_project(p)
         return payload_for_project(p)
+
+    return respond(work)
+
+
+@app.get("/environment")
+def environment() -> JSONResponse:
+    def work() -> dict[str, Any]:
+        kicad: dict[str, Any] = {"available": False, "path": None, "version": None}
+        try:
+            cli = KiCadCli.discover()
+            kicad = {"available": True, "path": str(cli.executable), "version": cli.version()}
+        except Exception as exc:
+            kicad["message"] = str(exc)
+        provenance = read_provenance(default_cache_dir())
+        snapshot_path = Path(str(provenance.get("path", ""))).expanduser() if provenance else None
+        snapshot_available = False
+        snapshot_rows = None
+        snapshot_note = "no usable local snapshot provenance found"
+        if snapshot_path and snapshot_path.exists():
+            try:
+                provider = SnapshotPartsProvider(snapshot_path, snapshot_date_from_provenance(provenance))
+                provider.validate_usable()
+                snapshot_rows = provider.count_rows()
+                snapshot_available = True
+                snapshot_note = "snapshot data is not live stock or pricing"
+            except Exception as exc:
+                snapshot_note = f"snapshot is present but not usable: {exc}"
+        mcp: dict[str, Any] = {"available": False, "path": shutil.which("pcbai-mcp")}
+        pcbai_cli = shutil.which("pcbai")
+        if not pcbai_cli:
+            mcp["message"] = "pcbai CLI is not on PATH, so the MCP server cannot be probed"
+        else:
+            try:
+                proc = subprocess.run([pcbai_cli, "mcp", "doctor", "--json"], capture_output=True, text=True, timeout=15, check=False)
+                doctor = json.loads(proc.stdout).get("data", {}) if proc.returncode == 0 else {}
+                read_only = doctor.get("read_only_call") or {}
+                mcp.update(
+                    {
+                        "available": bool(doctor.get("initialized") and read_only.get("succeeded")),
+                        "tool_count": doctor.get("tool_count"),
+                    }
+                )
+                if not mcp["available"]:
+                    mcp["message"] = (proc.stderr or proc.stdout or "MCP doctor failed").strip()[-500:]
+            except Exception as exc:
+                mcp["message"] = str(exc)
+        return {
+            "kicad": kicad,
+            "parts_snapshot": {
+                "available": snapshot_available,
+                "snapshot_date": snapshot_date_from_provenance(provenance),
+                "row_count": snapshot_rows,
+                "note": snapshot_note,
+            },
+            "mcp": mcp,
+            "jlc_open_api": {
+                "configured": bool(
+                    (os.environ.get("JLC_OPEN_APP_ID") or os.environ.get("JLCPCB_APP_ID"))
+                    and (os.environ.get("JLC_OPEN_ACCESS_KEY") or os.environ.get("JLCPCB_ACCESS_KEY"))
+                    and (os.environ.get("JLC_OPEN_SECRET_KEY") or os.environ.get("JLCPCB_SECRET_KEY"))
+                )
+            },
+        }
 
     return respond(work)
 
@@ -1498,39 +1585,47 @@ def _source_file_hashes(p: Project) -> dict[str, str]:
     return hashes
 
 
+def _registered_gate_status_for_project(p: Project) -> dict[str, Any]:
+    from pcbai_core.fab.gate import gate_status
+    from pcbai_core.kicad.project import read_pcbai_yaml
+
+    report_path = _gate_report_path(p)
+    yaml_gate = (read_pcbai_yaml(p.path).get("gate") or {})
+    had_signoff = report_path.with_suffix(".signoff.json").exists() or bool(yaml_gate.get("signed_off_by"))
+    if not had_signoff and report_path.exists():
+        try:
+            had_signoff = json.loads(report_path.read_text(encoding="utf-8")).get("status") == "signed_off"
+        except json.JSONDecodeError:
+            had_signoff = False
+    try:
+        status = gate_status(report_path)
+    except Exception as exc:
+        status = {
+            "status": "invalid",
+            "signed_off": False,
+            "invalidated_by": f"gate report is unreadable: {exc}",
+            "report": str(report_path),
+        }
+    if not had_signoff and status.get("status") != "invalid":
+        status["invalidated_by"] = None
+    recorded = (yaml_gate.get("source_sha256") or {})
+    if status.get("status") != "invalid" and recorded and recorded != _source_file_hashes(p):
+        report = status.get("report")
+        current_status = "ready_for_signoff"
+        if report and Path(report).exists():
+            try:
+                data = json.loads(Path(report).read_text(encoding="utf-8"))
+                if data.get("blocking") or data.get("unfitted"):
+                    current_status = "blocked"
+            except json.JSONDecodeError:
+                pass
+        status.update({"status": current_status, "signed_off": False, "invalidated_by": "source files changed after signoff"})
+    return status
+
+
 @app.get("/projects/{key}/gate/status")
 def registered_gate_status(key: str) -> JSONResponse:
-    def work() -> dict[str, Any]:
-        from pcbai_core.fab.gate import gate_status
-        from pcbai_core.kicad.project import read_pcbai_yaml
-
-        p = project_from_key(key)
-        report_path = _gate_report_path(p)
-        yaml_gate = (read_pcbai_yaml(p.path).get("gate") or {})
-        had_signoff = report_path.with_suffix(".signoff.json").exists() or bool(yaml_gate.get("signed_off_by"))
-        if not had_signoff and report_path.exists():
-            try:
-                had_signoff = json.loads(report_path.read_text(encoding="utf-8")).get("status") == "signed_off"
-            except json.JSONDecodeError:
-                had_signoff = False
-        status = gate_status(report_path)
-        if not had_signoff:
-            status["invalidated_by"] = None
-        recorded = (yaml_gate.get("source_sha256") or {})
-        if recorded and recorded != _source_file_hashes(p):
-            report = status.get("report")
-            current_status = "ready_for_signoff"
-            if report and Path(report).exists():
-                try:
-                    data = json.loads(Path(report).read_text(encoding="utf-8"))
-                    if data.get("blocking") or data.get("unfitted"):
-                        current_status = "blocked"
-                except json.JSONDecodeError:
-                    pass
-            status.update({"status": current_status, "signed_off": False, "invalidated_by": "source files changed after signoff"})
-        return status
-
-    return respond(work)
+    return respond(lambda: _registered_gate_status_for_project(project_from_key(key)))
 
 
 @app.post("/projects/{key}/gate/sign")
