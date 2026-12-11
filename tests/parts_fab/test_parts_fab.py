@@ -532,6 +532,15 @@ def test_dfm_does_not_require_annular_ring_on_npth():
     assert not any(finding.rule == "dfm_small_annular_ring" for finding in findings)
 
 
+def test_fab_review_board_evidence_is_limited_to_cited_refs(tmp_path):
+    source = Path(__file__).parents[2] / "examples/fast-test/fast-test.kicad_pcb"
+    pcb = tmp_path / "board.kicad_pcb"
+    pcb.write_text(source.read_text(encoding="utf-8").replace("np_thru_hole", "thru_hole", 1), encoding="utf-8")
+    findings = parse_fab_review("The annular ring at H1 is too small.", pcb_path=pcb)
+    assert findings[0].refs == ["H1"]
+    assert not any(evidence.kind == "board-dfm" for evidence in findings[0].evidence)
+
+
 def test_real_public_fab_review_cases_parse_expected_rules():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")
