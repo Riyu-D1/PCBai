@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import os
 import shutil
+import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -36,6 +38,7 @@ from pcbai_core.models import (
 )
 from pcbai_core.parts import (
     FixturePartsProvider,
+    JlcOpenApiBusinessError,
     JlcOpenApiClient,
     initialize_fixture_db,
     normalize_package,
@@ -271,6 +274,83 @@ def test_jlc_client_recorded_fixture_transport_only():
     assert json.loads(calls[0][4].decode()) == {"componentCodes": ["C25804"]}
     assert calls[0][3]["Authorization"].startswith('JOP appid="app",accesskey="key"')
     assert "signature=" in calls[0][3]["Authorization"]
+
+
+def test_jlc_client_parses_live_probed_component_shape():
+    fixture = json.loads(
+        (Path(__file__).parents[1] / "fixtures/jlc-open-api/component-detail-live-shape.json").read_text(encoding="utf-8")
+    )
+
+    def transport(url, method, params, headers, body):
+        return fixture["response"]
+
+    client = JlcOpenApiClient(
+        "app", "key", "secret", base_url="https://example.invalid", transport=transport
+    )
+    part = client.get_part("C25804")
+    assert part is not None
+    assert part.lcsc == "C25804"
+    assert part.mpn == "0603WAF1002T5E"
+    assert part.category == "Resistors / Chip Resistor - Surface Mount"
+    assert part.library_type.value == "Basic"
+    assert part.pin_count == 2
+    assert part.stock == 12345
+    assert [(tier.qty, tier.usd) for tier in part.price_tiers] == [(1, 0.002), (100, 0.0015)]
+    assert part.source.provider == "jlc-open-api"
+    assert part.source.fixture is False
+
+
+def test_jlc_client_raises_recorded_permission_denied_response():
+    fixture = json.loads(
+        (Path(__file__).parents[1] / "fixtures/jlc-open-api/permission-denied-403-recorded.json").read_text(encoding="utf-8")
+    )
+
+    def transport(url, method, params, headers, body):
+        return fixture["response"]
+
+    client = JlcOpenApiClient(
+        "app", "key", "secret", base_url="https://example.invalid", transport=transport
+    )
+    with pytest.raises(JlcOpenApiBusinessError, match="403.*insufficient permissions"):
+        client.get_part("C25804")
+
+
+def test_jlc_client_parses_json_error_body_from_http_error(monkeypatch):
+    fixture = json.loads(
+        (Path(__file__).parents[1] / "fixtures/jlc-open-api/permission-denied-403-recorded.json").read_text(encoding="utf-8")
+    )
+    body = json.dumps(fixture["response"]).encode()
+
+    def fake_urlopen(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO(body))
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    client = JlcOpenApiClient("app", "key", "secret")
+    with pytest.raises(JlcOpenApiBusinessError, match="403.*insufficient permissions"):
+        client.get_part("C25804")
+
+
+def test_jlc_detail_batch_limit():
+    client = JlcOpenApiClient("app", "key", "secret", base_url="https://example.invalid")
+    with pytest.raises(ValueError, match="1000"):
+        client.get_parts([f"C{index}" for index in range(1001)])
+
+
+@pytest.mark.skipif(
+    not all(os.environ.get(name) for name in ("JLCPCB_APP_ID", "JLCPCB_ACCESS_KEY", "JLCPCB_SECRET_KEY")),
+    reason="optional live JLC Open API test requires JLCPCB_APP_ID/JLCPCB_ACCESS_KEY/JLCPCB_SECRET_KEY",
+)
+def test_jlc_live_detail_when_credentials_are_present():
+    client = JlcOpenApiClient(
+        os.environ["JLCPCB_APP_ID"],
+        os.environ["JLCPCB_ACCESS_KEY"],
+        os.environ["JLCPCB_SECRET_KEY"],
+    )
+    part = client.get_part("C25804")
+    assert part is not None
+    assert part.lcsc == "C25804"
+    assert part.source.provider == "jlc-open-api"
+    assert part.source.fixture is False
 
 
 def test_snapshot_download_cache_file_url(tmp_path):
