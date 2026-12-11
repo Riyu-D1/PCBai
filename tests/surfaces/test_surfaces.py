@@ -395,6 +395,22 @@ def test_fastapi_release_check_requires_release_manifest(tmp_path: Path, monkeyp
     assert b"no release manifest" in response.body
 
 
+def test_fastapi_release_check_rejects_manifest_outside_project(tmp_path: Path, monkeypatch) -> None:
+    from pcbai_api import app as api_module
+
+    project_dir = tmp_path / "board"
+    outside = tmp_path / "outside" / "manifest.json"
+    outside.parent.mkdir(parents=True)
+    outside.write_text("{}", encoding="utf-8")
+    report_path = project_dir / "build" / "pcbai" / "gate" / "gate-report.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({"artifacts": {"manifest": str(outside)}}), encoding="utf-8")
+    monkeypatch.setattr(api_module, "project_from_key", lambda key, **_kwargs: SimpleNamespace(path=project_dir))
+    response = api_module.check_registered_release("anything")
+    assert response.status_code == 400
+    assert b"escapes the project directory" in response.body
+
+
 def test_fastapi_registered_erc_uses_project_named_report(tmp_path: Path, monkeypatch) -> None:
     from pcbai_api import app as api_module
     from pcbai_core.kicad.cli import KiCadCli
