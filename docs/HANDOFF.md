@@ -6,9 +6,9 @@ This handoff is for continuing the work in a local Devin CLI session on Riyansh'
 
 - `main`: `28c6cba7996761bb67bc9ade6e36b3fab8bccb54` (`Merge pull request #20 ...`). Run-2 PRs #1–#20 are merged.
 - Run-3 work is **not merged**. It is in open stacked PRs plus one pushed/unopened autosave branch.
-- Stack tip before handoff: branch `devin/run3-autosave-recovery`; use `git rev-parse devin/run3-autosave-recovery` after fetching for its exact commit.
+- Stack tip before handoff: branch `devin/run3-autosave-recovery`, commit `780dc3c419dd8ad7d139b2ca4fc2d60bb1796fa8` plus this handoff-state correction commit; use `git rev-parse devin/run3-autosave-recovery` after fetching for the final exact tip.
 - Repository visibility was still `PRIVATE` in the cloud session. The integration token received `HTTP 403: Resource not accessible by integration` when attempting to make it public. Making it public remains a user action unless suitable credentials exist locally.
-- Secret scan before handoff: `/tmp/gitleaks git --redact --no-banner .` scanned **796 commits / 53.11 MB** and reported **no leaks found**. No credentials were intentionally committed.
+- Secret scan before handoff: `/tmp/gitleaks git --redact --no-banner .` scanned **797 commits / 53.15 MB** and reported **no leaks found**. No credentials were intentionally committed.
 
 ## Done and locally verified
 
