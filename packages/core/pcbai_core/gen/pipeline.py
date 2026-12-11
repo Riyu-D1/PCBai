@@ -6,7 +6,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,6 +18,7 @@ from ..models import DesignGraph, RouterResult
 from ..resources import resource_root
 from .expand import ExpandedDesign, expand_spec
 from .freerouting import run_freerouting
+from .kicad_python import pcbnew_python_executable
 from .pcb import Placement as GenPlacement
 from .pcb import (
     PlacementError,
@@ -267,7 +267,7 @@ def refill_zones(pcb_path: Path) -> tuple[bool, str]:
     )
     try:
         proc = subprocess.run(
-            [sys.executable, "-c", script, str(pcb_path)],
+            [pcbnew_python_executable(), "-c", script, str(pcb_path)],
             capture_output=True,
             text=True,
             timeout=30,

@@ -76,3 +76,17 @@ def test_desktop_main_uses_sidecar_token_and_resources() -> None:
     assert "open-project-file" in main
     assert "--pcbai-api-base=" in preload
     assert "getPathForFile" in preload
+
+
+def test_frozen_sidecar_does_not_use_api_executable_as_python(monkeypatch) -> None:
+    import sys
+
+    from pcbai_core.gen.kicad_python import pcbnew_python_executable
+
+    monkeypatch.delenv("PCBAI_KICAD_PYTHON", raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "executable", "/tmp/frozen-pcbai-api")
+    assert pcbnew_python_executable() != sys.executable
+    monkeypatch.setenv("PCBAI_KICAD_PYTHON", "/opt/kicad-python")
+    assert pcbnew_python_executable() == "/opt/kicad-python"
