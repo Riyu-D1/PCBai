@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -42,7 +43,12 @@ def evaluate_gate(report: GateReport) -> GateReport:
 def write_gate_report(report: GateReport, output: str | Path) -> Path:
     out = Path(output)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    temporary = out.with_name(f".{out.name}.{os.getpid()}.tmp")
+    try:
+        temporary.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        os.replace(temporary, out)
+    finally:
+        temporary.unlink(missing_ok=True)
     return out
 
 
@@ -129,13 +135,15 @@ def signoff_gate(
 
 
 def apply_signoff(report_path: str | Path, signer: str) -> GateReport:
-    report = GateReport.model_validate_json(Path(report_path).read_text(encoding="utf-8"))
+    rp = Path(report_path)
+    report = GateReport.model_validate_json(rp.read_text(encoding="utf-8"))
+    if report.status == GateStatus.signed_off and not validate_signoff(rp):
+        report = invalidate_signoff(rp)
     if report.status != GateStatus.ready_for_signoff:
         raise ValueError("gate is not ready for signoff")
     _require_source_files_current(report.model_dump(mode="json"))
     report.status = GateStatus.signed_off
     write_gate_report(report, report_path)
-    rp = Path(report_path)
     _write_signoff(rp, signer, rp.with_suffix(".signoff.json"))
     return report
 
