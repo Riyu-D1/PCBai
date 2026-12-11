@@ -76,3 +76,8 @@ No additional external skill was installed for licensing/product groundwork. The
 ## Run 3 desktop performance validation
 
 `test-driven-development` and `playwright-skill` guidance were applied to the large-board responsiveness evidence: build a deterministic fixture, drive the real Electron webview rather than inferring responsiveness from file parsing, wait for KiCanvas's real load completion signal, record frame timing and graph/API latency, and preserve screenshot plus JSON evidence outside the application workspace.
+
+## Run 3 installed-artifact smoke validation
+
+- `test-driven-development` guided the regression posture, but the installer-smoke work was characterization/integration validation rather than pure test-first development: the first real Linux run exposed the relative AppImage path failure, the workflow was corrected to pass an absolute path, and the same real installed-artifact flow was rerun green. No unit test was manufactured for Electron/OS package installation because the meaningful boundary is the real installer/application process.
+- `playwright-skill` guidance was applied to the desktop-webview smoke flow: drive the real installed executable, wait for semantic UI/application states, and assert durable project/API evidence rather than screenshots alone.
