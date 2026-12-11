@@ -77,7 +77,7 @@ export default function Board() {
     if (!project) return;
     try {
       const result = await api.runDrc(project);
-      setMessage(`${prefix} Re-run DRC exit ${result.exit_code}; report: ${result.report}`);
+      setMessage(`${prefix} Re-run DRC exit ${result.exit_code}. Fresh findings appear below.`);
     } catch (exc) {
       setMessage(`${prefix} The edit was journaled, but DRC could not be re-run: ${exc instanceof Error ? exc.message : "DRC failed"}`);
     }
@@ -143,7 +143,7 @@ export default function Board() {
     setMessage(null);
     try {
       const result = await api.runDrc(project);
-      setMessage(`kicad-cli DRC finished with exit ${result.exit_code}; report: ${result.report}`);
+      setMessage(`kicad-cli DRC finished with exit ${result.exit_code}. Fresh findings appear below.`);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "DRC failed");
     }
@@ -169,7 +169,7 @@ export default function Board() {
     <div>
       <h1>Board</h1>
       <div className="split-view">
-        <div>
+        <div className="viewer-column">
           <KiCanvasEmbed
             key={viewerVersion}
             kind="board"
@@ -196,9 +196,9 @@ export default function Board() {
                       {net ? <p className="muted">{net.pins.length} pins: {net.pins.slice(0, 10).map((pin) => `${pin.component_ref}.${pin.number}`).join(", ")}{net.pins.length > 10 ? "…" : ""}</p> : <p className="muted">No exact net match in the design graph.</p>}
                     </div>
                   )}
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div className="section-header">
                     <h2>Placements</h2>
-                    <div className="button-row" style={{ margin: 0 }}>
+                    <div className="button-row inline-actions">
                       <button type="button" onClick={rerunDrc}>Re-run DRC</button>
                       <button type="button" onClick={undoEdit}>Undo</button>
                     </div>
@@ -260,7 +260,7 @@ export default function Board() {
                           key={finding.id}
                           onMouseEnter={() => finding.location?.ref && setHoveredFindingRef(finding.location.ref)}
                           onMouseLeave={() => setHoveredFindingRef(null)}
-                          style={{ cursor: finding.location?.ref ? "pointer" : undefined }}
+                          className={finding.location?.ref ? "clickable" : undefined}
                         >
                           <span className={`badge ${finding.severity}`}>{finding.severity}</span>{" "}
                           {finding.location?.ref ?? "project"}: {finding.message}

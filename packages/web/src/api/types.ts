@@ -158,6 +158,7 @@ export interface Project {
   path: string;
   name: string;
   kicad_version: number | null;
+  git?: { present: boolean; branch: string | null; dirty: boolean | null };
   sch_path: string;
   pcb_path: string;
   pro_path: string;
@@ -168,7 +169,7 @@ export interface Command {
   id: string;
   type: string;
   params: Record<string, unknown>;
-  inverse: Record<string, unknown> | null;
+  inverse?: Record<string, unknown> | null;
   created_at: string;
   actor: string;
 }
@@ -253,4 +254,13 @@ export interface FabReviewFinding {
   message: string;
   evidence: Evidence[];
   proposed_action: string | null;
+}
+
+export interface SettingsStatus {
+  edition: string;
+  kicad: { available: boolean; path: string | null; version: string | null; error: string | null };
+  parts_snapshot: SnapshotStatus;
+  jlc_api: { app_id: boolean; access_key: boolean; secret_key: boolean; configured: boolean };
+  llm: { configured: boolean; base_url: string | null; model: string | null };
+  telemetry: { enabled: boolean; mode: string };
 }

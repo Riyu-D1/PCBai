@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { DesignGraph } from "../api/types";
+import { Button } from "../ui/Button";
+import { Input } from "../ui/controls";
+import { Card } from "../ui/Card";
 
 function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
@@ -32,7 +35,7 @@ export default function CommandPalette({ project }: { project: string }) {
     setBusy(true);
     try {
       const result = await api.runDrc(project);
-      setStatus(`DRC finished with exit ${result.exit_code}; report: ${result.report}`);
+      setStatus(`DRC finished with exit ${result.exit_code}. Report path is available in the project artifacts.`);
     } catch (exc) {
       setStatus(exc instanceof Error ? exc.message : "DRC failed");
     } finally {
@@ -97,45 +100,45 @@ export default function CommandPalette({ project }: { project: string }) {
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} style={{ margin: "0.4rem 0.6rem" }}>⌘K Command</button>
+      <div className="rail-section"><Button type="button" onClick={() => setOpen(true)} aria-label="Open command palette">{navigator.platform.toLowerCase().includes("mac") ? "⌘K" : "Ctrl+K"} Command</Button></div>
       {open && (
-        <div role="dialog" aria-label="Command palette" style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.45)" }} onClick={() => setOpen(false)}>
-          <div className="card" style={{ maxWidth: 680, margin: "10vh auto", padding: "1rem" }} onClick={(event) => event.stopPropagation()}>
-            <input
+        <div role="dialog" aria-label="Command palette" className="command-overlay" onClick={() => setOpen(false)}>
+          <Card className="command-dialog" onClick={(event) => event.stopPropagation()}>
+            <Input
               autoFocus
               aria-label="Project-wide find or command"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Find ref, value, or net — or choose a command"
-              style={{ width: "100%", fontSize: "1.05rem" }}
-            />
+              />
+
             {!query.trim() && (
-              <div style={{ marginTop: "0.75rem", display: "grid", gap: "0.35rem" }}>
-                <button type="button" disabled={busy} onClick={() => { setOpen(false); void undo(); }}>Undo last journal command <span className="muted">U</span></button>
-                <button type="button" disabled={busy} onClick={() => { setOpen(false); void runDrc(); }}>Run DRC <span className="muted">D</span></button>
-                <button type="button" onClick={() => { setOpen(false); navigate(`/project/${encodeURIComponent(project)}/gate`); }}>Open order gate <span className="muted">G</span></button>
-                <button type="button" onClick={() => { setOpen(false); navigate(`/project/${encodeURIComponent(project)}/schematic`); }}>Open schematic</button>
-                <button type="button" onClick={() => { setOpen(false); navigate(`/project/${encodeURIComponent(project)}/board`); }}>Open board</button>
+              <div className="command-list">
+                <Button type="button" disabled={busy} onClick={() => { setOpen(false); void undo(); }}><span>Undo last journal command</span><kbd>U</kbd></Button>
+                <Button type="button" disabled={busy} onClick={() => { setOpen(false); void runDrc(); }}><span>Run DRC</span><kbd>D</kbd></Button>
+                <Button type="button" onClick={() => { setOpen(false); navigate(`/project/${encodeURIComponent(project)}/gate`); }}><span>Open order gate</span><kbd>G</kbd></Button>
+                <Button type="button" onClick={() => { setOpen(false); navigate(`/project/${encodeURIComponent(project)}/schematic`); }}><span>Open schematic</span></Button>
+                <Button type="button" onClick={() => { setOpen(false); navigate(`/project/${encodeURIComponent(project)}/board`); }}><span>Open board</span></Button>
               </div>
             )}
             {query.trim() && (
-              <div style={{ marginTop: "0.75rem" }}>
+              <div className="command-list">
                 <strong>Components</strong>
                 {results.components.length === 0 ? <p className="muted">No matching refs or values.</p> : results.components.map((row) => (
-                  <button type="button" key={row.ref} onClick={() => goComponent(row.ref)} style={{ display: "block", width: "100%", textAlign: "left", marginTop: "0.25rem" }}>
-                    {row.ref} <span className="muted">{row.value}</span>
-                  </button>
+                  <Button type="button" key={row.ref} onClick={() => goComponent(row.ref)}>
+                    <span>{row.ref}</span><span className="muted">{row.value}</span>
+                  </Button>
                 ))}
-                <strong style={{ display: "block", marginTop: "0.75rem" }}>Nets</strong>
+                <strong className="command-group-label">Nets</strong>
                 {results.nets.length === 0 ? <p className="muted">No matching nets.</p> : results.nets.map((net) => (
-                  <button type="button" key={net} onClick={() => goNet(net)} style={{ display: "block", width: "100%", textAlign: "left", marginTop: "0.25rem" }}>{net}</button>
+                  <Button type="button" key={net} onClick={() => goNet(net)}><span>{net}</span></Button>
                 ))}
               </div>
             )}
-          </div>
+          </Card>
         </div>
       )}
-      {status && <p role="status" style={{ position: "fixed", right: 16, bottom: 16, zIndex: 60, maxWidth: 520 }} className="card">{status}</p>}
+      {status && <p role="status" className="toast ui-card">{status}</p>}
     </>
   );
 }

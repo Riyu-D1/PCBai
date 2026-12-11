@@ -61,10 +61,17 @@ beforeEach(() => {
   })));
 });
 
+
+async function emitViewerLoad(kind: "board" | "schematic") {
+  await waitFor(() => expect(fakeViewers[kind].listeners["kicanvas:load"]).toBeTruthy(), { timeout: 1000 });
+  fakeViewers[kind].listeners["kicanvas:load"]?.({ type: "kicanvas:load" } as Event);
+}
+
 describe("KiCanvasEmbed viewer bridge", () => {
   it("fits board objects, forwards clicked footprint refs, and applies external selection", async () => {
     const onSelectRef = vi.fn();
     render(<KiCanvasEmbed kind="board" src="/board" selectedRef="R1" onSelectRef={onSelectRef} />);
+    await emitViewerLoad("board");
 
     await waitFor(() => expect(fakeViewers.board.zoom_to_board).toHaveBeenCalled(), { timeout: 1000 });
     expect(fakeViewers.board.draw).toHaveBeenCalled();
@@ -91,12 +98,14 @@ describe("KiCanvasEmbed viewer bridge", () => {
       fakeViewers.board.viewport.camera.bbox = { w: 0, h: 0 };
     });
     render(<KiCanvasEmbed kind="board" src="/board" />);
+    await emitViewerLoad("board");
 
     await waitFor(() => expect(fakeViewers.board.viewport.camera.bbox).toEqual({ w: 100, h: 50, amount: 8 }), { timeout: 1000 });
   });
 
   it("fits schematic object bounds rather than the worksheet", async () => {
     render(<KiCanvasEmbed kind="schematic" src="/schematic" selectedRef={null} />);
+    await emitViewerLoad("schematic");
 
     await waitFor(() => expect(fakeViewers.schematic.viewport.camera.bbox).toEqual({ w: 100, h: 50, amount: 8 }), { timeout: 1000 });
     expect(fakeViewers.schematic.zoom_to_board).not.toHaveBeenCalled();

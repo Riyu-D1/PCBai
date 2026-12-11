@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -357,6 +358,201 @@ def test_schematic_files_endpoint_returns_hierarchy_root_first(tmp_path: Path, m
     assert files[1]["content"] == child_text
 
 
+
+
+
+
+
+
+def test_validation_ignores_drc_report_for_sibling_board(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    report_path = project / "build" / "pcbai" / "reports" / "drc.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({
+        "source": "other.kicad_pcb",
+        "violations": [{
+            "severity": "error",
+            "type": "clearance",
+            "description": "Wrong board violation",
+            "items": [{"reference": "U9", "pos": {"x": 1, "y": 2}, "layer": "F.Cu"}],
+        }],
+    }), encoding="utf-8")
+
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+
+    assert response.status_code == 200, response.text
+    assert not any(item["source"] == "kicad_drc" for item in response.json()["data"]["findings"])
+
+
+def test_validation_ignores_drc_report_stale_after_schematic_edit(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    report_path = project / "build" / "pcbai" / "reports" / "drc.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({
+        "source": "demo.kicad_pcb",
+        "violations": [{
+            "severity": "error",
+            "type": "schematic_parity",
+            "description": "Old parity mismatch",
+            "items": [{"reference": "U1", "pos": {"x": 1, "y": 2}, "layer": "F.Cu"}],
+        }],
+    }), encoding="utf-8")
+    schematic_path = project / "demo.kicad_sch"
+    newer = report_path.stat().st_mtime_ns + 10
+    os.utime(schematic_path, ns=(newer, newer))
+
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+
+    assert response.status_code == 200, response.text
+    assert not any(item["source"] == "kicad_drc" for item in response.json()["data"]["findings"])
+
+
+
+
+def test_validation_keeps_board_only_drc_findings_after_schematic_edit(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    report_path = project / "build" / "pcbai" / "reports" / "drc.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({
+        "source": "demo.kicad_pcb",
+        "violations": [{
+            "severity": "error",
+            "type": "clearance",
+            "description": "Board-only clearance violation",
+            "items": [{"reference": "U1", "pos": {"x": 1, "y": 2}, "layer": "F.Cu"}],
+        }],
+    }), encoding="utf-8")
+    (report_path.parent / "drc.pcbai.json").write_text(json.dumps({"schematic_parity": False}), encoding="utf-8")
+    schematic_path = project / "demo.kicad_sch"
+    newer = report_path.stat().st_mtime_ns + 10
+    os.utime(schematic_path, ns=(newer, newer))
+
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+
+    assert response.status_code == 200, response.text
+    assert any(item["source"] == "kicad_drc" and item["rule"] == "clearance" for item in response.json()["data"]["findings"])
+
+
+def test_server_root_redirects_into_app_and_preserves_token_query(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+
+    response = client.get("/?token=abc", follow_redirects=False)
+
+    assert response.status_code == 307
+    assert response.headers["location"] == "/app/?token=abc"
+
+
+def test_kicanvas_assets_are_public_and_contained(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    dist = tmp_path / "dist"
+    (dist / "kicanvas").mkdir(parents=True)
+    (dist / "kicanvas" / "kicanvas.js").write_text("export {};\n", encoding="utf-8")
+    import pcbai_api.app as api_app
+
+    monkeypatch.setattr(api_app, "web_dist_dir", lambda: dist)
+
+    response = client.get("/kicanvas/kicanvas.js")
+    assert response.status_code == 200
+    assert response.text == "export {};\n"
+    assert client.get("/kicanvas/%2e%2e/secret").status_code == 404
+    assert client.get("/projects").status_code == 401
+
+
+
+
+
+
+def test_registered_drc_uses_selected_sibling_project(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "shared"
+    target.mkdir()
+    for stem in ("alpha", "zeta"):
+        for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro", "kicad_prl"):
+            src_file = source / f"fast-test.{suffix}"
+            if src_file.exists():
+                shutil.copyfile(src_file, target / f"{stem}.{suffix}")
+    for stem in ("alpha", "zeta"):
+        opened = client.post("/projects/open", params={"path": str(target / f"{stem}.kicad_sch")}, headers=auth())
+        assert opened.status_code == 200, opened.text
+    seen: list[str] = []
+
+    class FakeKiCad:
+        def drc(self, pcb: Path, output: Path, schematic_parity: bool = False):
+            seen.append(pcb.name)
+            output.write_text(json.dumps({
+                "source": pcb.name,
+                "violations": [{
+                    "severity": "error",
+                    "type": "clearance",
+                    "description": f"{pcb.name} clearance violation",
+                    "items": [{"reference": "U1", "pos": {"x": 1, "y": 2}, "layer": "F.Cu"}],
+                }],
+                "unconnected_items": [],
+                "schematic_parity": [],
+            }), encoding="utf-8")
+            return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    fake = FakeKiCad()
+    import pcbai_api.app as api_app
+
+    monkeypatch.setattr(api_app.KiCadCli, "discover", lambda: fake)
+
+    zeta_response = client.post("/projects/zeta/drc", headers=auth())
+    alpha_response = client.post("/projects/alpha/drc", headers=auth())
+
+    assert zeta_response.status_code == 200, zeta_response.text
+    assert alpha_response.status_code == 200, alpha_response.text
+    assert seen == ["zeta.kicad_pcb", "alpha.kicad_pcb"]
+    report_dir = target / "build" / "pcbai" / "reports"
+    assert (report_dir / "drc-zeta.json").exists()
+    assert (report_dir / "drc-alpha.json").exists()
+
+    validation = client.get("/projects/zeta/validation", headers=auth())
+    assert validation.status_code == 200, validation.text
+    zeta_findings = validation.json()["data"]["findings"]
+    assert any(item["source"] == "kicad_drc" and "zeta.kicad_pcb" in item["message"] for item in zeta_findings)
+
+
+def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    report_path = project / "build" / "pcbai" / "reports" / "drc.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({
+        "source": "demo.kicad_pcb",
+        "violations": [{
+            "severity": "error",
+            "type": "clearance",
+            "description": "Clearance violation",
+            "items": [{"reference": "U1", "net": "VCC", "pos": {"x": 1, "y": 2}, "layer": "F.Cu"}],
+        }]
+    }), encoding="utf-8")
+
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+    assert response.status_code == 200, response.text
+    findings = response.json()["data"]["findings"]
+    assert any(item["source"] == "kicad_drc" and item["location"]["ref"] == "U1" for item in findings)
+
+    pcb_path = project / "demo.kicad_pcb"
+    newer = report_path.stat().st_mtime_ns + 10
+    os.utime(pcb_path, ns=(newer, newer))
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+    findings = response.json()["data"]["findings"]
+    assert not any(item["source"] == "kicad_drc" for item in findings)
+
+
 def test_schematic_files_endpoint_does_not_disclose_outside_sheet_paths(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     project = tmp_path / "demo"
@@ -422,6 +618,29 @@ def test_schematic_files_endpoint_normalizes_sheet_paths_for_kicanvas(tmp_path: 
     assert f'(path "{full_path}"' not in content
     assert f'(path "/{root_uuid}"' in content
     assert full_path in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_settings_status_reports_local_configuration_without_secrets(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    monkeypatch.setenv("PCBAI_LLM_BASE_URL", "https://llm.example/v1")
+    monkeypatch.setenv("PCBAI_LLM_API_KEY", "secret-test-key")
+    monkeypatch.setenv("JLCPCB_APP_ID", "app")
+    monkeypatch.delenv("JLCPCB_ACCESS_KEY", raising=False)
+    monkeypatch.delenv("JLCPCB_SECRET_KEY", raising=False)
+
+    response = client.get("/settings/status", headers=auth())
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["edition"] == "community"
+    assert data["kicad"]["available"] is True
+    assert data["llm"]["configured"] is True
+    assert data["llm"]["base_url"] == "https://llm.example/v1"
+    assert "secret-test-key" not in response.text
+    assert data["jlc_api"]["configured"] is False
+    assert data["jlc_api"]["app_id"] is True
+    assert data["telemetry"] == {"enabled": False, "mode": "off"}
+    assert "parts_snapshot" in data
 
 
 def test_parts_snapshot_status_and_refresh_endpoints(tmp_path: Path, monkeypatch) -> None:

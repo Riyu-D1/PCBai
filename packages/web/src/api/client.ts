@@ -10,6 +10,7 @@ import type {
   GateReport,
   JournalEntry,
   SnapshotStatus,
+  SettingsStatus,
   Project,
   ValidationReport,
 } from "./types";
@@ -30,7 +31,8 @@ export class ApiUnavailable extends Error {
   }
 }
 
-const BASE = "/api";
+const sameOriginApp = window.location.pathname === "/app" || window.location.pathname.startsWith("/app/");
+const BASE = sameOriginApp ? "" : "/api";
 const TOKEN_KEY = "pcbai-api-token";
 
 export function storedToken(): string | null {
@@ -147,6 +149,7 @@ export const api = {
       body: JSON.stringify({ boards, margin }),
     }),
   getSnapshotStatus: () => request<SnapshotStatus>("/parts/snapshot"),
+  getSettingsStatus: () => request<SettingsStatus>("/settings/status"),
   refreshSnapshot: () =>
     request<{ snapshot: string; row_count: number; published_at: string | null }>("/parts/snapshot/refresh", {
       method: "POST",
@@ -171,9 +174,11 @@ export const api = {
       plan_path: string | null;
       plan_markdown: string | null;
       journal: JournalEntry[];
+      journal_entry_count?: number;
       actors: Array<{ actor: string; count: number; commands: Record<string, number>; latest_at: string | null }>;
       pending_questions: string[];
       brief: string;
+      display_brief?: string;
     }>(`/projects/${encodeURIComponent(name)}/agents`),
   applyCommands: (
     name: string,

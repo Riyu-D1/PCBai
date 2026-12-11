@@ -15,7 +15,9 @@ import os
 import re
 import secrets
 import shlex
+import subprocess
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -23,8 +25,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from fastapi import Body, FastAPI, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi import Body, FastAPI, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pcbai_core.fab.threed import footprint_model_report
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
@@ -103,12 +105,60 @@ def project_id_for(path: Path) -> str:
     return hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:16]
 
 
+def _git_args(path: Path, *args: str) -> list[str]:
+    # Repository-local core.fsmonitor can point at an executable. Projects opened
+    # through the API are data, not trusted code, so command-line config must
+    # disable that hook even when the repository config enables it.
+    return ["git", "-c", "core.fsmonitor=false", "-C", str(path), *args]
+
+
+def git_state_for(path: Path) -> dict[str, Any]:
+    try:
+        inside = subprocess.run(
+            _git_args(path, "rev-parse", "--is-inside-work-tree"),
+            capture_output=True,
+            text=True,
+            timeout=1,
+            check=False,
+        )
+        if inside.returncode != 0 or inside.stdout.strip() != "true":
+            return {"present": False, "branch": None, "dirty": None}
+        branch_result = subprocess.run(
+            _git_args(path, "branch", "--show-current"),
+            capture_output=True,
+            text=True,
+            timeout=1,
+            check=False,
+        )
+        branch = branch_result.stdout.strip()
+        if not branch:
+            head_result = subprocess.run(
+                _git_args(path, "rev-parse", "--short", "HEAD"),
+                capture_output=True,
+                text=True,
+                timeout=1,
+                check=False,
+            )
+            branch = f"detached {head_result.stdout.strip()}" if head_result.returncode == 0 else "unknown"
+        status = subprocess.run(
+            _git_args(path, "status", "--porcelain"),
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        return {"present": True, "branch": branch, "dirty": bool(status.stdout.strip()) if status.returncode == 0 else None}
+    except (OSError, subprocess.TimeoutExpired):
+        return {"present": False, "branch": None, "dirty": None}
+
+
 def payload_for_project(p: Project) -> dict[str, Any]:
     return {
         "id": project_id_for(p.sch_path),
         "path": p.path,
         "name": p.name,
         "kicad_version": p.kicad_version,
+        "git": git_state_for(p.path),
         "sch_path": p.sch_path,
         "pcb_path": p.pcb_path,
         "pro_path": p.pro_path,
@@ -231,7 +281,7 @@ class BearerTokenMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
-        if path in {"/health", "/auth/session"}:
+        if path in {"/health", "/auth/session", "/", "/app"} or path.startswith(("/app/", "/assets/", "/kicanvas/")):
             await self.app(scope, receive, send)
             return
         headers = {k.decode("latin1").lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
@@ -265,6 +315,57 @@ async def create_auth_session(request: Request) -> JSONResponse:
     if not token_matches(str(body.get("token", ""))):
         return JSONResponse(err("unauthorized", "Invalid PCBai API token."), status_code=401)
     return JSONResponse(ok({"authenticated": True}))
+
+
+def web_dist_dir() -> Path:
+    return Path(__file__).resolve().parents[3] / "packages" / "web" / "dist"
+
+
+def web_index_file() -> Path | None:
+    index = web_dist_dir() / "index.html"
+    return index if index.is_file() else None
+
+
+@app.get("/", include_in_schema=False)
+def web_root(request: Request) -> Response:
+    query = f"?{request.url.query}" if request.url.query else ""
+    return RedirectResponse(f"/app/{query}")
+
+
+@app.get("/app", include_in_schema=False)
+@app.get("/app/{asset_path:path}", include_in_schema=False)
+def web_app(asset_path: str = "") -> Response:
+    del asset_path
+    index = web_index_file()
+    if index is None:
+        return JSONResponse(err("not_found", "The web app is not built; run pnpm --filter @pcbai/web build."), status_code=404)
+    return FileResponse(index)
+
+
+@app.get("/assets/{asset_path:path}", include_in_schema=False)
+def web_asset(asset_path: str) -> Response:
+    root = (web_dist_dir() / "assets").resolve()
+    target = (root / asset_path).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return JSONResponse(err("not_found", "Unknown web asset."), status_code=404)
+    if not target.is_file():
+        return JSONResponse(err("not_found", "Unknown web asset."), status_code=404)
+    return FileResponse(target)
+
+
+@app.get("/kicanvas/{asset_path:path}", include_in_schema=False)
+def kicanvas_asset(asset_path: str) -> Response:
+    root = (web_dist_dir() / "kicanvas").resolve()
+    target = (root / asset_path).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return JSONResponse(err("not_found", "Unknown KiCanvas asset."), status_code=404)
+    if not target.is_file():
+        return JSONResponse(err("not_found", "Unknown KiCanvas asset."), status_code=404)
+    return FileResponse(target)
 
 
 @app.get("/health")
@@ -516,7 +617,8 @@ def get_registered_graph(key: str) -> JSONResponse:
 
 @app.post("/projects/{key}/drc")
 def run_registered_drc(key: str) -> JSONResponse:
-    return kicad_report(str(project_from_key(key).path), "drc")
+    selected = project_from_key(key)
+    return kicad_report(str(selected.sch_path), "drc", report_name=f"drc-{selected.name}.json")
 
 
 @app.get("/projects/{key}/validation")
@@ -550,6 +652,39 @@ def get_registered_validation(key: str) -> JSONResponse:
                         source=FindingSource.pcbai,
                     )
                 )
+        report_dir = p.path / "build" / "pcbai" / "reports"
+        if p.pcb_path.exists():
+            from pcbai_core.kicad.cli import read_json_report
+            from pcbai_core.validators.kicad_reports import adapt_drc, drc_metadata_path
+
+            candidates = [report_dir / f"drc-{p.name}.json", report_dir / "drc.json"]
+            freshest_time = -1
+            freshest_data: dict[str, Any] | None = None
+            for drc_report in candidates:
+                if not drc_report.exists():
+                    continue
+                try:
+                    report_data = read_json_report(drc_report)
+                except (OSError, json.JSONDecodeError):
+                    continue
+                schematic_parity_checked = True
+                metadata_path = drc_metadata_path(drc_report)
+                if metadata_path.exists():
+                    try:
+                        schematic_parity_checked = bool(json.loads(metadata_path.read_text(encoding="utf-8")).get("schematic_parity", True))
+                    except (OSError, json.JSONDecodeError):
+                        schematic_parity_checked = True
+                sources = [p.pcb_path]
+                if schematic_parity_checked:
+                    sources.extend(schematic_hierarchy_files(p.sch_path))
+                report_time = drc_report.stat().st_mtime_ns
+                belongs_to_board = report_data.get("source") == p.pcb_path.name
+                fresh_for_sources = all(source.exists() and report_time >= source.stat().st_mtime_ns for source in sources)
+                if belongs_to_board and fresh_for_sources and report_time > freshest_time:
+                    freshest_time = report_time
+                    freshest_data = report_data
+            if freshest_data is not None:
+                findings.extend(adapt_drc(freshest_data))
         return {"project": str(p.path), "generated_at": datetime.now(timezone.utc), "findings": findings}
 
     return respond(work)
@@ -588,33 +723,64 @@ def fitted_bom_lines(p: Project, variant: str | None = None) -> list[Any]:
     return fit_bom(graph, provider, variant=variant)
 
 
+def _snapshot_status_data() -> dict[str, Any]:
+    from pcbai_core.parts.snapshot import (
+        default_cache_dir,
+        read_provenance,
+        snapshot_age_days,
+        snapshot_date_from_provenance,
+    )
+
+    cache_dir = default_cache_dir()
+    record = read_provenance(cache_dir) or {}
+    path = Path(str(record.get("path", ""))).expanduser() if record.get("path") else None
+    age_days = snapshot_age_days(cache_dir)
+    return {
+        "configured": bool(path and path.exists()),
+        "path": str(path) if path else None,
+        "snapshot_date": snapshot_date_from_provenance(record),
+        "published_at": record.get("published_at"),
+        "fetched_at": record.get("fetched_at"),
+        "row_count": record.get("row_count"),
+        "sha256": record.get("sha256"),
+        "size_bytes": record.get("size_bytes") or (path.stat().st_size if path and path.exists() else None),
+        "url": record.get("url"),
+        "age_days": age_days,
+        "stale": age_days is not None and age_days > 7,
+        "refresh_command": "pcbai parts update --force",
+    }
+
+
 @app.get("/parts/snapshot")
 def parts_snapshot_status() -> JSONResponse:
-    def work() -> Any:
-        from pcbai_core.parts.snapshot import (
-            default_cache_dir,
-            read_provenance,
-            snapshot_age_days,
-            snapshot_date_from_provenance,
-        )
+    return respond(_snapshot_status_data)
 
-        cache_dir = default_cache_dir()
-        record = read_provenance(cache_dir) or {}
-        path = Path(str(record.get("path", ""))).expanduser() if record.get("path") else None
-        age_days = snapshot_age_days(cache_dir)
+
+@app.get("/settings/status")
+def settings_status() -> JSONResponse:
+    def work() -> Any:
+        try:
+            cli = KiCadCli.discover()
+            kicad = {"available": True, "path": str(cli.executable), "version": cli.version(), "error": None}
+        except Exception as exc:
+            kicad = {"available": False, "path": None, "version": None, "error": str(exc)}
+        jlc_keys = {
+            "app_id": bool(os.environ.get("JLC_OPEN_APP_ID") or os.environ.get("JLCPCB_APP_ID")),
+            "access_key": bool(os.environ.get("JLC_OPEN_ACCESS_KEY") or os.environ.get("JLCPCB_ACCESS_KEY")),
+            "secret_key": bool(os.environ.get("JLC_OPEN_SECRET_KEY") or os.environ.get("JLCPCB_SECRET_KEY")),
+        }
+        llm_configured = bool(os.environ.get("PCBAI_LLM_BASE_URL") and os.environ.get("PCBAI_LLM_API_KEY"))
         return {
-            "configured": bool(path and path.exists()),
-            "path": str(path) if path else None,
-            "snapshot_date": snapshot_date_from_provenance(record),
-            "published_at": record.get("published_at"),
-            "fetched_at": record.get("fetched_at"),
-            "row_count": record.get("row_count"),
-            "sha256": record.get("sha256"),
-            "size_bytes": record.get("size_bytes") or (path.stat().st_size if path and path.exists() else None),
-            "url": record.get("url"),
-            "age_days": age_days,
-            "stale": age_days is not None and age_days > 7,
-            "refresh_command": "pcbai parts update --force",
+            "edition": "community",
+            "kicad": kicad,
+            "parts_snapshot": _snapshot_status_data(),
+            "jlc_api": {**jlc_keys, "configured": all(jlc_keys.values())},
+            "llm": {
+                "configured": llm_configured,
+                "base_url": os.environ.get("PCBAI_LLM_BASE_URL") if llm_configured else None,
+                "model": os.environ.get("PCBAI_LLM_MODEL", "gpt-4o-mini") if llm_configured else None,
+            },
+            "telemetry": {"enabled": False, "mode": "off"},
         }
 
     return respond(work)
@@ -840,6 +1006,22 @@ def get_registered_plan(key: str) -> JSONResponse:
     return respond(work)
 
 
+def _public_journal_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """Strip undo snapshots from API responses while preserving their presence metadata."""
+    public = dict(entry)
+    raw_command = public.get("command")
+    command = dict(raw_command) if isinstance(raw_command, dict) else {}
+    inverse = command.pop("inverse", None)
+    if inverse is not None:
+        command["inverse_summary"] = {"present": True}
+    public["command"] = command
+    return public
+
+
+def _public_journal(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [_public_journal_entry(entry) for entry in entries]
+
+
 def _journal_summary(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: dict[str, dict[str, Any]] = {}
     for entry in entries:
@@ -930,13 +1112,16 @@ def get_registered_agents(key: str) -> JSONResponse:
         journal_path = project.path / ".pcbai" / "journal.jsonl"
         journal = [json.loads(line) for line in journal_path.read_text(encoding="utf-8").splitlines() if line.strip()] if journal_path.exists() else []
         questions = _pending_plan_questions(plan_markdown or "")
+        brief = _agent_brief(project, plan_markdown, questions, journal)
         return {
             "plan_path": plan_path if plan_path.exists() else None,
             "plan_markdown": plan_markdown,
-            "journal": journal,
+            "journal": _public_journal(journal[-20:]),
+            "journal_entry_count": len(journal),
             "actors": _journal_summary(journal),
             "pending_questions": questions,
-            "brief": _agent_brief(project, plan_markdown, questions, journal),
+            "brief": brief,
+            "display_brief": brief.replace(str(project.path), project.name),
         }
 
     return respond(work)
@@ -958,7 +1143,8 @@ def get_registered_journal(key: str) -> JSONResponse:
     def work() -> list[dict[str, Any]]:
         p = project_from_key(key)
         jp = p.path / ".pcbai" / "journal.jsonl"
-        return [json.loads(line) for line in jp.read_text(encoding="utf-8").splitlines() if line.strip()] if jp.exists() else []
+        entries = [json.loads(line) for line in jp.read_text(encoding="utf-8").splitlines() if line.strip()] if jp.exists() else []
+        return _public_journal(entries)
 
     return respond(work)
 
@@ -1385,7 +1571,18 @@ def get_bom_alternatives(key: str, line_index: int, variant: str | None = None) 
 
 
 def _watch_signature(p: Project) -> str:
-    paths = [p.sch_path, p.pcb_path, p.path / "pcbai.yaml", p.path / ".pcbai" / "journal.jsonl"]
+    gate_report = p.path / "build" / "pcbai" / "gate" / "gate-report.json"
+    paths = [
+        p.sch_path,
+        p.pcb_path,
+        p.path / "pcbai.yaml",
+        p.path / ".pcbai" / "journal.jsonl",
+        p.path / "build" / "pcbai" / "reports" / "drc.json",
+        p.path / "build" / "pcbai" / "reports" / f"drc-{p.name}.json",
+        p.path / "build" / "pcbai" / "reports" / "erc.json",
+        gate_report,
+        gate_report.with_suffix(".signoff.json"),
+    ]
     chunks = []
     for path in paths:
         try:
@@ -1397,18 +1594,27 @@ def _watch_signature(p: Project) -> str:
 
 
 @app.get("/projects/{key}/events")
-async def registered_project_events(key: str) -> StreamingResponse:
+async def registered_project_events(key: str, request: Request) -> StreamingResponse:
     p = project_from_key(key)
 
     async def stream() -> AsyncIterator[str]:
         last = _watch_signature(p)
+        last_write = time.monotonic()
         yield "event: connected\ndata: {}\n\n"
         while True:
+            if await request.is_disconnected():
+                break
             signature = _watch_signature(p)
             if signature != last:
                 payload = json.dumps({"signature": signature, "at": datetime.now(timezone.utc).isoformat()})
                 yield f"event: project-change\ndata: {payload}\n\n"
                 last = signature
+                last_write = time.monotonic()
+            elif time.monotonic() - last_write >= 10:
+                # Idle streams otherwise never write, so closed browser tabs can
+                # leave one polling task per opened project alive indefinitely.
+                yield ": heartbeat\n\n"
+                last_write = time.monotonic()
             await asyncio.sleep(1.0)
 
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
@@ -1453,14 +1659,18 @@ def run_drc(path: str) -> JSONResponse:
     return kicad_report(path, "drc")
 
 
-def kicad_report(path: str, kind: str) -> JSONResponse:
+def kicad_report(path: str, kind: str, report_name: str | None = None) -> JSONResponse:
     def work() -> dict[str, Any]:
         p = project(path)
         cli = KiCadCli.discover()
         outdir = p.path / "build" / "pcbai" / "reports"
         outdir.mkdir(parents=True, exist_ok=True)
-        report = outdir / f"{kind}.json"
+        report = outdir / (report_name or f"{kind}.json")
         proc = cli.erc(p.sch_path, report) if kind == "erc" else cli.drc(p.pcb_path, report, schematic_parity=True)
+        if kind == "drc" and report.exists():
+            from pcbai_core.validators.kicad_reports import write_drc_metadata
+
+            write_drc_metadata(report, schematic_parity=True)
         return {"report": report, "exit_code": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr}
 
     return respond(work)

@@ -48,6 +48,7 @@ async function main() {
   const check = (name, condition, detail = "") => {
     if (!condition) throw new Error(`${name} failed ${detail}`);
     results.push(`${name}: pass`);
+    console.log(`${name}: pass`);
   };
 
   try {
@@ -72,7 +73,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Re-run DRC"), undefined, { timeout: 30000 });
     const afterNudge = (await api(`/projects/${key}/graph`)).placements.R1.x_mm;
     check("board nudge journaled", Math.abs(afterNudge - before - 0.1) < 0.0001, `${before} -> ${afterNudge}`);
-    await page.getByRole("button", { name: "Undo" }).click();
+    await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
     const afterUndo = (await api(`/projects/${key}/graph`)).placements.R1.x_mm;
     check("board undo", Math.abs(afterUndo - before) < 0.0001, `${afterUndo} != ${before}`);
@@ -82,7 +83,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Re-run DRC"), undefined, { timeout: 30000 });
     const afterTypedRotationNudge = (await api(`/projects/${key}/graph`)).placements.R1;
     check("nudge ignores unapplied rotation edit", Math.abs(afterTypedRotationNudge.rotation_deg) < 0.0001, `got ${afterTypedRotationNudge.rotation_deg}`);
-    await page.getByRole("button", { name: "Undo" }).click();
+    await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
     await page.getByLabel("Rotation°").fill("0");
     check(
@@ -94,14 +95,14 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Re-run DRC"), undefined, { timeout: 30000 });
     const afterRotate = (await api(`/projects/${key}/graph`)).placements.R1.rotation_deg;
     check("board rotate 90 journaled", Math.abs(afterRotate - 90) < 0.0001, `got ${afterRotate}`);
-    await page.getByRole("button", { name: "Undo" }).click();
+    await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
 
     await page.getByTestId("placement-panel").getByRole("button", { name: "Flip" }).click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Re-run DRC"), undefined, { timeout: 30000 });
     const afterFlip = (await api(`/projects/${key}/graph`)).placements.R1.side;
     check("board flip journaled", afterFlip === "Bottom", `got ${afterFlip}`);
-    await page.getByRole("button", { name: "Undo" }).click();
+    await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
 
     await page.goto(`${webBase}/project/${key}/schematic`, { waitUntil: "domcontentloaded" });
@@ -126,12 +127,12 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Edit applied"), undefined, { timeout: 10000 });
     const dnpText = await fs.readFile(path.join(temp, "fast-test.kicad_sch"), "utf8");
     check("schematic DNP journaled", dnpText.includes("(dnp yes)"));
-    await page.getByLabel("Value").fill("draft 10k");
-    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByTestId("component-panel").getByLabel("Value").fill("draft 10k");
+    await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
     check("schematic undo refreshes inputs", !(await page.getByLabel("Do not populate").isChecked()));
-    check("schematic undo preserves drafts", (await page.getByLabel("Value").inputValue()) === "draft 10k");
-    await page.getByLabel("Value").fill("10k");
+    check("schematic undo preserves drafts", (await page.getByTestId("component-panel").getByLabel("Value").inputValue()) === "draft 10k");
+    await page.getByTestId("component-panel").getByLabel("Value").fill("10k");
 
     await page.getByLabel("Part search").fill("resistor");
     await page.getByRole("button", { name: "Search" }).click();
@@ -140,7 +141,7 @@ async function main() {
     check("schematic supplier search", Boolean(searchLcsc?.startsWith("C")), `got ${searchLcsc}`);
     await page.locator('[data-testid="schematic-part-search"] button').first().click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Assigned"), undefined, { timeout: 10000 });
-    await page.getByRole("button", { name: "Undo" }).click();
+    await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
 
     await page.getByRole("button", { name: "Load alternatives" }).click();
@@ -149,7 +150,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Swapped"), undefined, { timeout: 10000 });
     const journal = await api(`/projects/${key}/journal`);
     check("schematic alternative swap journal type", journal.at(-1)?.command?.type === "swap_part", `got ${journal.at(-1)?.command?.type}`);
-    await page.getByRole("button", { name: "Undo" }).click();
+    await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
 
     await page.goto(`${webBase}/project/${key}/3d`, { waitUntil: "domcontentloaded" });
@@ -165,7 +166,6 @@ async function main() {
     check("3D highlight and presets", true);
     await page.screenshot({ path: path.join(temp, "viewer-validation.png"), fullPage: true });
 
-    for (const result of results) console.log(result);
     console.log(`validation screenshot: ${path.join(temp, "viewer-validation.png")}`);
   } finally {
     await browser.close();

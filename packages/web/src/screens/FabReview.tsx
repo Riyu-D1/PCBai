@@ -36,14 +36,14 @@ export default function FabReview() {
   return (
     <div>
       <h1>Fab review</h1>
-      <form onSubmit={submit} className="card" style={{ marginBottom: "1rem" }}>
+      <form onSubmit={submit} className="card">
         <label htmlFor="fab-message">Paste the fabrication review message</label>
         <textarea
           id="fab-message"
           value={message}
           onChange={(event) => setMessage(event.target.value)}
           rows={7}
-          style={{ width: "100%", marginTop: "0.5rem" }}
+          className="full-width-input"
           placeholder="Example: R1 annular ring is too small…"
         />
         <label>Optional fabrication image<input type="file" accept="image/*" onChange={(event) => setImageName(event.target.files?.[0]?.name ?? null)} /></label>
@@ -56,7 +56,7 @@ export default function FabReview() {
 
       {draft && (
         <div className="card">
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
+          <div className="section-header">
             <h2>Draft reply — human must review before sending</h2>
             <button
               type="button"

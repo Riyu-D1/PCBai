@@ -1211,9 +1211,16 @@ def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8765),
         emit(failure(SurfaceError("missing_dependency", "pcbai-api is not installed")), True)
         return
 
-    typer.echo(f"PCBai API token: {api_token()}")
-    typer.echo("Paste this token into the web app sign-in screen. Set PCBAI_API_TOKEN to use a fixed token.")
-    uvicorn.run("pcbai_api.app:app", host=host, port=port, reload=False)
+    token = api_token()
+    web_index = Path(__file__).resolve().parents[2] / "web" / "dist" / "index.html"
+    if web_index.is_file():
+        from urllib.parse import quote
+
+        typer.echo(f"PCBai: http://{host}:{port}/app/?token={quote(token, safe='')}")
+    else:
+        typer.echo(f"PCBai API token: {token}")
+        typer.echo("Build the web app with `pnpm --filter @pcbai/web build` to get a one-click local URL.")
+    uvicorn.run("pcbai_api.app:app", host=host, port=port, reload=False, access_log=False)
 
 
 def main() -> None:

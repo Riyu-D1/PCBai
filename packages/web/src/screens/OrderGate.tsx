@@ -53,7 +53,7 @@ function PinOneImage({ project, reference }: { project: string; reference: strin
     <img
       src={url}
       alt={`Generated pin-1 orientation artifact for ${reference}`}
-      style={{ display: "block", width: 220, maxWidth: "100%", margin: "0.5rem 0", border: "1px solid #333" }}
+      className="pin1-image"
     />
   );
 }
@@ -128,7 +128,7 @@ export default function OrderGate() {
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div className="section-header">
         <h1>Order gate</h1>
         <button type="button" onClick={runGate}>Run gate / build artifacts</button>
       </div>
@@ -197,7 +197,7 @@ export default function OrderGate() {
               <div className="card">
                 <h2>Artifacts</h2>
                 {Object.values(gate.artifacts).some(Boolean) ? (
-                  <ul>
+                  <ul className="artifact-list">
                     {gate.artifacts.gerbers_zip && <li><ArtifactLink project={project} kind="gerbers_zip" label="Gerbers zip" /></li>}
                     {gate.artifacts.bom_csv && <li><ArtifactLink project={project} kind="bom_csv" label="JLC BOM CSV" /></li>}
                     {gate.artifacts.cpl_csv && <li><ArtifactLink project={project} kind="cpl_csv" label="JLC CPL CSV" /></li>}
@@ -229,14 +229,19 @@ export default function OrderGate() {
                       <div className="muted">
                         rotation correction: {orientationFor(line)?.correction_status === "community" ? "community (unverified)" : "none"}
                       </div>
-                      <div className="button-row">
+                      <div className="pin1-list">
                         {line.designators.map((ref) => (
-                          <span key={ref}>
+                          <div className="pin1-entry" key={ref}>
                             <PinOneImage project={project} reference={ref} />
-                            {ref}: {checks[ref]?.status?.replace(/_/g, " ") ?? "unchecked"}{" "}
-                            <button type="button" onClick={() => markCheck(ref, "looks_right")}>Looks right</button>{" "}
-                            <button type="button" onClick={() => markCheck(ref, "looks_wrong")}>Wrong</button>
-                          </span>
+                            <div className="pin1-controls">
+                              <strong>{ref}</strong>
+                              <span className="muted">{checks[ref]?.status?.replace(/_/g, " ") ?? "unchecked"}</span>
+                              <div className="button-row">
+                                <button type="button" onClick={() => markCheck(ref, "looks_right")}>Looks right</button>
+                                <button type="button" onClick={() => markCheck(ref, "looks_wrong")}>Wrong</button>
+                              </div>
+                            </div>
+                          </div>
                         ))}
                       </div>
                     </div>
