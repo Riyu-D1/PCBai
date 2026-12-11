@@ -692,6 +692,13 @@ def test_validation_includes_only_fresh_erc_report_findings(tmp_path: Path, monk
     findings = response.json()["data"]["findings"]
     assert any(item["source"] == "kicad_erc" and item["rule"] == "pin_not_connected" and item["location"]["ref"] == "U1" for item in findings)
 
+    pro_path = project / "demo.kicad_pro"
+    newer = report_path.stat().st_mtime_ns + 10
+    os.utime(pro_path, ns=(newer, newer))
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+    findings = response.json()["data"]["findings"]
+    assert not any(item["source"] == "kicad_erc" for item in findings)
+
     schematic_path = project / "demo.kicad_sch"
     newer = report_path.stat().st_mtime_ns + 10
     os.utime(schematic_path, ns=(newer, newer))
