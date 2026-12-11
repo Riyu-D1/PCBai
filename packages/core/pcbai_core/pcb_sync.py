@@ -15,7 +15,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .diff import schematic_netlist_pinsets
+from .diff import schematic_netlist_data, schematic_netlist_pinsets
 from .gen.freerouting import find_freerouting, run_freerouting
 from .gen.pcb import Placement, embed_footprint
 from .gen.router_bridge import bridge_available
@@ -692,9 +692,10 @@ def _set_footprint_dnp(fp: list[Node], dnp: bool) -> bool:
             fp.remove(attr)
     return True
 
-def _schematic_reference_sheet_links(project: Project) -> dict[str, tuple[str, str, str]]:
-    """Map active schematic references to board symbol path, sheet file, and sheet name."""
-    links: dict[str, tuple[str, str, str]] = {}
+def _schematic_reference_sheet_links(project: Project) -> tuple[dict[str, tuple[str, str, str]], dict[str, list[tuple[str, str, str]]]]:
+    """Map active schematic references and symbol UUIDs to board link metadata."""
+    reference_links: dict[str, tuple[str, str, str]] = {}
+    symbol_links: dict[str, list[tuple[str, str, str]]] = {}
     for path, instance_path, sheetname_path in schematic_hierarchy_sheet_infos(project.sch_path):
         try:
             parsed = parse_file(path)
@@ -711,9 +712,11 @@ def _schematic_reference_sheet_links(project: Project) -> dict[str, tuple[str, s
             if not refs and first_child(symbol, "instances") is None:
                 ref = symbol_reference(symbol)
                 refs = {ref} if ref else set()
+            link = (footprint_path_for_symbol(instance_path, symbol_uuid), path.name, sheetname_path)
+            symbol_links.setdefault(symbol_uuid, []).append(link)
             for ref in refs:
-                links.setdefault(ref, (footprint_path_for_symbol(instance_path, symbol_uuid), path.name, sheetname_path))
-    return links
+                reference_links.setdefault(ref, link)
+    return reference_links, symbol_links
 
 
 def _set_quoted_child_value(node: list[Node], name: str, value: str) -> bool:
@@ -729,6 +732,45 @@ def _set_quoted_child_value(node: list[Node], name: str, value: str) -> bool:
         child.append(SAtom(value, quoted=True))
     return True
 
+def _footprint_symbol_uuid(fp: list[Node]) -> str:
+    path = child_value(fp, "path")
+    segments = [segment for segment in path.split("/") if segment]
+    return segments[-1] if segments else ""
+
+
+def _sheet_link_for_footprint(
+    fp: list[Node],
+    reference_links: dict[str, tuple[str, str, str]],
+    symbol_links: dict[str, list[tuple[str, str, str]]],
+) -> tuple[str, str, str] | None:
+    existing_path = child_value(fp, "path")
+    for link in reference_links.values():
+        if link[0] == existing_path:
+            return link
+    symbol_uuid = _footprint_symbol_uuid(fp)
+    candidates = symbol_links.get(symbol_uuid, [])
+    if len(candidates) == 1:
+        return candidates[0]
+    return reference_links.get(footprint_reference(fp))
+
+
+def _update_existing_footprint_links(
+    footprints: list[list[Node]],
+    reference_links: dict[str, tuple[str, str, str]],
+    symbol_links: dict[str, list[tuple[str, str, str]]],
+    result: PcbSyncResult,
+) -> None:
+    for fp in footprints:
+        sheet_link = _sheet_link_for_footprint(fp, reference_links, symbol_links)
+        if sheet_link is None:
+            continue
+        changed_link = False
+        for node_name, value in (("path", sheet_link[0]), ("sheetfile", sheet_link[1]), ("sheetname", sheet_link[2])):
+            changed_link = _set_quoted_child_value(fp, node_name, value) or changed_link
+        if changed_link:
+            result.updated_links += 1
+
+
 def sync_project_pcb(
     project: Project,
     schematic_nets: dict[str, set[tuple[str, str]]] | None = None,
@@ -736,12 +778,23 @@ def sync_project_pcb(
     allow_copper_overlap: bool = False,
 ) -> PcbSyncResult:
     """Apply schematic connectivity and add missing footprints to the PCB."""
+    netlist_data = None
     if schematic_nets is None:
-        schematic_nets = schematic_netlist_pinsets(project.sch_path)
+        netlist_data = schematic_netlist_data(project.sch_path)
+        schematic_nets = netlist_data.pinsets
     graph = build_design_graph(project)
     schematic_components = schematic_component_map(project)
     assignments = resolved_assignments or resolve_pcb_assignments(schematic_nets, graph)
-    sheet_links = _schematic_reference_sheet_links(project)
+    if netlist_data is None:
+        try:
+            netlist_data = schematic_netlist_data(project.sch_path)
+        except Exception:
+            netlist_data = None
+    if netlist_data is not None and netlist_data.reference_links:
+        reference_links = netlist_data.reference_links
+        symbol_links = netlist_data.symbol_links
+    else:
+        reference_links, symbol_links = _schematic_reference_sheet_links(project)
     default_sheet_link = ("/", project.sch_path.name, "/")
     renames = compute_safe_net_renames(graph, assignments)
     source_bytes = project.pcb_path.read_bytes()
@@ -788,6 +841,12 @@ def sync_project_pcb(
             raise PcbSyncError("cannot place a footprint with no physical geometry")
 
     replacement_refs = {item[1] for item in replacements}
+    _update_existing_footprint_links(
+        [fp for fp in existing_nodes if footprint_reference(fp) not in replacement_refs],
+        reference_links,
+        symbol_links,
+        result,
+    )
     for fp in pcb_footprints_from_root(root_node):
         ref = footprint_reference(fp)
         if not ref or ref in replacement_refs:
@@ -798,13 +857,6 @@ def sync_project_pcb(
             # authoritative schematic pins, so their existing net membership
             # must be preserved rather than disconnected as a side effect.
             continue
-        sheet_link = sheet_links.get(ref)
-        if sheet_link is not None:
-            changed_link = False
-            for node_name, value in (("path", sheet_link[0]), ("sheetfile", sheet_link[1]), ("sheetname", sheet_link[2])):
-                changed_link = _set_quoted_child_value(fp, node_name, value) or changed_link
-            if changed_link:
-                result.updated_links += 1
         if existing_comp.value and _set_footprint_property(fp, "Value", existing_comp.value):
             result.updated_properties += 1
         desired_fields = existing_comp.fields
@@ -829,9 +881,9 @@ def sync_project_pcb(
             footprint_name_value,
             Placement(ref=ref, x=center_x, y=center_y, rotation=rotation, side=side),
             pad_nets,
-            sheet_path=sheet_links.get(ref, default_sheet_link)[0],
-            sheetfile=sheet_links.get(ref, default_sheet_link)[1],
-            sheetname=sheet_links.get(ref, default_sheet_link)[2],
+            sheet_path=reference_links.get(ref, default_sheet_link)[0],
+            sheetfile=reference_links.get(ref, default_sheet_link)[1],
+            sheetname=reference_links.get(ref, default_sheet_link)[2],
             fields=fields,
             dnp=dnp,
             footprint_info=info,
@@ -857,9 +909,9 @@ def sync_project_pcb(
                 footprint_name_value,
                 placement,
                 pad_nets,
-                sheet_path=sheet_links.get(ref, default_sheet_link)[0],
-                sheetfile=sheet_links.get(ref, default_sheet_link)[1],
-                sheetname=sheet_links.get(ref, default_sheet_link)[2],
+                sheet_path=reference_links.get(ref, default_sheet_link)[0],
+                sheetfile=reference_links.get(ref, default_sheet_link)[1],
+                sheetname=reference_links.get(ref, default_sheet_link)[2],
                 fields=fields,
                 dnp=dnp,
                 footprint_info=info,

@@ -17,7 +17,12 @@ from pcbai_core.gen import generate
 from pcbai_core.graph.build import load_graph
 from pcbai_core.kicad.project import footprint_reference, open_project, pcb_footprints, position
 from pcbai_core.kicad.sexpr import SAtom, children, first_child, parse_file, write_file
-from pcbai_core.pcb_sync import pin_net_assignments, resolve_pcb_assignments, sync_project_pcb
+from pcbai_core.pcb_sync import (
+    _sheet_link_for_footprint,
+    pin_net_assignments,
+    resolve_pcb_assignments,
+    sync_project_pcb,
+)
 
 
 def copy_fast_test(tmp_path: Path) -> Path:
@@ -774,6 +779,81 @@ def test_sync_corrects_existing_flat_board_symbol_links(tmp_path: Path) -> None:
     synced_sheetname = first_child(synced, "sheetname") if synced is not None else None
     assert synced_path is not None and str(synced_path[1]) == "/" + str(symbol_uuid[1])
     assert synced_sheetname is not None and str(synced_sheetname[1]) == "/"
+
+
+def test_reused_sheet_link_selection_preserves_exact_instance_path() -> None:
+    link1 = ("/sheet-one/shared-symbol", "channel.kicad_sch", "/channel-one/")
+    link2 = ("/sheet-two/shared-symbol", "channel.kicad_sch", "/channel-two/")
+    reference_links = {"R101": link1, "R102": link2}
+    symbol_links = {"shared-symbol": [link1, link2]}
+
+    exact_fp = ["footprint", "pcbai:R", ["path", SAtom("/sheet-two/shared-symbol", quoted=True)]]
+    stale_fp = [
+        "footprint",
+        "pcbai:R",
+        ["path", SAtom("/stale/shared-symbol", quoted=True)],
+        ["property", "Reference", "R102"],
+    ]
+
+    assert _sheet_link_for_footprint(exact_fp, reference_links, symbol_links) == link2
+    assert _sheet_link_for_footprint(stale_fp, reference_links, symbol_links) == link2
+
+
+def test_link_correction_does_not_depend_on_component_map(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_core.pcb_sync as pcb_sync
+
+    project = copy_fast_test(tmp_path)
+    opened = open_project(project)
+    monkeypatch.setattr(pcb_sync, "schematic_component_map", lambda _project: {})
+
+    result = sync_project_pcb(opened, schematic_netlist_pinsets(opened.sch_path))
+
+    assert result.updated_links >= 1
+    fp = footprint_by_ref(project, "R1")
+    path_node = first_child(fp, "path") if fp is not None else None
+    assert path_node is not None and str(path_node[1]).count("/") == 1
+    assert str(path_node[1]) != "/a66457e4-e4ae-45c7-830d-7598bbd25881"
+
+
+def test_reannotation_does_not_swap_valid_board_symbol_links(tmp_path: Path) -> None:
+    project = copy_fast_test(tmp_path)
+    opened = open_project(project)
+    sync_project_pcb(opened, schematic_netlist_pinsets(opened.sch_path))
+
+    def board_path(ref: str) -> str:
+        fp = footprint_by_ref(project, ref)
+        path_node = first_child(fp, "path") if fp is not None else None
+        assert path_node is not None
+        return str(path_node[1])
+
+    before = {ref: board_path(ref) for ref in ("R1", "R2")}
+    assert before["R1"] != before["R2"]
+
+    parsed = parse_file(opened.sch_path)
+    root = parsed[0]
+    symbols = {}
+    for symbol in children(root, "symbol"):
+        ref = next((str(prop[2]) for prop in children(symbol, "property") if len(prop) > 2 and str(prop[1]) == "Reference"), "")
+        if ref in {"R1", "R2"}:
+            symbols[ref] = symbol
+    assert set(symbols) == {"R1", "R2"}
+    for old_ref, new_ref in (("R1", "R2"), ("R2", "R1")):
+        symbol = symbols[old_ref]
+        for prop in children(symbol, "property"):
+            if len(prop) > 2 and str(prop[1]) == "Reference":
+                prop[2] = SAtom(new_ref, quoted=True)
+        instances = first_child(symbol, "instances")
+        for project_node in children(instances, "project") if instances is not None else []:
+            for path_node in children(project_node, "path"):
+                for reference_node in children(path_node, "reference"):
+                    if len(reference_node) > 1:
+                        reference_node[1] = SAtom(new_ref, quoted=True)
+    write_file(opened.sch_path, parsed)
+
+    sync_project_pcb(open_project(project), schematic_netlist_pinsets(opened.sch_path))
+
+    assert board_path("R1") == before["R1"]
+    assert board_path("R2") == before["R2"]
 
 
 def test_missing_hierarchical_footprint_syncs_to_child_sheet_link(tmp_path: Path) -> None:
