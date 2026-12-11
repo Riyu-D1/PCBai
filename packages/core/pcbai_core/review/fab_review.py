@@ -16,7 +16,7 @@ class _MatchGroup(TypedDict):
 
 
 _REF_BODY = r"(?:TP|[RUCLDJQTPF])\d+[A-Z]?"
-_REF_LIST = rf"{_REF_BODY}(?:(?:\s*,\s*|\s+and\s+){_REF_BODY})*"
+_REF_LIST = rf"{_REF_BODY}(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+){_REF_BODY})*"
 
 _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
     (
@@ -175,7 +175,7 @@ def _is_non_minimum_width_requirement(sentence: str, start: int, end: int) -> bo
 def _issue_segment(sentence: str, start: int, end: int) -> str:
     left = 0
     right = len(sentence)
-    for separator in re.finditer(r"\.(?=\s|$)|[!?;:,]|\s+(?:and|or)\s+", sentence, re.I):
+    for separator in re.finditer(r"\.(?=\s|$)|[!?;:]|(?<!\d),(?!\d)|\s+(?:and|or)\s+", sentence, re.I):
         if separator.end() <= start:
             left = separator.end()
         elif separator.start() >= end:
@@ -369,6 +369,14 @@ def _refs_in_group_clause(sentence: str, left: int, right: int, group_start: int
     clause_left = 0
     clause_right = len(sentence)
     for separator in re.finditer(r"[:,;]", sentence):
+        if (
+            separator.group() == ","
+            and separator.start() > 0
+            and separator.end() < len(sentence)
+            and sentence[separator.start() - 1].isdigit()
+            and sentence[separator.end()].isdigit()
+        ):
+            continue
         if separator.group() == ":" and re.search(rf"\b{_REF_BODY}\s*$", sentence[: separator.start()], re.I):
             continue
         after_separator = sentence[separator.end() :]

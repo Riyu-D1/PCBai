@@ -763,6 +763,26 @@ def test_colon_introduced_defect_is_not_a_backward_reference():
     assert soldermask.refs == ["U1"]
 
 
+def test_decimal_comma_width_measurement_keeps_reference_in_scope():
+    findings = parse_fab_review("Minimum trace width is 0,08 mm at U1.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    assert trace.refs == ["U1"]
+
+
+def test_decimal_comma_width_measurements_do_not_merge_distinct_references():
+    findings = parse_fab_review("Trace width at U1 is only 0,08 mm; trace width at U2 is only 0,09 mm.")
+    traces = [finding for finding in findings if finding.rule == "minimum-trace"]
+    assert [finding.refs for finding in traces] == [["U1"], ["U2"]]
+
+
+def test_oxford_comma_affected_list_is_preserved_for_forward_defect():
+    findings = parse_fab_review("Clearance is too small, U1, U2, and U3 are affected by the issue: solder mask expansion is unacceptable.")
+    clearance = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    soldermask = next(finding for finding in findings if finding.rule == "soldermask")
+    assert clearance.refs == []
+    assert soldermask.refs == ["U1", "U2", "U3"]
+
+
 def test_distinct_unreferenced_trace_width_sentences_are_not_merged():
     findings = parse_fab_review(
         "Trace width is below the minimum. Trace width at the inner layer is also below the minimum."
