@@ -83,6 +83,16 @@ describe("KiCanvasEmbed viewer bridge", () => {
     expect(onSelectRef).toHaveBeenCalledWith("U1");
   });
 
+  it("forwards clicked copper net selections to the workspace", async () => {
+    const onSelectNet = vi.fn();
+    render(<KiCanvasEmbed kind="board" src="/board" selectedRef={null} selectedNet={null} onSelectNet={onSelectNet} />);
+    await emitViewerLoad("board");
+
+    fakeViewers.board.listeners["kicanvas:select"]?.({ detail: { item: { net: "+3V3" } } } as CustomEvent);
+
+    expect(onSelectNet).toHaveBeenCalledWith("+3V3");
+  });
+
   it("highlights a selected board net by name and clears it", async () => {
     fakeViewers.board.highlight_net = vi.fn();
     fakeViewers.board.loaded = { isOpen: false };

@@ -193,6 +193,7 @@ export default function Board() {
             selectedRef={viewerHighlightedRef}
             selectedNet={workspaceSelection.selection.net ?? searchParams.get("net")}
             onSelectRef={selectFootprint}
+            onSelectNet={workspaceSelection.selectNet}
           />
           <p className="muted">Click a footprint in the viewer or choose one from the design graph. Every edit is an invertible journal command.</p>
         </div>

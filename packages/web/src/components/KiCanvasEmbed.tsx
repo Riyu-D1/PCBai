@@ -14,6 +14,7 @@ interface Props {
   selectedRef?: string | null;
   selectedNet?: string | null;
   onSelectRef?: (ref: string | null) => void;
+  onSelectNet?: (net: string | null) => void;
 }
 
 interface BBoxLike {
@@ -82,6 +83,18 @@ function selectionRef(item: unknown): string | null {
   return typeof reference === "string" && reference && reference !== "?" ? reference : null;
 }
 
+function selectionNet(item: unknown): string | null {
+  if (!item || typeof item !== "object") return null;
+  const candidate = item as { netname?: unknown; net?: unknown };
+  if (typeof candidate.netname === "string" && candidate.netname) return candidate.netname;
+  if (typeof candidate.net === "string" && candidate.net) return candidate.net;
+  if (candidate.net && typeof candidate.net === "object") {
+    const name = (candidate.net as { name?: unknown }).name;
+    if (typeof name === "string" && name) return name;
+  }
+  return null;
+}
+
 function fitViewerToObjects(viewer: ViewerLike, kind: "schematic" | "board") {
   if (!viewer.viewport?.camera) return;
   const fitInteractive = () => {
@@ -111,11 +124,13 @@ function viewerFromEmbed(embed: HTMLElement, kind: "schematic" | "board"): Viewe
   }
 }
 
-export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, selectedNet, onSelectRef }: Props) {
+export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, selectedNet, onSelectRef, onSelectNet }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onSelectRefCallback = useRef(onSelectRef);
+  const onSelectNetCallback = useRef(onSelectNet);
   const programmaticSelectRef = useRef(false);
   onSelectRefCallback.current = onSelectRef;
+  onSelectNetCallback.current = onSelectNet;
   const [viewer, setViewer] = useState<ViewerLike | null>(null);
   const [viewerLoadVersion, setViewerLoadVersion] = useState(0);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">(
@@ -190,7 +205,18 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, select
           }
           const selectListener = (event: Event) => {
             if (programmaticSelectRef.current) return;
-            onSelectRefCallback.current?.(selectionRef((event as CustomEvent).detail?.item));
+            const item = (event as CustomEvent).detail?.item;
+            const ref = selectionRef(item);
+            if (ref) {
+              onSelectRefCallback.current?.(ref);
+            } else {
+              const net = selectionNet(item);
+              if (net) {
+                onSelectNetCallback.current?.(net);
+              } else {
+                onSelectRefCallback.current?.(null);
+              }
+            }
           };
           nextViewer.addEventListener("kicanvas:select", selectListener);
           const zoomWhenObjectsExist = (attempt = 0) => {
