@@ -453,6 +453,27 @@ def test_external_change_sync_does_not_block_older_journal_undo(tmp_path: Path, 
     assert entry.command.params["undone_type"] == "add_component"
 
 
+def test_failed_route_rolls_back_synced_board(project_dir: Path, monkeypatch) -> None:
+    import pcbai_core.gen.router_bridge as router_bridge
+    import pcbai_core.pcb_sync as pcb_sync
+    from pcbai_core.gen.router_bridge import BridgeOutcome
+    from pcbai_core.models import RouterResult
+
+    before = open_project(project_dir).pcb_path.read_bytes()
+
+    def fake_invoke(_payload, net_names: list[str], timeout_s: int = 120) -> BridgeOutcome:
+        return BridgeOutcome(RouterResult(ok=False, router="tscircuit", unrouted_nets=net_names, message="router failed"), [], [])
+
+    monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (True, "ok"))
+    monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
+
+    result = pcb_sync.route_synchronized_project(open_project(project_dir), router="tscircuit")
+
+    assert result["ok"] is False
+    assert result["sync_rolled_back"] is True
+    assert open_project(project_dir).pcb_path.read_bytes() == before
+
+
 def test_freerouting_success_copies_bytes_before_tempdir_is_removed(project_dir: Path, monkeypatch) -> None:
     import pcbai_core.gen.pipeline as pipeline
     import pcbai_core.pcb_sync as pcb_sync

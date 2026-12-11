@@ -131,7 +131,7 @@ export default function Schematic() {
     );
     const result = response?.results?.[0];
     if (result?.ok === false) {
-      setNotice(`PCB synchronized, but autorouting is incomplete: ${Array.isArray(result.unrouted_nets) ? result.unrouted_nets.join(", ") : "router failure"}. Existing copper was not stripped.`);
+      setNotice(`Autorouting is incomplete: ${Array.isArray(result.unrouted_nets) ? result.unrouted_nets.join(", ") : "router failure"}. PCB synchronization was rolled back; existing copper remains unchanged.`);
     }
   }
 
@@ -245,7 +245,7 @@ export default function Schematic() {
       ).then((response) => {
         const result = response?.results?.[1];
         if (result?.ok === false) {
-          setNotice(`${ref} inserted and placed, but autorouting is incomplete: ${Array.isArray(result.unrouted_nets) ? result.unrouted_nets.join(", ") : "router failure"}. Existing copper was not stripped.`);
+          setNotice(`${ref} inserted in the schematic, but autorouting is incomplete: ${Array.isArray(result.unrouted_nets) ? result.unrouted_nets.join(", ") : "router failure"}. PCB placement and synchronization were rolled back; existing copper remains unchanged.`);
         }
       });
       selectComponent(ref);
@@ -264,7 +264,7 @@ export default function Schematic() {
       const result = await api.addLcscComponent(project, { ref: importRef.trim(), lcsc: importLcsc.trim(), value: importValue.trim() || undefined, x: 140, y: 120 });
       const routingIncomplete = result.router?.ok === false;
       setNotice(routingIncomplete
-        ? `${result.ref} imported from ${result.lcsc} and placed, but autorouting is incomplete: ${Array.isArray(result.router?.unrouted_nets) ? result.router.unrouted_nets.join(", ") : "router failure"}. Existing copper was not stripped.`
+        ? `${result.ref} imported from ${result.lcsc} into the schematic, but autorouting is incomplete: ${Array.isArray(result.router?.unrouted_nets) ? result.router.unrouted_nets.join(", ") : "router failure"}. PCB placement and synchronization were rolled back; existing copper remains unchanged.`
         : `${result.ref} imported from ${result.lcsc}, placed on the PCB, and synchronized. Finish wiring/labels in KiCad, then rerun PCB sync to reroute.`);
       setReload((value) => value + 1);
       selectComponent(result.ref);

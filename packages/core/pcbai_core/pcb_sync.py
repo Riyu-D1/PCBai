@@ -1011,6 +1011,7 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
     schematic_nets = schematic_netlist_pinsets(project.sch_path)
     initial_graph = build_design_graph(project)
     assignments = resolve_pcb_assignments(schematic_nets, initial_graph)
+    pre_sync_bytes = project.pcb_path.read_bytes()
     sync_result = sync_project_pcb(project, schematic_nets, assignments, allow_copper_overlap=True)
     sync_bytes = project.pcb_path.read_bytes()
     parsed = parse_file(project.pcb_path)
@@ -1073,6 +1074,25 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
             result.message = (result.message + "; " if result.message else "") + "freerouting fallback: " + detail
     if result is None:
         raise PcbSyncError("no router result produced")
+    if not result.ok:
+        if project.pcb_path.read_bytes() != sync_bytes:
+            raise concurrent_error(result.router)
+        # A placement made over copper is only safe when the successful router
+        # actually discards that copper. Roll the whole sync back on failure so
+        # retained tracks/vias cannot short against newly inserted pads.
+        project.pcb_path.write_bytes(pre_sync_bytes)
+        messages = [result.message] if result.message else []
+        messages.append("autorouting failed; schematic-to-PCB synchronization was rolled back")
+        return {
+            "ok": False,
+            "router": result.router,
+            "routed_nets": result.routed_nets,
+            "unrouted_nets": result.unrouted_nets,
+            "segments_and_vias": 0,
+            "zones_refilled": 0,
+            "sync_rolled_back": True,
+            "messages": messages,
+        }
     filled, fill_message = refill_zones(project.pcb_path)
     messages = [result.message] if result.message else []
     messages.append(fill_message)
