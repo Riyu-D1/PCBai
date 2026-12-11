@@ -827,8 +827,9 @@ def sync_project_pcb(
     if project.pcb_path.read_bytes() != source_bytes:
         raise PcbSyncExternalChangeError("PCB changed outside PCBai while synchronization was being prepared; board was not changed")
     output_text = dumps(parsed)
-    project.pcb_path.write_text(output_text, encoding="utf-8")
-    result.output_bytes = output_text.encode("utf-8")
+    output_bytes = output_text.encode("utf-8")
+    project.pcb_path.write_bytes(output_bytes)
+    result.output_bytes = output_bytes
     return result
 
 

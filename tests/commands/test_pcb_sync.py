@@ -459,6 +459,18 @@ def test_sync_result_tracks_exact_output_bytes(project_dir: Path) -> None:
     assert result.output_bytes == open_project(project_dir).pcb_path.read_bytes()
 
 
+def test_sync_output_bytes_match_file_when_text_writes_expand_newlines(project_dir: Path, monkeypatch) -> None:
+    original_write_text = Path.write_text
+
+    def crlf_write_text(self: Path, data: str, *args, **kwargs):
+        return original_write_text(self, data.replace("\n", "\r\n"), *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", crlf_write_text)
+    result = sync_project_pcb(open_project(project_dir), {})
+
+    assert result.output_bytes == open_project(project_dir).pcb_path.read_bytes()
+
+
 def test_cancel_after_sync_write_rolls_back(project_dir: Path, monkeypatch) -> None:
     import pcbai_core.pcb_sync as pcb_sync
 
