@@ -9,12 +9,14 @@
     "start": "node scripts/prepare-renderer.mjs && electron .",
     "stage": "node scripts/prepare-renderer.mjs",
     "dist": "node scripts/prepare-renderer.mjs && electron-builder --publish never",
-    "smoke": "node scripts/smoke-main.mjs"
+    "smoke": "node scripts/smoke-main.mjs",
+    "test:e2e": "node scripts/prepare-renderer.mjs && node scripts/e2e-user-flow.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.3.9"
   },
   "devDependencies": {
+    "@playwright/test": "^1.49.0",
     "electron": "^33.4.11",
     "electron-builder": "^25.1.8"
   },

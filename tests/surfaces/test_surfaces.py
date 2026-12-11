@@ -339,3 +339,84 @@ def test_fastapi_gate_still_returns_blocked_report_when_parts_unavailable(tmp_pa
     assert legacy.status_code == 200
     assert seen["provider"] is None
     assert seen["auto"] is True  # the legacy endpoint retains its first-run download behavior
+
+
+def test_fastapi_release_check_validates_manifest_directory(tmp_path: Path, monkeypatch) -> None:
+    import zipfile
+
+    from pcbai_api import app as api_module
+
+    project_dir = tmp_path / "board"
+    release_dir = project_dir / "order" / "vtest"
+    release_dir.mkdir(parents=True)
+    zip_path = release_dir / "demo-gerbers.zip"
+    names = [
+        "demo-F_Cu.gtl",
+        "demo-B_Cu.gbl",
+        "demo-F_Mask.gts",
+        "demo-B_Mask.gbs",
+        "demo-F_Silkscreen.gto",
+        "demo-B_Silkscreen.gbo",
+        "demo-Edge_Cuts.gm1",
+        "demo-F_Paste.gtp",
+        "demo-B_Paste.gbp",
+        "demo.drl",
+    ]
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        for name in names:
+            zf.writestr(name, "G04 fixture\n")
+    (release_dir / "BOM.csv").write_text("Comment,Designator,Footprint,LCSC Part #\n", encoding="utf-8")
+    (release_dir / "CPL.csv").write_text("Designator,Mid X,Mid Y,Layer,Rotation\n", encoding="utf-8")
+    manifest = release_dir / "manifest.json"
+    manifest.write_text("{}", encoding="utf-8")
+    report_path = project_dir / "build" / "pcbai" / "gate" / "gate-report.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({"artifacts": {"manifest": str(manifest)}}), encoding="utf-8")
+
+    monkeypatch.setattr(api_module, "project_from_key", lambda key, **_kwargs: SimpleNamespace(path=project_dir))
+    response = api_module.check_registered_release("anything")
+    assert response.status_code == 200
+    body = json.loads(response.body)
+    assert body["ok"] is True
+    assert body["data"]["ok"] is True
+    assert body["data"]["errors"] == []
+
+
+def test_fastapi_release_check_requires_release_manifest(tmp_path: Path, monkeypatch) -> None:
+    from pcbai_api import app as api_module
+
+    project_dir = tmp_path / "board"
+    report_path = project_dir / "build" / "pcbai" / "gate" / "gate-report.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({"artifacts": {}}), encoding="utf-8")
+    monkeypatch.setattr(api_module, "project_from_key", lambda key, **_kwargs: SimpleNamespace(path=project_dir))
+    response = api_module.check_registered_release("anything")
+    assert response.status_code == 404
+    assert b"no release manifest" in response.body
+
+
+def test_fastapi_registered_erc_uses_project_named_report(tmp_path: Path, monkeypatch) -> None:
+    from pcbai_api import app as api_module
+    from pcbai_core.kicad.cli import KiCadCli
+
+    project_dir = tmp_path / "board"
+    project_dir.mkdir()
+    sch = project_dir / "board.kicad_sch"
+    sch.write_text("(kicad_sch)", encoding="utf-8")
+    calls = []
+
+    class FakeCli:
+        def erc(self, schematic, report):
+            calls.append((schematic, report))
+            Path(report).write_text("{}", encoding="utf-8")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(KiCadCli, "discover", classmethod(lambda cls: FakeCli()))
+    selected = SimpleNamespace(sch_path=sch, path=project_dir, name="board")
+    monkeypatch.setattr(api_module, "project_from_key", lambda key, **_kwargs: selected)
+    monkeypatch.setattr(api_module, "project", lambda path: selected)
+    response = api_module.run_registered_erc("anything")
+    assert response.status_code == 200
+    body = json.loads(response.body)
+    assert body["ok"] is True
+    assert calls == [(sch, project_dir / "build" / "pcbai" / "reports" / "erc-board.json")]

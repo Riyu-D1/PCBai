@@ -91,6 +91,7 @@ describe("api client", () => {
     expect(mockFetch).toHaveBeenCalledWith(
       "/api/projects/demo/artifacts/bom_csv",
       expect.objectContaining({
+        cache: "no-store",
         headers: { Authorization: "Bearer saved-token" },
       }),
     );
