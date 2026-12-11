@@ -15,7 +15,7 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
         "Check drill-to-copper annular ring against the quoted process.",
     ),
     (
-        re.compile(r"\bmin(?:imum)?\s+(?:trace|track)\b|\b(?:trace|track)\s+width\b", re.I),
+        re.compile(r"\bmin(?:imum)?\s+(?:trace|track)(?:\s+width)?\b|\b(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b|\b(?:trace|track)\s+width\s+(?:is\s+)?(?:too\s+small|only|below|less\s+than)\b", re.I),
         Severity.error,
         "minimum-trace",
         "Measure narrow copper features and compare with the quoted process.",

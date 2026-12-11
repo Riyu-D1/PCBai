@@ -28,7 +28,7 @@
       "source": "https://burariweb.info/electronic-work/jlcpcb-gerber-data-reupload.html",
       "context": "Public blog post quoting JLCPCB's question about integer drill sizes and whether the Gerber drill data had already been compensated.",
       "text": "Sorry to bother you, but there is an issue that we want to confirm with you before proceeding. As shown below, comparing the drill diameter the drawing chart, it seems that the holes on the drill layer have been compensated, is the file used for production before? Usually, the drilling data in the original file are not integer, but now the drilling data in the file are integer, so we are confused. Please help to confirm A or B? A: If the file is production file, we fabricate as per this gerber without further compensation and optimization. B: If the gerber is original file, that means we will add +0.05 for NPTH and +0.15 for PTH, +0.015mm trace width when we making production file.",
-      "expected_rules": ["drill-hole", "minimum-trace"]
+      "expected_rules": ["drill-hole"]
     }
   ]
 }
