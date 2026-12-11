@@ -1031,6 +1031,30 @@ def test_four_layer_rf_keepout_covers_inner_copper(tmp_path: Path) -> None:
         layers_node = first_child(zone, "layers")
         assert layers_node is not None
         assert {str(layer) for layer in layers_node[1:]} == {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu"}
+
+    library = parse_file(tmp_path / "four-layer-rf" / "pcbai.pretty" / "ESP32-S3-WROOM-1.kicad_mod")
+    library_zones = [
+        zone
+        for zone in children(library[0], "zone")
+        if first_child(zone, "keepout") is not None
+    ]
+    assert library_zones
+    for zone in library_zones:
+        layers_node = first_child(zone, "layers")
+        assert layers_node is not None
+        assert {str(layer) for layer in layers_node[1:]} == {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu"}
+
+    if KICAD_CLI:
+        report_path = tmp_path / "four-layer-rf" / "drc.json"
+        subprocess.run(
+            [KICAD_CLI, "pcb", "drc", "--format", "json", "--output", str(report_path), "t.kicad_pcb"],
+            cwd=tmp_path / "four-layer-rf",
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        assert not any(violation.get("type") == "lib_footprint_mismatch" for violation in report.get("violations", []))
     try:
         import pcbnew
     except ImportError:
