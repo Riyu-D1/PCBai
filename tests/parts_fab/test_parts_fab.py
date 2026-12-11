@@ -743,6 +743,12 @@ def test_unrelated_wide_soldermask_clause_does_not_reclassify_trace_width():
     assert "trace-width-requirement" not in rules
 
 
+def test_oversize_reason_after_conjunction_is_not_minimum_trace_error():
+    findings = parse_fab_review("Trace width is not acceptable and exceeds the maximum.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+    assert "trace-width-requirement" in [finding.rule for finding in findings]
+
+
 def test_oversize_or_impedance_width_rejection_is_not_minimum_trace_error():
     for text in [
         "Trace width of 0.20 mm is not acceptable because it exceeds the maximum.",

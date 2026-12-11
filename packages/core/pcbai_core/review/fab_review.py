@@ -75,10 +75,18 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
 def _clause_after_match(sentence: str, end: int) -> str:
     tail = sentence[end:]
     clause_end = len(tail)
-    for separator in re.finditer(r"[.!?;](?=\s|$)|\s+and\s+|\s+or\s+", tail, re.I):
+    for separator in re.finditer(r"[.!?;](?=\s|$)", tail, re.I):
         clause_end = min(clause_end, separator.start())
         break
-    return tail[:clause_end].lower()
+    clause = tail[:clause_end]
+    for feature in re.finditer(
+        r"\b(?:solder ?mask|silk ?screen|legend|annular ring|drill|hole|clearance|spacing|castellated)\b",
+        clause,
+        re.I,
+    ):
+        clause = clause[: feature.start()]
+        break
+    return clause.lower()
 
 
 def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
