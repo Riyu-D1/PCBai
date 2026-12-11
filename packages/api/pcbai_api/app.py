@@ -186,7 +186,7 @@ def payload_for_project(p: Project) -> dict[str, Any]:
     if report_path.exists():
         try:
             report = json.loads(report_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             report = {}
         if isinstance(report, dict):
             gate_generated_at = report.get("generated_at")

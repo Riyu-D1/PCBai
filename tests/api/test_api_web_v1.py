@@ -1419,14 +1419,15 @@ def test_project_list_survives_malformed_gate_report(tmp_path: Path, monkeypatch
     assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
     report = project / "build" / "pcbai" / "gate" / "gate-report.json"
     report.parent.mkdir(parents=True)
-    report.write_text(json.dumps({"status": "blocked"}), encoding="utf-8")
+    for content in (json.dumps(["blocked"]).encode("utf-8"), b"\xff\xfe\x00"):
+        report.write_bytes(content)
 
-    response = client.get("/projects", headers=auth())
+        response = client.get("/projects", headers=auth())
 
-    assert response.status_code == 200, response.text
-    item = response.json()["data"][0]
-    assert item["name"] == "demo"
-    assert item["gate_status"] == "invalid"
+        assert response.status_code == 200, response.text
+        item = response.json()["data"][0]
+        assert item["name"] == "demo"
+        assert item["gate_status"] == "invalid"
 
 
 def test_copied_cli_signed_project_does_not_inherit_original_approval(tmp_path: Path, monkeypatch) -> None:
