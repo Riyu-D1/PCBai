@@ -87,6 +87,12 @@ def _artifact_hashes(report: dict[str, Any], report_path: Path) -> dict[str, str
 
 
 
+def _require_artifacts_present(report: dict[str, Any], report_path: Path) -> None:
+    missing = [path for path, digest in _artifact_hashes(report, report_path).items() if digest == "missing"]
+    if missing:
+        raise ValueError("fabrication artifact is missing: " + ", ".join(sorted(missing)))
+
+
 def _source_file_hashes(report: dict[str, Any]) -> dict[str, str]:
     """sha256 of the project's KiCad source files (schematic + pcb).
 
@@ -121,6 +127,7 @@ def _require_source_files_current(report: dict[str, Any]) -> None:
 def _write_signoff(report_path: Path, signer: str, output: Path) -> Path:
     report = json.loads(report_path.read_text(encoding="utf-8"))
     _require_source_files_current(report)
+    _require_artifacts_present(report, report_path)
     payload = {
         "signer": signer,
         "signed_at": datetime.now(timezone.utc).isoformat(),
@@ -152,7 +159,9 @@ def apply_signoff(report_path: str | Path, signer: str) -> GateReport:
         report = invalidate_signoff(rp)
     if report.status != GateStatus.ready_for_signoff:
         raise ValueError("gate is not ready for signoff")
-    _require_source_files_current(report.model_dump(mode="json"))
+    data = report.model_dump(mode="json")
+    _require_source_files_current(data)
+    _require_artifacts_present(data, rp)
     report.status = GateStatus.signed_off
     write_gate_report(report, report_path)
     _write_signoff(rp, signer, rp.with_suffix(".signoff.json"))

@@ -634,6 +634,21 @@ def test_gate_report_write_does_not_follow_predictable_temp_symlink(tmp_path):
     assert json.loads(out.read_text(encoding="utf-8"))["status"] == "ready_for_signoff"
 
 
+def test_signoff_rejects_missing_fabrication_artifact(tmp_path):
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "proj.kicad_sch").write_text("(kicad_sch (version 1))", encoding="utf-8")
+    bom = tmp_path / "bom.csv"
+    bom.write_text("Comment,Designator,Footprint,LCSC Part #\n", encoding="utf-8")
+
+    report = evaluate_gate(GateReport(project=str(project), stock_ok=True, artifacts={"bom_csv": str(bom)}))
+    report_path = write_gate_report(report, tmp_path / "gate.json")
+    bom.unlink()
+
+    with pytest.raises(ValueError, match="fabrication artifact is missing"):
+        apply_signoff(report_path, "human:test")
+
+
 def test_signoff_rejects_source_files_edited_after_gate_run(tmp_path):
     project = tmp_path / "proj"
     project.mkdir()
