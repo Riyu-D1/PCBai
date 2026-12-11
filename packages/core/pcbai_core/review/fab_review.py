@@ -120,10 +120,14 @@ def _attach_board_dfm_evidence(findings: list[FabReviewFinding], pcb_path: Path)
         if not wanted:
             continue
         for dfm in dfm_findings:
-            if dfm.rule in wanted:
-                finding.evidence.append(
-                    Evidence(kind="board-dfm", uri_or_text=f"{dfm.rule}: {dfm.message}")
-                )
+            if dfm.rule not in wanted:
+                continue
+            measured_ref = dfm.location.ref if dfm.location else None
+            if finding.refs and measured_ref not in finding.refs:
+                continue
+            finding.evidence.append(
+                Evidence(kind="board-dfm", uri_or_text=f"{dfm.rule}: {dfm.message}")
+            )
 
 
 def parse_fab_review_file(path: str | Path, pcb_path: str | Path | None = None) -> list[FabReviewFinding]:
