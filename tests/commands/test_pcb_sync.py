@@ -113,6 +113,19 @@ def test_sync_pcb_command_restores_byte_exact_board_on_undo(tmp_path: Path) -> N
     assert open_project(project).pcb_path.read_bytes() == before
 
 
+def test_sync_undo_refuses_to_erase_later_unjournaled_pcb_edit(tmp_path: Path) -> None:
+    project = copy_fast_test(tmp_path)
+    command = SyncPcbCommand(route=False)
+    apply_command(project, command)
+    pcb_path = open_project(project).pcb_path
+    changed = pcb_path.read_text(encoding="utf-8").replace("(at 6.928 17.346", "(at 7.928 17.346", 1)
+    pcb_path.write_text(changed, encoding="utf-8")
+
+    with pytest.raises(Exception, match="refusing undo"):
+        command.apply_inverse(project)
+    assert pcb_path.read_text(encoding="utf-8") == changed
+
+
 @pytest.mark.integration
 def test_sync_pcb_command_reroutes_connected_added_component_cleanly(tmp_path: Path, monkeypatch) -> None:
     import pcbai_core.pcb_sync as pcb_sync
