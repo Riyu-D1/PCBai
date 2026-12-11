@@ -1,12 +1,32 @@
 # PCBai progress
 
-Last updated: 2026-12-11 17:52 UTC
+Last updated: 2026-12-12 00:10 UTC
 
 Legend:
 
-- `[x]` means the stated implementation/evidence exists in the current stacked working tree and was verified by the command or artifact named in the entry. It never means hardware-proven, fab-accepted, or merged into `main`.
+- `[x]` means the stated implementation/evidence exists in `main` (or the named artifact/branch) and was verified by the command or artifact named in the entry. It never means hardware-proven, fab-accepted, or ordered.
 - `[~]` means partial: detection-only, unit/fixture-only, narrower than the requirement, blocked on a documented external decision, or otherwise not safe to treat as complete.
 - `[ ]` means not done.
+
+## Run 3 closeout audit (2026-12-12, Riyansh's Intel Mac, macOS 15.6.1, KiCad 10.0.4)
+
+This section is the honest run-3 final state. It supersedes the in-progress
+language in the detailed entries below: every run-3 PR is merged.
+
+- [x] **Merge state:** the full run-3 chain (#22-#30 consolidated in #40, plus #30) and all follow-up fix PRs (#41-#44, #46, #47) are merged to `main`. Nothing run-3 remains in open stacked branches. `main` tip after the closeout merges is recorded in the final report; the repository is public.
+- [x] **Local full verification (this Mac):** `pytest` **648 passed, 30 skipped, 0 failed**; `ruff check` clean; `mypy` clean (77 source files); web lint, **37/37** vitest, production build green; viewer interactions **29/29**; autosave validation green; gallery validation **8/8**; desktop dev-mode E2E green (gate `ready_for_signoff`, release `ready_for_jlcpcb_upload`); third-party KiCad corpus **7/7** (`{"failed": 0, "ok": true, "validated": 7}`).
+- [x] **macOS installer proof (this Mac):** unsigned x64 dmg built (`PCBai-0.1.0-x64.dmg`, ~123 MB), copied to `/Applications`, and driven end-to-end by `packages/desktop/scripts/verify-installed-macos.mjs` over CDP: project generation, library component insert, sync+autoroute (copper segments present), honest ERC errors for the unwired insert (2 errors), undo to a clean board (ERC 0 / DRC 0), 3D glb export, gate `ready_for_signoff`, release check `ready_for_jlcpcb_upload`, close and reopen with persisted content. Seven committed screenshots in `docs/screenshots/macos/`. The packaged autorouter initially failed because pnpm symlinked node_modules broke when copied (PR #46); the fix stages the bridge self-contained with `pnpm deploy` and routes through Electron-as-Node.
+- [x] **Performance (this Intel Mac):** synthetic 520-component 4-layer board (2.26 MB, 1,040 tracks): open project 331 ms, overview 1.85 s, schematic workspace 432 ms, PCB workspace load 1.15 s, steady frame median/p95 **16.8/17.5 ms**, workspace roundtrip 1.54 s, warm graph API **16 ms** (graph cache). One initial render jank of **861 ms** is confirmed real on this hardware — see gap (g).
+- [~] **Hosted CI:** runners are finally allocating (the multi-hour queue stall matched upstream GitHub bug actions/runner#3872). Status as of this edit: `kicad` workflow green on all legs; `ci` python-unit-macos and python-unit-windows green; ubuntu kicad-dependent jobs failed because the ubuntu-latest (26.04) runner image's PPA kicad build cannot load pcbai-written files — extensively bisected in throwaway PR #45 (ruled out env vars, LD_LIBRARY_PATH, file location, users, missing `.kicad_prl`; clean ubuntu 24.04/26.04 docker passes with identical versions), fixed by moving those jobs into the official `kicad/kicad:10.0-full` container (PR #50, CI running). The e2e web-capture leg and desktop-release installer matrix remain unproven until those runs complete; do not treat hosted CI as fully green yet.
+- [~] **Windows/Linux installers:** the desktop-release matrix ran for the first time and failed at the router-bridge staging step (pnpm 10 rejects `deploy` without `--legacy`); fixed in PR #49. No Windows or Linux installer artifact has been produced or smoke-tested yet.
+- [x] **Atomic command batches (gap d):** implemented and merged in PR #48 — a failing multi-command batch rolls the applied prefix back in reverse order, journaled, with the rollback outcome in the error. Regression test: second-command failure leaves the first edit absent with undo entries in the journal.
+- [ ] **Hand-routing preservation (gap a):** not implemented. `sync_pcb` strips all top-level copper and autoroutes the authoritative schematic connectivity; existing hand routing survives only when routing fails or an external-write conflict is detected. Proper preservation needs connectivity/island analysis, existing-copper obstacle modeling in `build_board_route_input`, and incremental routing semantics — deeper CAD work than the closeout could honestly absorb. The README documents the whole-board-rerouting behavior explicitly.
+- [ ] **Schematic net highlighting (gap b):** not implemented. PCB net highlighting is complete and verified; the schematic viewer has no equivalent.
+- [ ] **Inner-layer-aware routing (gap c):** not implemented. The tscircuit path routes outer layers only; 4-layer boards get truthful stackups/zones/keepouts but no inner-layer signal routing.
+- [~] **Console tab (gap e):** not implemented as a separate tab; Messages/Checks/Journal/Agents bottom-panel coverage exists.
+- [~] **Degraded-environment UI evidence (gap f):** `/environment` reporting exists and unit coverage exists; browser evidence of degraded KiCad/MCP/JLC states is still absent.
+- [~] **Initial viewer jank (gap g):** measured, not fixed. The one-time ~0.4-0.9 s mount cost on large boards is dominated by KiCanvas parse/render on this hardware; steady-state interaction afterwards is 60 fps.
+- [ ] **Human-only steps (unchanged):** JLC Open API live credentials, the JLCPCB preview upload, and separate-agent host transcripts in Claude Code/Codex/Cursor remain Riyu-only; instructions live in `docs/HANDOFF.md` and `docs/questions.md`.
 
 ## Run 3 desktop implementation
 
