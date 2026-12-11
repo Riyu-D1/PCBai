@@ -11,6 +11,26 @@ interface Props {
   kind: "schematic" | "board";
   src: string;
   filesSrc?: string;
+  selectedRef?: string | null;
+  onSelectRef?: (ref: string | null) => void;
+}
+
+interface BBoxLike {
+  w: number;
+  h: number;
+  grow(amount: number): BBoxLike;
+}
+
+interface ViewerLike {
+  document?: unknown;
+  loaded?: { isOpen?: boolean; then?: Promise<boolean>["then"] };
+  viewport?: { camera: { bbox: BBoxLike } };
+  layers?: { by_name(name: string): { bbox?: BBoxLike } | undefined };
+  select(item: string | null): void;
+  draw(): void;
+  zoom_to_board?: () => void;
+  addEventListener(type: string, listener: EventListener, options?: AddEventListenerOptions): void;
+  removeEventListener(type: string, listener: EventListener): void;
 }
 
 interface ViewerFile {
@@ -53,14 +73,56 @@ function loadScript(url: string): Promise<void> {
   });
 }
 
-export default function KiCanvasEmbed({ kind, src, filesSrc }: Props) {
+
+function selectionRef(item: unknown): string | null {
+  if (!item || typeof item !== "object") return null;
+  const reference = (item as { reference?: unknown }).reference;
+  return typeof reference === "string" && reference && reference !== "?" ? reference : null;
+}
+
+function fitViewerToObjects(viewer: ViewerLike, kind: "schematic" | "board") {
+  if (!viewer.viewport?.camera) return;
+  const fitInteractive = () => {
+    const interactive = viewer.layers?.by_name(":Interactive");
+    const bbox = interactive?.bbox;
+    if (bbox && bbox.w > 0 && bbox.h > 0 && viewer.viewport?.camera) {
+      viewer.viewport.camera.bbox = bbox.grow(Math.max(5, Math.max(bbox.w, bbox.h) * 0.08));
+    }
+  };
+  if (kind === "board" && viewer.zoom_to_board) {
+    viewer.zoom_to_board();
+    const cameraBox = viewer.viewport.camera.bbox;
+    if (!cameraBox || cameraBox.w <= 0 || cameraBox.h <= 0) fitInteractive();
+  } else {
+    fitInteractive();
+  }
+  viewer.draw();
+}
+
+function viewerFromEmbed(embed: HTMLElement, kind: "schematic" | "board"): ViewerLike | null {
+  try {
+    const app = embed.shadowRoot?.querySelector(kind === "board" ? "kc-board-app" : "kc-schematic-app");
+    const viewer = (app as { viewer?: ViewerLike } | null)?.viewer;
+    return viewer && typeof viewer.addEventListener === "function" ? viewer : null;
+  } catch {
+    return null;
+  }
+}
+
+export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSelectRef }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const onSelectRefCallback = useRef(onSelectRef);
+  const programmaticSelectRef = useRef(false);
+  onSelectRefCallback.current = onSelectRef;
+  const [viewer, setViewer] = useState<ViewerLike | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">(
     "loading",
   );
 
   useEffect(() => {
     let cancelled = false;
+    let retry = 0;
+    let detach: (() => void) | null = null;
     (async () => {
       try {
         await loadScript(KICANVAS_SCRIPT);
@@ -86,6 +148,10 @@ export default function KiCanvasEmbed({ kind, src, filesSrc }: Props) {
         }
         const embed = document.createElement("kicanvas-embed");
         embed.setAttribute("controls", "basic");
+        // KiCanvas's focus overlay is useful on public embeds but intercepts every
+        // click here before the canvas can pick the object underneath it.
+        embed.setAttribute("controlslist", "nooverlay");
+        embed.setAttribute("zoom", "objects");
         for (const file of files) {
           const source = document.createElement("kicanvas-source");
           source.setAttribute("name", file.name);
@@ -96,6 +162,46 @@ export default function KiCanvasEmbed({ kind, src, filesSrc }: Props) {
         embed.style.height = "100%";
         hostRef.current.innerHTML = "";
         hostRef.current.appendChild(embed);
+
+        const connect = (attempt = 0) => {
+          if (cancelled) return;
+          const nextViewer = viewerFromEmbed(embed, kind);
+          if (!nextViewer) {
+            if (attempt < 100) retry = window.setTimeout(() => connect(attempt + 1), 50);
+            return;
+          }
+          let zoomed = false;
+          const zoom = () => {
+            if (zoomed || !nextViewer.viewport?.camera) return;
+            zoomed = true;
+            fitViewerToObjects(nextViewer, kind);
+          };
+          if (kind === "board") {
+            // KiCanvas normally opens a disambiguation menu because a pad hit is
+            // both a footprint and a net. Product selection needs a single click,
+            // so the first hit (the footprint layer) wins here.
+            (nextViewer as ViewerLike & { contextMenuCallback?: unknown }).contextMenuCallback = null;
+          }
+          const selectListener = (event: Event) => {
+            if (programmaticSelectRef.current) return;
+            onSelectRefCallback.current?.(selectionRef((event as CustomEvent).detail?.item));
+          };
+          const loadListener = () => window.setTimeout(zoom, 0);
+          nextViewer.addEventListener("kicanvas:select", selectListener);
+          nextViewer.addEventListener("kicanvas:load", loadListener);
+          const loaded = nextViewer.loaded;
+          if (loaded?.isOpen) {
+            loadListener();
+          } else if (loaded && typeof loaded.then === "function") {
+            void Promise.resolve(loaded).then(loadListener, () => {});
+          }
+          detach = () => {
+            nextViewer.removeEventListener("kicanvas:select", selectListener);
+            nextViewer.removeEventListener("kicanvas:load", loadListener);
+          };
+          setViewer(nextViewer);
+        };
+        connect();
         if (!cancelled) setStatus("ready");
       } catch {
         if (!cancelled) setStatus("unavailable");
@@ -103,8 +209,23 @@ export default function KiCanvasEmbed({ kind, src, filesSrc }: Props) {
     })();
     return () => {
       cancelled = true;
+      window.clearTimeout(retry);
+      detach?.();
+      setViewer(null);
     };
-  }, [src, filesSrc]);
+  }, [kind, src, filesSrc]);
+
+  useEffect(() => {
+    if (!viewer || selectedRef === undefined) return;
+    programmaticSelectRef.current = true;
+    try {
+      viewer.select(selectedRef);
+    } catch {
+      // A ref can disappear while an edit is being reloaded; the inspector remains authoritative.
+    } finally {
+      programmaticSelectRef.current = false;
+    }
+  }, [viewer, selectedRef]);
 
   if (status === "unavailable") {
     return (

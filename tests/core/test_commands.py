@@ -9,8 +9,10 @@ from pcbai_core.commands import (
     CommandError,
     FlipFootprintCommand,
     MoveFootprintCommand,
+    SetDnpCommand,
     SetFieldCommand,
     SetSymbolPropertyCommand,
+    SwapPartCommand,
     apply_command,
     read_journal,
     undo_last,
@@ -439,3 +441,64 @@ def test_schematic_property_undo_does_not_require_board_file(project_dir):
     undo_last(project_dir)
 
     assert '(property "Value" "10k"' in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def _add_child_sheet_with_r1(root: Path) -> Path:
+    root_path = root / "demo.kicad_sch"
+    root_text = root_path.read_text(encoding="utf-8")
+    sheet = '  (sheet (at 10 10) (size 20 20) (uuid 22222222-2222-2222-2222-222222222222)\n    (property "Sheetname" "child" (at 10 10 0) (effects (font (size 1.27 1.27))))\n    (property "Sheetfile" "demo-child.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27)))))\n'
+    root_path.write_text(root_text.rstrip()[:-1] + "\n" + sheet + ")\n", encoding="utf-8")
+    child_path = root / "demo-child.kicad_sch"
+    child_path.write_text('(kicad_sch (version 20260206) (generator pcbai-test) (uuid 33333333-3333-3333-3333-333333333333)\n  (symbol (lib_id "Device:R") (at 20 20 0) (unit 1)\n    (property "Reference" "R1" (at 20 20 0))\n    (property "Value" "5.1k" (at 20 21 0))\n    (property "LCSC" "C23186" (at 20 22 0))\n    (uuid 44444444-4444-4444-4444-444444444444))\n)\n', encoding="utf-8")
+    return child_path
+
+
+def test_set_dnp_updates_reference_in_hierarchical_child_sheet(project_dir):
+    child_path = _add_child_sheet_with_r1(project_dir)
+
+    apply_command(project_dir, SetDnpCommand("R1", True))
+    assert "(dnp yes)" in child_path.read_text(encoding="utf-8")
+    assert "(dnp yes)" in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+
+    undo_last(project_dir)
+    assert "(dnp yes)" not in child_path.read_text(encoding="utf-8")
+    assert "(dnp yes)" not in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_swap_part_updates_reference_in_hierarchical_child_sheet(project_dir):
+    child_path = _add_child_sheet_with_r1(project_dir)
+
+    apply_command(project_dir, SwapPartCommand("R1", "C999999", value="4.7k"))
+    child_text = child_path.read_text(encoding="utf-8")
+    assert '(property "Value" "4.7k"' in child_text
+    assert '(property "LCSC" "C999999"' in child_text
+
+    undo_last(project_dir)
+    child_text = child_path.read_text(encoding="utf-8")
+    assert '(property "Value" "5.1k"' in child_text
+    assert '(property "LCSC" "C23186"' in child_text
+
+
+def test_clear_lcsc_is_one_undoable_command_across_supplier_aliases(project_dir) -> None:
+    from pcbai_core.commands import ClearLcscCommand
+    from pcbai_core.graph.build import build_design_graph
+
+    sch_path = project_dir / "demo.kicad_sch"
+    sch_path.write_text(
+        sch_path.read_text(encoding="utf-8").replace(
+            '(property "LCSC" "C25804" (at 100 106 0))',
+            '(property "LCSC" "C25804" (at 100 106 0))\n    (property "LCSC Part #" "COLD" (at 100 108 0))',
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    entry = apply_command(project_dir, ClearLcscCommand("R1"))
+
+    assert entry.command.type == "clear_lcsc"
+    graph = build_design_graph(open_project(project_dir))
+    assert graph.components["R1"].lcsc is None
+    undo_last(project_dir)
+    graph = build_design_graph(open_project(project_dir))
+    assert graph.components["R1"].fields["LCSC"] == "C25804"
+    assert graph.components["R1"].fields["LCSC Part #"] == "COLD"

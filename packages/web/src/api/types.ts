@@ -99,6 +99,7 @@ export interface Component {
   value: string;
   lib_id: string;
   footprint: string;
+  schematic_footprint?: string | null;
   dnp: boolean;
   in_bom: boolean;
   in_pos: boolean;
@@ -138,6 +139,18 @@ export interface DesignGraph {
   nets: Record<string, Net>;
   placements: Record<string, Placement>;
   source_files: string[];
+}
+
+export interface FootprintModelEntry {
+  path: string;
+  resolved: string;
+  exists: boolean;
+}
+
+export interface FootprintModelReport {
+  ref: string;
+  models: FootprintModelEntry[];
+  missing: boolean;
 }
 
 export interface Project {

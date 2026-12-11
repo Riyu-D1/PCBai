@@ -178,10 +178,15 @@ export const api = {
       `/projects/${encodeURIComponent(name)}/visual-checks`,
       { method: "POST", body: JSON.stringify({ ref, status }) },
     ),
+  searchParts: (name: string, query: string, packageName?: string) =>
+    request<import("./types").Part[]>(
+      `/projects/${encodeURIComponent(name)}/parts/search?q=${encodeURIComponent(query)}${packageName ? `&package=${encodeURIComponent(packageName)}` : ""}`,
+    ),
   getAlternatives: (name: string, lineIndex: number) =>
     request<Array<{ part: import("./types").Part; fit: import("./types").FitResult; approval: string }>>(
       `/projects/${encodeURIComponent(name)}/bom/${lineIndex}/alternatives`,
     ),
+  get3dFootprintModels: (name: string) => request<import("./types").FootprintModelReport[]>(`/projects/${encodeURIComponent(name)}/3d-model/footprints`),
   export3dModel: (name: string) =>
     request<{ artifact: string; exists: boolean }>(
       `/projects/${encodeURIComponent(name)}/3d-model/export`,

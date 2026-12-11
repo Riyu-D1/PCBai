@@ -513,3 +513,118 @@ def test_api_explicit_environment_parts_provider_wins_without_snapshot_download(
     provider = configured_parts_provider(project, auto_download_snapshot=True)
 
     assert provider.name == "fixture-sqlite"
+
+
+def test_project_parts_search_uses_configured_provider(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    response = client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth())
+    assert response.status_code == 200
+    db = tmp_path / "parts.db"
+    from pcbai_core.parts.fixture import initialize_fixture_db
+
+    initialize_fixture_db(db, [{
+        "lcsc": "C25804", "mpn": "RC0603FR-0710KL", "manufacturer": "YAGEO",
+        "description": "10k chip resistor", "package": "0603", "category": "Resistors",
+        "library_type": "Basic", "stock": 123, "price_tiers_json": '[{"qty":1,"usd":0.001}]',
+        "datasheet_url": "https://example.invalid/datasheet.pdf", "pin_count": 2,
+        "fetched_at": "2026-01-01T00:00:00+00:00", "source_url": "https://example.invalid/provenance",
+    }])
+    monkeypatch.setenv("PCBAI_PARTS_FIXTURE", str(db))
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+
+    response = client.get(f"/projects/{key}/parts/search?q=resistor&package=0603", headers=auth())
+
+    assert response.status_code == 200, response.text
+    rows = response.json()["data"]
+    assert [row["lcsc"] for row in rows] == ["C25804"]
+    assert rows[0]["source"]["fixture"] is True
+
+
+def test_board_and_schematic_inspector_command_types_are_supported(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    response = client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth())
+    assert response.status_code == 200
+    fixtures = fixture_module()
+    (project / "demo.kicad_sch").write_text(fixtures.SCH_WITH_PARTS, encoding="utf-8")
+    (project / "demo.kicad_pcb").write_text(fixtures.PCB_WITH_PARTS, encoding="utf-8")
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+
+    response = client.post(
+        f"/projects/{key}/commands",
+        json={"actor": "human", "commands": [
+            {"type": "set_footprint", "params": {"ref": "R1", "footprint": "Resistor_SMD:R_0603_1608Metric"}},
+            {"type": "set_dnp", "params": {"ref": "R1", "dnp": True}},
+            {"type": "swap_part", "params": {"ref": "R1", "lcsc": "C999999"}},
+            {"type": "flip_footprint", "params": {"ref": "R1"}},
+        ]},
+        headers=auth(),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["applied"] == 4
+    assert '(property "Footprint" "Resistor_SMD:R_0603_1608Metric"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert '(property "LCSC" "C999999"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert "(dnp yes)" in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert '(layer "B.Cu")' in (project / "demo.kicad_pcb").read_text(encoding="utf-8")
+    journal = client.get(f"/projects/{key}/journal", headers=auth()).json()["data"]
+    assert [entry["command"]["type"] for entry in journal[-4:]] == ["set_footprint", "set_dnp", "swap_part", "flip_footprint"]
+
+    response = client.post(
+        f"/projects/{key}/commands",
+        json={"actor": "human", "commands": [{"type": "clear_lcsc", "params": {"ref": "R1"}}]},
+        headers=auth(),
+    )
+    assert response.status_code == 200, response.text
+    journal = client.get(f"/projects/{key}/journal", headers=auth()).json()["data"]
+    assert journal[-1]["command"]["type"] == "clear_lcsc"
+
+
+def test_3d_model_report_uses_footprint_model_paths(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    response = client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth())
+    assert response.status_code == 200
+    fixtures = fixture_module()
+    monkeypatch.setenv("PCBAI_TEST_SECRET", "secret-value-that-must-not-leak")
+    pcb = fixtures.PCB_WITH_PARTS.replace('(property "LCSC" "C25804")', '(property "LCSC" "C25804")\n    (model "${KIPRJMOD}/missing-r1.step")\n    (model "${PCBAI_TEST_SECRET}/secret.step")', 1)
+    (project / "demo.kicad_sch").write_text(fixtures.SCH_WITH_PARTS, encoding="utf-8")
+    (project / "demo.kicad_pcb").write_text(pcb, encoding="utf-8")
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+
+    response = client.get(f"/projects/{key}/3d-model/footprints", headers=auth())
+
+    assert response.status_code == 200, response.text
+    rows = response.json()["data"]
+    by_ref = {row["ref"]: row for row in rows}
+    assert by_ref["R1"]["missing"] is True
+    assert by_ref["R1"]["models"][0]["path"] == "${KIPRJMOD}/missing-r1.step"
+    assert by_ref["R1"]["models"][0]["exists"] is False
+    assert by_ref["R1"]["models"][1]["path"] == "${PCBAI_TEST_SECRET}/secret.step"
+    assert "secret-value-that-must-not-leak" not in by_ref["R1"]["models"][1]["resolved"]
+    assert by_ref["C1"]["missing"] is True
+    assert by_ref["C1"]["models"] == []
+
+
+def test_invalid_command_batch_is_rejected_before_any_file_write(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    response = client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth())
+    assert response.status_code == 200
+    fixtures = fixture_module()
+    (project / "demo.kicad_sch").write_text(fixtures.SCH_WITH_PARTS, encoding="utf-8")
+    (project / "demo.kicad_pcb").write_text(fixtures.PCB_WITH_PARTS, encoding="utf-8")
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+
+    response = client.post(
+        f"/projects/{key}/commands",
+        json={"actor": "human", "commands": [
+            {"type": "set_value", "params": {"ref": "R1", "value": "4.7k"}},
+            {"type": "assign_lcsc", "params": {"ref": "R1", "lcsc": ""}},
+        ]},
+        headers=auth(),
+    )
+
+    assert response.status_code == 400
+    assert '(property "Value" "10k"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")

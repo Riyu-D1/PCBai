@@ -1,37 +1,124 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useProject } from "../App";
 import { api } from "../api/client";
+import type { DesignGraph } from "../api/types";
 import KiCanvasEmbed from "../components/KiCanvasEmbed";
 import { Async, EmptyState } from "../components/states";
 import { useProjectEvents } from "../useProjectEvents";
 
+type BoardCommand = { type: string; params: Record<string, unknown> };
+
 export default function Board() {
   const project = useProject();
   const eventVersion = useProjectEvents(project);
+  const graphRef = useRef<DesignGraph | null>(null);
+  const selectionVersionRef = useRef(0);
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
+  const [hoveredFindingRef, setHoveredFindingRef] = useState<string | null>(null);
   const [x, setX] = useState(0);
   const [y, setY] = useState(0);
   const [rotation, setRotation] = useState(0);
+  const [side, setSide] = useState<"Top" | "Bottom">("Top");
+  const [placementReady, setPlacementReady] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
 
   if (!project) return null;
 
-  async function move(commandType = "move_footprint", deltaDeg?: number) {
-    if (!project || !selectedRef) return;
+  function populatePlacement(ref: string | null, graph: DesignGraph | null) {
+    const placement = ref ? graph?.placements[ref] : undefined;
+    setX(placement?.x_mm ?? 0);
+    setY(placement?.y_mm ?? 0);
+    setRotation(placement?.rotation_deg ?? 0);
+    setSide(placement?.side ?? "Top");
+    setPlacementReady(Boolean(ref && placement));
+  }
+
+  async function selectFootprint(ref: string | null) {
+    const version = ++selectionVersionRef.current;
+    setSelectedRef(ref);
+    populatePlacement(ref, graphRef.current);
+    if (!ref || graphRef.current?.placements[ref] || !project) return;
+    try {
+      const graph = await api.getGraph(project);
+      graphRef.current = graph;
+      if (selectionVersionRef.current === version) populatePlacement(ref, graph);
+    } catch {
+      if (selectionVersionRef.current === version) setPlacementReady(false);
+    }
+  }
+
+  async function refreshPlacement(ref: string | null) {
+    if (!project || !ref) return;
+    const graph = await api.getGraph(project);
+    graphRef.current = graph;
+    populatePlacement(ref, graph);
+  }
+
+  async function runDrcAfterEdit(prefix: string) {
+    if (!project) return;
+    try {
+      const result = await api.runDrc(project);
+      setMessage(`${prefix} Re-run DRC exit ${result.exit_code}; report: ${result.report}`);
+    } catch (exc) {
+      setMessage(`${prefix} The edit was journaled, but DRC could not be re-run: ${exc instanceof Error ? exc.message : "DRC failed"}`);
+    }
+  }
+
+  async function applyBoardEdit(commands: BoardCommand[], prefix: string) {
+    if (!project || commands.length === 0) return;
+    setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const params = commandType === "move_footprint"
-        ? { ref: selectedRef, x, y, rotation }
-        : { ref: selectedRef, delta_deg: deltaDeg };
-      await api.applyCommands(project, [{ type: commandType, params }], "human");
-      setMessage("Board edit applied through the command journal.");
+      await api.applyCommands(project, commands, "human");
+      await refreshPlacement(selectedRef);
       setReload((value) => value + 1);
+      await runDrcAfterEdit(prefix);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "board edit failed");
+    } finally {
+      setBusy(false);
     }
+  }
+
+  async function applyMove() {
+    if (!project || !selectedRef) return;
+    const current = graphRef.current?.placements[selectedRef];
+    const commands: BoardCommand[] = [];
+    if (current && current.side !== side) {
+      commands.push({ type: "flip_footprint", params: { ref: selectedRef } });
+    }
+    commands.push({ type: "move_footprint", params: { ref: selectedRef, x, y, rotation } });
+    await applyBoardEdit(commands, "Placement edit applied through the command journal.");
+  }
+
+  async function nudge(dx: number, dy: number) {
+    if (!selectedRef) return;
+    const current = graphRef.current?.placements[selectedRef];
+    const baseX = current?.x_mm ?? x;
+    const baseY = current?.y_mm ?? y;
+    const baseRotation = current?.rotation_deg ?? rotation;
+    const nextX = Number((baseX + dx).toFixed(4));
+    const nextY = Number((baseY + dy).toFixed(4));
+    setX(nextX);
+    setY(nextY);
+    await applyBoardEdit(
+      [{ type: "move_footprint", params: { ref: selectedRef, x: nextX, y: nextY, rotation: baseRotation } }],
+      `Nudged ${selectedRef} by ${dx}, ${dy} mm.`,
+    );
+  }
+
+  async function flipSelected() {
+    if (!selectedRef) return;
+    await applyBoardEdit([{ type: "flip_footprint", params: { ref: selectedRef } }], `Flipped ${selectedRef}.`);
+  }
+
+  async function rotateSelected(delta: number) {
+    if (!selectedRef) return;
+    await applyBoardEdit([{ type: "rotate_footprint", params: { ref: selectedRef, delta } }], `Rotated ${selectedRef} by ${delta}°.`);
   }
 
   async function rerunDrc() {
@@ -46,24 +133,50 @@ export default function Board() {
     }
   }
 
+  async function undoEdit() {
+    if (!project) return;
+    setError(null);
+    setMessage(null);
+    try {
+      await api.undo(project);
+      await refreshPlacement(selectedRef);
+      setReload((value) => value + 1);
+      setMessage("Last journal command undone.");
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "undo failed");
+    }
+  }
+
+  const viewerHighlightedRef = hoveredFindingRef ?? selectedRef;
+
   return (
     <div>
       <h1>Board</h1>
       <div className="split-view">
         <div>
-          <KiCanvasEmbed key={`${eventVersion}-${reload}`} kind="board" src={api.boardUrl(project)} />
-          <p className="muted">The viewer is read-only; placement edits use invertible journal commands.</p>
+          <KiCanvasEmbed
+            key={`${eventVersion}-${reload}`}
+            kind="board"
+            src={api.boardUrl(project)}
+            selectedRef={viewerHighlightedRef}
+            onSelectRef={selectFootprint}
+          />
+          <p className="muted">Click a footprint in the viewer or choose one from the design graph. Every edit is an invertible journal command.</p>
         </div>
         <aside className="side-panel">
           <Async load={() => Promise.all([api.getGraph(project), api.getValidation(project)])} deps={[project, eventVersion, reload]}>
             {([graph, validation]) => {
+              graphRef.current = graph;
               const placements = Object.values(graph.placements).sort((a, b) => a.ref.localeCompare(b.ref));
               const selected = selectedRef ? graph.placements[selectedRef] : undefined;
               return (
                 <div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <h2>Placements</h2>
-                    <button type="button" onClick={rerunDrc}>Re-run DRC</button>
+                    <div className="button-row" style={{ margin: 0 }}>
+                      <button type="button" onClick={rerunDrc}>Re-run DRC</button>
+                      <button type="button" onClick={undoEdit}>Undo</button>
+                    </div>
                   </div>
                   {placements.length === 0 ? (
                     <EmptyState title="No placed footprints" hint="The board file contains no footprint placements yet." />
@@ -71,14 +184,7 @@ export default function Board() {
                     <select
                       aria-label="Footprint"
                       value={selectedRef ?? ""}
-                      onChange={(event) => {
-                        const ref = event.target.value || null;
-                        setSelectedRef(ref);
-                        const placement = ref ? graph.placements[ref] : undefined;
-                        setX(placement?.x_mm ?? 0);
-                        setY(placement?.y_mm ?? 0);
-                        setRotation(placement?.rotation_deg ?? 0);
-                      }}
+                      onChange={(event) => selectFootprint(event.target.value || null)}
                     >
                       <option value="">Select a footprint…</option>
                       {placements.map((placement) => (
@@ -91,22 +197,32 @@ export default function Board() {
                   {selected && (
                     <div className="card" data-testid="placement-panel">
                       <h3>{selected.ref}</h3>
-                      <p>{selected.side} · rotation {selected.rotation_deg}°</p>
                       <label>X mm<input type="number" step="0.1" value={x} onChange={(e) => setX(Number(e.target.value))} /></label>
                       <label>Y mm<input type="number" step="0.1" value={y} onChange={(e) => setY(Number(e.target.value))} /></label>
                       <label>Rotation°<input type="number" step="1" value={rotation} onChange={(e) => setRotation(Number(e.target.value))} /></label>
-                      <div className="button-row">
-                        <button type="button" onClick={() => setX((v) => v - 0.5)}>← 0.5</button>
-                        <button type="button" onClick={() => setX((v) => v + 0.5)}>→ 0.5</button>
-                        <button type="button" onClick={() => setY((v) => v - 0.5)}>↑ 0.5</button>
-                        <button type="button" onClick={() => setY((v) => v + 0.5)}>↓ 0.5</button>
+                      <label>Side
+                        <select value={side} onChange={(event) => setSide(event.target.value as "Top" | "Bottom")}>
+                          <option>Top</option>
+                          <option>Bottom</option>
+                        </select>
+                      </label>
+                      <div className="button-row" aria-label="Nudge 0.1 mm">
+                        <button type="button" disabled={busy || !placementReady} onClick={() => nudge(-0.1, 0)}>← 0.1</button>
+                        <button type="button" disabled={busy || !placementReady} onClick={() => nudge(0.1, 0)}>→ 0.1</button>
+                        <button type="button" disabled={busy || !placementReady} onClick={() => nudge(0, -0.1)}>↑ 0.1</button>
+                        <button type="button" disabled={busy || !placementReady} onClick={() => nudge(0, 0.1)}>↓ 0.1</button>
+                      </div>
+                      <div className="button-row" aria-label="Nudge 1 mm">
+                        <button type="button" disabled={busy || !placementReady} onClick={() => nudge(-1, 0)}>← 1</button>
+                        <button type="button" disabled={busy || !placementReady} onClick={() => nudge(1, 0)}>→ 1</button>
+                        <button type="button" disabled={busy || !placementReady} onClick={() => nudge(0, -1)}>↑ 1</button>
+                        <button type="button" disabled={busy || !placementReady} onClick={() => nudge(0, 1)}>↓ 1</button>
                       </div>
                       <div className="button-row">
-                        <button type="button" onClick={() => move()}>Apply move</button>
-                        <button type="button" onClick={() => move("rotate_footprint", 90)}>Rotate +90°</button>
-                        <button type="button" onClick={() => move("rotate_footprint", 180)}>Rotate 180°</button>
+                        <button type="button" disabled={busy || !placementReady} onClick={applyMove}>Apply numeric edit</button>
+                        <button type="button" disabled={busy || !placementReady} onClick={() => rotateSelected(90)}>Rotate 90°</button>
+                        <button type="button" disabled={busy || !placementReady} onClick={flipSelected}>Flip</button>
                       </div>
-                      <p className="muted">True layer flipping is not exposed because the current core command set implements position/rotation, not footprint side inversion.</p>
                     </div>
                   )}
                   <h2>Findings</h2>
@@ -115,7 +231,12 @@ export default function Board() {
                   ) : (
                     <ul data-testid="board-findings">
                       {validation.findings.map((finding) => (
-                        <li key={finding.id}>
+                        <li
+                          key={finding.id}
+                          onMouseEnter={() => finding.location?.ref && setHoveredFindingRef(finding.location.ref)}
+                          onMouseLeave={() => setHoveredFindingRef(null)}
+                          style={{ cursor: finding.location?.ref ? "pointer" : undefined }}
+                        >
                           <span className={`badge ${finding.severity}`}>{finding.severity}</span>{" "}
                           {finding.location?.ref ?? "project"}: {finding.message}
                         </li>
