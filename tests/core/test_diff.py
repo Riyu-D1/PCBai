@@ -38,8 +38,8 @@ def test_diff_reports_netlist_and_placement_changes(tmp_path):
 
     pcb = next(project.glob("*.kicad_pcb"))
     text = pcb.read_text()
-    assert "(at 30.28 9.8)" in text
-    pcb.write_text(text.replace("(at 30.28 9.8)", "(at 31.28 9.8)", 1))
+    assert "(at 19.99 17.44)" in text
+    pcb.write_text(text.replace("(at 19.99 17.44)", "(at 20.99 17.44)", 1))
 
     result = diff_project(project, "HEAD")
     assert result["summary"]["placements_moved"] == 1
@@ -114,8 +114,8 @@ def test_diff_preserves_file_hint_when_directory_has_multiple_projects(tmp_path)
 
     beta_pcb = project / "beta.kicad_pcb"
     text = beta_pcb.read_text()
-    assert "(at 30.28 9.8)" in text
-    beta_pcb.write_text(text.replace("(at 30.28 9.8)", "(at 31.28 9.8)", 1))
+    assert "(at 19.99 17.44)" in text
+    beta_pcb.write_text(text.replace("(at 19.99 17.44)", "(at 20.99 17.44)", 1))
 
     result = diff_project(project / "beta.kicad_sch", "HEAD")
     assert result["summary"]["placements_moved"] == 1

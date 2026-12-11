@@ -9,6 +9,7 @@ spec:
     - 30
     layers: 2
     shape: rect
+    stackup_preset: jlcpcb_2layer
   power:
     input: usbc_5v
     rails:

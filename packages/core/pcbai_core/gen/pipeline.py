@@ -17,10 +17,18 @@ from ..models import DesignGraph, RouterResult
 from .expand import ExpandedDesign, expand_spec
 from .freerouting import run_freerouting
 from .pcb import Placement as GenPlacement
-from .pcb import PlacementError, apply_traces, auto_board_size, build_pcb, plan_placement
+from .pcb import (
+    PlacementError,
+    add_stitching_vias,
+    apply_traces,
+    build_pcb,
+    fit_auto_board_size,
+    gnd_stitching_positions,
+    plan_placement,
+)
 from .router_bridge import run_router
 from .schematic import build_schematic_files
-from .spec import safe_project_filename_stem, validate_spec_text
+from .spec import FAB_PRESETS, safe_project_filename_stem, validate_spec_text
 from .symbols import FOOTPRINT_DIR, SYMBOL_LIB, load_footprint, transform_footprint_local_point
 
 
@@ -139,6 +147,7 @@ def route_project(project_path: str | Path, timeout_s: int = 120, router: str = 
 
     graph = build_design_graph(project)
     require_spec_board_connectivity(design, graph)
+    write_design_rules(project.path, project.pcb_path.stem, validated.board.get("stackup_preset"), overwrite=False)
     comp_by_ref = {comp.ref: comp for comp in design.components}
     placements: dict[str, GenPlacement] = {}
     for ref in sorted(comp_by_ref):
@@ -193,6 +202,16 @@ def route_project(project_path: str | Path, timeout_s: int = 120, router: str = 
 
     if result is None:
         raise ValueError("no router result produced")
+    parsed_final = parse_file(project.pcb_path)
+    if parsed_final and isinstance(parsed_final[0], list):
+        final_pcb = parsed_final[0]
+        stitching_positions = [
+            (x + x0, y + y0)
+            for x, y in gnd_stitching_positions(design, placements, width, height)
+        ]
+        added_stitching = add_stitching_vias(final_pcb, stitching_positions)
+        if added_stitching:
+            write_file(project.pcb_path, parsed_final)
     filled, fill_message = refill_zones(project.pcb_path)
     messages = [result.message] if result.message else []
     messages.append(fill_message)
@@ -238,6 +257,69 @@ def refill_zones(pcb_path: Path) -> tuple[bool, str]:
             return False, "zone refill unavailable: Python module pcbnew is not installed"
         return False, "zone refill failed: " + message
     return True, "copper zones refilled"
+
+
+def project_file_for_design(board_name: str, design: ExpandedDesign) -> dict[str, object]:
+    """Project settings with explicit generated-net classes.
+
+    Signal nets stay on KiCad's Default class. Power nets get a wider track
+    class and explicit exact-net assignments; generated names are deterministic,
+    so no wildcard pattern ambiguity is needed.
+    """
+    project = project_file_template(board_name)
+    net_settings = project["net_settings"]
+    if not isinstance(net_settings, dict):
+        return project
+    classes = net_settings.setdefault("classes", [])
+    if isinstance(classes, list):
+        classes.append({
+            "bus_width": 12,
+            "clearance": 0.1,
+            "diff_pair_gap": 0.25,
+            "diff_pair_via_gap": 0.25,
+            "diff_pair_width": 0.2,
+            "line_style": 0,
+            "microvia_diameter": 0.3,
+            "microvia_drill": 0.1,
+            "name": "Power",
+            "pcb_color": "rgba(0, 0, 0, 0.000)",
+            "priority": 10,
+            "schematic_color": "rgba(0, 0, 0, 0.000)",
+            "track_width": 0.3,
+            "tuning_profile": "",
+            "via_diameter": 0.6,
+            "via_drill": 0.3,
+            "wire_width": 6,
+        })
+    assignments = net_settings.setdefault("netclass_assignments", {})
+    if isinstance(assignments, dict):
+        for net in sorted(design.power_nets):
+            assignments[net] = ["Power"]
+    return project
+
+
+def fab_rule_source(preset: str) -> Path | None:
+    """Locate a repository rules file without treating install layout as magic."""
+    candidates = [
+        Path(__file__).parents[4] / "rules" / f"{preset}.kicad_dru",
+        Path.cwd() / "rules" / f"{preset}.kicad_dru",
+    ]
+    return next((path for path in candidates if path.exists()), None)
+
+
+def write_design_rules(out: Path, board_name: str, preset: object, overwrite: bool = True) -> Path | None:
+    """Copy the selected fabrication house rules as KiCad's board sidecar."""
+    if not isinstance(preset, str) or not preset:
+        return None
+    if preset not in FAB_PRESETS:
+        raise ValueError(f"unknown fabrication preset {preset!r}; valid: {', '.join(FAB_PRESETS)}")
+    source = fab_rule_source(preset)
+    if source is None:
+        raise ValueError(f"fabrication rule file for {preset!r} is missing from rules/")
+    target = out / f"{board_name}.kicad_dru"
+    if overwrite or not target.exists():
+        shutil.copyfile(source, target)
+    return target
 
 
 def write_project_libraries(out: Path, design: ExpandedDesign) -> list[Path]:
@@ -299,7 +381,10 @@ def generate(
     size = board.get("size_mm", "auto")
     auto_size = size == "auto"
     if auto_size:
-        width, height = auto_board_size(design)
+        try:
+            width, height = fit_auto_board_size(design)
+        except PlacementError as exc:
+            return GenerateResult(ok=False, project_dir=str(out), errors=[str(exc)])
     else:
         width, height = float(size[0]), float(size[1])
 
@@ -309,7 +394,11 @@ def generate(
     pro_path = out / f"{board_name}.kicad_pro"
     prl_path = out / f"{board_name}.kicad_prl"
     yaml_path = out / "pcbai.yaml"
-    existing = [path for path in (sch_path, pcb_path, pro_path, yaml_path) if path.exists()]
+    dru_path = out / f"{board_name}.kicad_dru"
+    generated_paths = [sch_path, pcb_path, pro_path, yaml_path]
+    if board.get("stackup_preset"):
+        generated_paths.append(dru_path)
+    existing = [path for path in generated_paths if path.exists()]
     if existing and not overwrite:
         return GenerateResult(
             ok=False,
@@ -322,24 +411,10 @@ def generate(
         )
 
     placement_error: PlacementError | None = None
-    if auto_size:
-        # The area-based estimate cannot know how edge connectors fragment the
-        # scan-pack interior. Grow auto-sized boards deterministically until the
-        # real placement heuristic succeeds instead of emitting overlap.
-        for _ in range(12):
-            try:
-                plan_placement(design, width, height)
-                placement_error = None
-                break
-            except PlacementError as exc:
-                placement_error = exc
-                width += 5.0
-                height += 5.0
-    else:
-        try:
-            plan_placement(design, width, height)
-        except PlacementError as exc:
-            placement_error = exc
+    try:
+        plan_placement(design, width, height)
+    except PlacementError as exc:
+        placement_error = exc
     if placement_error is not None:
         return GenerateResult(ok=False, project_dir=str(out), errors=[str(placement_error)])
 
@@ -385,14 +460,29 @@ def generate(
         pcbai_yaml["parts"] = raw_spec["parts"]
     (out / "pcbai.yaml").write_text(yaml.safe_dump(pcbai_yaml, sort_keys=False), encoding="utf-8")
     library_files = write_project_libraries(out, design)
+    rule_file = write_design_rules(out, board_name, spec.board.get("stackup_preset"))
+    generated_files = [
+        *(str(path) for path in schematic_paths),
+        str(pcb_path),
+        str(pro_path),
+        str(prl_path),
+        str(yaml_path),
+        *(str(path) for path in library_files),
+    ]
+    if rule_file is not None:
+        generated_files.append(str(rule_file))
 
     result = GenerateResult(
         ok=True,
         project_dir=str(out),
         warnings=list(design.warnings),
-        files=[* (str(path) for path in schematic_paths), str(pcb_path), str(pro_path), str(prl_path), str(yaml_path), *(str(path) for path in library_files)],
+        files=generated_files,
         mutated=True,
     )
+
+    pro_path.write_text(json.dumps(project_file_for_design(board_name, design), indent=2) + "\n", encoding="utf-8")
+    if not prl_path.exists():
+        prl_path.write_text(json.dumps(project_local_template(board_name), indent=2) + "\n", encoding="utf-8")
 
     if route:
         outcome = run_router(design, placements, width, height)
@@ -427,16 +517,20 @@ def generate(
         if router.router == "tscircuit" and router.ok and outcome.traces:
             added = apply_traces(pcb, outcome.traces, outcome.vias)
             result.warnings.append(f"router wrote {added} trace segments/vias")
+            result.warnings.append(
+                "tscircuit fallback uses uniform 0.25 mm generated copper; "
+                "the Power net class remains 0.3 mm for netclass-aware external routing"
+            )
     else:
         result.unrouted_nets = sorted(design.nets.keys())
 
+    added_stitching = add_stitching_vias(pcb, gnd_stitching_positions(design, placements, width, height))
+    if added_stitching:
+        result.warnings.append(f"inserted {added_stitching} GND stitching vias")
     write_file(pcb_path, [pcb])
     filled, fill_message = refill_zones(pcb_path)
     result.warnings.append(fill_message)
     if not filled and not fill_message.startswith("zone refill unavailable:"):
         result.ok = False
         result.errors.append(fill_message)
-    pro_path.write_text(json.dumps(project_file_template(board_name), indent=2) + "\n", encoding="utf-8")
-    if not prl_path.exists():
-        prl_path.write_text(json.dumps(project_local_template(board_name), indent=2) + "\n", encoding="utf-8")
     return result

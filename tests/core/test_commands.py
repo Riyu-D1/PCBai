@@ -287,11 +287,13 @@ def test_move_and_flip_transform_embedded_zone_arcs_and_filled_copper(tmp_path):
     polygon = first_child(zone, "polygon")
     assert polygon is not None
     arc = next(node for node in polygon if isinstance(node, list) and node and node[0] == "pts" for node in node if isinstance(node, list) and node and node[0] == "arc")
-    assert [[str(v) for v in point[1:3]] for point in arc[1:4]] == [["31", "19.4"], ["32", "20.4"], ["33", "19.4"]]
+    # The transformation is what matters, not the generator's current initial
+    # placement. Derive expected arc coordinates from the pre-move footprint origin.
+    assert [[float(str(v)) for v in point[1:3]] for point in arc[1:4]] == [[31.0, 32.8], [32.0, 33.8], [33.0, 32.8]]
     filled = first_child(zone, "filled_polygon")
     assert filled is not None
     filled_xy = next(node for node in filled if isinstance(node, list) and node and node[0] == "pts" for node in node if isinstance(node, list) and node and node[0] == "xy")
-    assert [str(filled_xy[1]), str(filled_xy[2])] == ["31", "19.4"]
+    assert [str(filled_xy[1]), str(filled_xy[2])] == ["31", "32.8"]
 
     apply_command(project_root, FlipFootprintCommand("U3"))
     parsed = parse_file(pcb_path)
@@ -318,7 +320,7 @@ def test_flip_footprint_matches_kicad_embedded_zone_semantics(tmp_path):
     assert at is not None
     # pcbnew-normalized saves write integral floats as "45" while the raw
     # generated file may write "45.0"; both are the same KiCad coordinate.
-    assert [float(str(v)) for v in at[1:4]] == [45.0, 42.15, 180.0]
+    assert [float(str(v)) for v in at[1:4]] == [45.0, 28.75, 180.0]
     assert str(first_child(fp, "layer")[1]) == "B.Cu"
     points = []
 
@@ -332,7 +334,7 @@ def test_flip_footprint_matches_kicad_embedded_zone_semantics(tmp_path):
 
     for zone in children(fp, "zone"):
         walk(zone)
-    assert points[:4] == [("69", "35.4"), ("21", "35.4"), ("21", "14.4"), ("69", "14.4")]
+    assert points[:4] == [("69", "22"), ("21", "22"), ("21", "1"), ("69", "1")]
     undo_last(tmp_path / "out")
     root = parse_file(pcb_path)[0]
     fp = next(node for node in children(root, "footprint") if "ESP32-S3-WROOM-1" in str(node[1]))

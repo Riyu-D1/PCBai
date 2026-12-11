@@ -114,12 +114,12 @@ def build_route_input(
         "pads": pads,
         "keepouts": keepouts,
         "nets": sorted(design.nets.keys()),
-        # JLCPCB's 1oz two-layer minimum copper clearance is 0.10mm. Ask the
-        # grid-based autorouter for 0.12mm so approximation/rounding does not
-        # produce a real KiCad clearance slightly below the fabrication limit.
-        "clearance_mm": 0.12,
-        "track_width_mm": 0.15,
-        "hole_clearance_mm": 0.15,
+        # JLCPCB's 1oz two-layer minimum copper clearance is 0.10mm. The
+        # grid-based autorouter uses the stricter 0.20mm hole/copper target so
+        # approximation/rounding does not produce a real KiCad violation.
+        "clearance_mm": 0.2,
+        "track_width_mm": 0.25,
+        "hole_clearance_mm": 0.2,
         "via_hole_diameter": 0.3,
         "via_pad_diameter": 0.6,
     }

@@ -131,6 +131,7 @@ def run_freerouting(pcb_path: Path, net_names: list[str], timeout_s: int = 120, 
             "-de", input_arg,
             "-do", str(ses),
             "-mp", str(passes),
+            "-is", "prioritized",
             "--feature_flags.offline_mode=true",
         ]
         try:

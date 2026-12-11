@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from pcbai_core.models import (
     GateStatus,
     Part,
     Project,
+    RoutingMetrics,
     Severity,
 )
 from pcbai_core.parts.provider import PartsProvider
@@ -174,6 +176,56 @@ def invalidate_signoff(report_path: str | Path) -> GateReport:
     return report
 
 
+
+def routing_metrics_for_board(pcb_path: Path, drc_report_path: Path | None = None) -> RoutingMetrics:
+    """Measure the routed copper actually present in the board file."""
+    from pcbai_core.kicad.sexpr import children, first_child, parse_file
+
+    metrics = RoutingMetrics()
+    try:
+        parsed = parse_file(pcb_path)
+    except Exception:
+        return metrics
+    if not parsed or not isinstance(parsed[0], list):
+        return metrics
+    pcb = parsed[0]
+    metrics.vias = len(children(pcb, "via"))
+    length = 0.0
+    net_lengths: dict[str, float] = {}
+    net_layers: dict[str, set[str]] = {}
+    for segment in children(pcb, "segment"):
+        start = first_child(segment, "start")
+        end = first_child(segment, "end")
+        net_node = first_child(segment, "net")
+        layer_node = first_child(segment, "layer")
+        if not start or not end or len(start) < 3 or len(end) < 3:
+            continue
+        try:
+            segment_length = math.hypot(float(str(end[1])) - float(str(start[1])), float(str(end[2])) - float(str(start[2])))
+        except (TypeError, ValueError):
+            continue
+        net = str(net_node[1]) if net_node and len(net_node) > 1 else ""
+        layer = str(layer_node[1]) if layer_node and len(layer_node) > 1 else ""
+        length += segment_length
+        net_lengths[net] = net_lengths.get(net, 0.0) + segment_length
+        net_layers.setdefault(net, set()).add(layer)
+    metrics.segments = len(children(pcb, "segment"))
+    metrics.track_length_mm = round(length, 3)
+    if net_lengths:
+        longest_net, longest_length = max(net_lengths.items(), key=lambda item: (item[1], item[0]))
+        metrics.longest_net = longest_net
+        metrics.longest_net_length_mm = round(longest_length, 3)
+    metrics.nets_on_both_layers = sum(1 for layers in net_layers.values() if {"F.Cu", "B.Cu"}.issubset(layers))
+    if drc_report_path and drc_report_path.exists():
+        try:
+            report = json.loads(drc_report_path.read_text(encoding="utf-8"))
+            unconnected = report.get("unconnected_items")
+            if isinstance(unconnected, list):
+                metrics.unrouted_items = len(unconnected)
+        except json.JSONDecodeError:
+            pass
+    return metrics
+
 def artifact_set_from_paths(**kwargs: str | None) -> ArtifactSet:
     return ArtifactSet(**kwargs)
 
@@ -269,6 +321,7 @@ def run_gate(
         erc=Summary.from_findings(erc),
         drc=Summary.from_findings(drc),
         parity=Summary.from_findings(parity),
+        routing=routing_metrics_for_board(project.pcb_path, reports_dir / "drc.json"),
         dfm=dfm,
         bom=bom,
         stock_ok=all(
