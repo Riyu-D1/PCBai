@@ -220,7 +220,7 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      additionalArguments: [`--pcbai-api-base=${apiBase}`, `--pcbai-api-token=${apiToken}`],
+      additionalArguments: [`--pcbai-api-base=${apiBase}`],
     },
   });
   mainWindow.once("ready-to-show", () => {
@@ -266,6 +266,9 @@ if (!lock) {
   app.whenReady().then(async () => {
     createMenu();
 
+    ipcMain.on("pcbai:get-api-token", (event) => {
+      event.returnValue = apiToken;
+    });
     ipcMain.handle("pcbai:desktop-config", () => ({
       apiBase,
       version: app.getVersion(),
