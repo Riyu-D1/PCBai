@@ -101,7 +101,8 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb ./packages/desktop/dist/PCBai-*-amd64.deb
+          if apt-cache show libfuse2 >/dev/null 2>&1; then fuse_packages="fuse libfuse2"; else fuse_packages="fuse3 libfuse2t64"; fi
+          sudo apt-get install -y xvfb $fuse_packages ./packages/desktop/dist/PCBai-*-amd64.deb
           test -x /opt/PCBai/pcbai
           chmod +x packages/desktop/dist/PCBai-*-x86_64.AppImage
           appimage=$(realpath packages/desktop/dist/PCBai-*-x86_64.AppImage)
