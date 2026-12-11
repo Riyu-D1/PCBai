@@ -108,7 +108,7 @@ def test_pcbnew_python_probes_path_candidates(monkeypatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "executable", "/tmp/frozen-pcbai-api")
     monkeypatch.setattr(kicad_python.shutil, "which", lambda name: {"python3": "/custom/python3", "python": "/usr/bin/python"}.get(name))
-    monkeypatch.setattr(kicad_python.Path, "exists", lambda path: str(path) == "/usr/bin/python3")
+    monkeypatch.setattr(kicad_python.Path, "exists", lambda path: str(path).replace("\\", "/") == "/usr/bin/python3")
     calls: list[str] = []
 
     def probe(command, *_args, **_kwargs):

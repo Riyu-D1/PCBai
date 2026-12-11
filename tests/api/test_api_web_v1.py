@@ -505,7 +505,7 @@ def test_validation_ignores_drc_report_stale_after_schematic_edit(tmp_path: Path
         }],
     }), encoding="utf-8")
     schematic_path = project / "demo.kicad_sch"
-    newer = report_path.stat().st_mtime_ns + 10
+    newer = report_path.stat().st_mtime_ns + 1_000_000_000
     os.utime(schematic_path, ns=(newer, newer))
 
     response = client.get(f"/projects/{key}/validation", headers=auth())
@@ -534,7 +534,7 @@ def test_validation_keeps_board_only_drc_findings_after_schematic_edit(tmp_path:
     }), encoding="utf-8")
     (report_path.parent / "drc.pcbai.json").write_text(json.dumps({"schematic_parity": False}), encoding="utf-8")
     schematic_path = project / "demo.kicad_sch"
-    newer = report_path.stat().st_mtime_ns + 10
+    newer = report_path.stat().st_mtime_ns + 1_000_000_000
     os.utime(schematic_path, ns=(newer, newer))
 
     response = client.get(f"/projects/{key}/validation", headers=auth())
@@ -556,7 +556,7 @@ def test_kicanvas_assets_are_public_and_contained(tmp_path: Path, monkeypatch) -
     client = make_client(tmp_path, monkeypatch)
     dist = tmp_path / "dist"
     (dist / "kicanvas").mkdir(parents=True)
-    (dist / "kicanvas" / "kicanvas.js").write_text("export {};\n", encoding="utf-8")
+    (dist / "kicanvas" / "kicanvas.js").write_bytes(b"export {};\n")
     import pcbai_api.app as api_app
 
     monkeypatch.setattr(api_app, "web_dist_dir", lambda: dist)
@@ -693,7 +693,7 @@ def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monk
     assert any(item["source"] == "kicad_drc" and item["location"]["ref"] == "U1" for item in findings)
 
     pcb_path = project / "demo.kicad_pcb"
-    newer = report_path.stat().st_mtime_ns + 10
+    newer = report_path.stat().st_mtime_ns + 1_000_000_000
     os.utime(pcb_path, ns=(newer, newer))
     response = client.get(f"/projects/{key}/validation", headers=auth())
     findings = response.json()["data"]["findings"]
@@ -726,14 +726,14 @@ def test_validation_includes_only_fresh_erc_report_findings(tmp_path: Path, monk
     assert any(item["source"] == "kicad_erc" and item["rule"] == "pin_not_connected" and item["location"]["ref"] == "U1" for item in findings)
 
     pro_path = project / "demo.kicad_pro"
-    newer = report_path.stat().st_mtime_ns + 10
+    newer = report_path.stat().st_mtime_ns + 1_000_000_000
     os.utime(pro_path, ns=(newer, newer))
     response = client.get(f"/projects/{key}/validation", headers=auth())
     findings = response.json()["data"]["findings"]
     assert not any(item["source"] == "kicad_erc" for item in findings)
 
     schematic_path = project / "demo.kicad_sch"
-    newer = report_path.stat().st_mtime_ns + 10
+    newer = report_path.stat().st_mtime_ns + 1_000_000_000
     os.utime(schematic_path, ns=(newer, newer))
     response = client.get(f"/projects/{key}/validation", headers=auth())
     findings = response.json()["data"]["findings"]
@@ -1307,7 +1307,9 @@ def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Pa
     assert coder["commands"] == {"set_value": 2}
     assert "3.3 V or 5 V sensor footprint?" in data["brief"]
     assert "move_footprint by human" in data["brief"]
-    assert f"pcbai status {str(project)!r} --json" in data["brief"]
+    from pcbai_api.app import _shell_quote_path
+
+    assert f"pcbai status {_shell_quote_path(project)} --json" in data["brief"]
     assert "do not sign the gate" in data["brief"]
 
 
@@ -1315,9 +1317,10 @@ def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Pa
 def test_agent_brief_windows_command_line_quoting() -> None:
     from pcbai_api.app import _shell_quote_path
 
-    assert _shell_quote_path(Path("C:/boards/demo board"), platform="nt") == '"C:/boards/demo board"'
-    assert _shell_quote_path(Path("C:/boards/demo"), platform="nt") == '"C:/boards/demo"'
-    assert _shell_quote_path(Path("C:/boards/Sensor(v2)"), platform="nt") == '"C:/boards/Sensor(v2)"'
+    for raw in ("C:/boards/demo board", "C:/boards/demo", "C:/boards/Sensor(v2)"):
+        # Path stringifies with native separators, so the expectation follows
+        # the host rendering; the contract is verbatim double-quoted content.
+        assert _shell_quote_path(Path(raw), platform="nt") == f'"{str(Path(raw))}"'
     assert not _shell_quote_path(Path("C:/boards/demo board"), platform="nt").startswith("'")
 
 

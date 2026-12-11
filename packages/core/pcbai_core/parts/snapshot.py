@@ -181,6 +181,12 @@ class SnapshotPartsProvider:
                     self._conn = conn
         return self._conn
 
+    def close(self) -> None:
+        with self._conn_lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
+
     def _columns(self, table: str) -> set[str]:
         conn = self._connection()
         with self._conn_lock:
@@ -416,9 +422,12 @@ def download_bouni_snapshot(
         if not validate_rows:
             return None
         provider = SnapshotPartsProvider(path)
-        rows = provider.count_rows()
-        provider.validate_usable(BOUNI_VARIANT_MIN_ROWS[variant])
-        return rows
+        try:
+            rows = provider.count_rows()
+            provider.validate_usable(BOUNI_VARIANT_MIN_ROWS[variant])
+            return rows
+        finally:
+            provider.close()
 
     if output.exists() and not force:
         digest = SnapshotCache.verify(output, sha256)
