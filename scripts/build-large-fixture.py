@@ -2,7 +2,7 @@
 """Build a deterministic synthetic 4-layer, 500+ component KiCad fixture.
 
 This is a responsiveness benchmark fixture only. It is not a hardware design,
-not routed, and not evidence of manufacturability.
+not a meaningful routed circuit, and not evidence of manufacturability.
 """
 
 from __future__ import annotations
@@ -10,14 +10,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / "packages" / "core"))
-
-from pcbai_core.kicad.project import init_project, write_pcbai_yaml  # noqa: E402
 
 FOOTPRINTS = [
     ("R", "10k", "Resistor_SMD.pretty", "R_0603_1608Metric"),
@@ -48,15 +46,12 @@ def footprint_root() -> Path:
     )
 
 
-def build_fixture(out: Path, count: int) -> dict[str, object]:
-    try:
-        import pcbnew
-    except ImportError as exc:
-        raise SystemExit(
-            "KiCad pcbnew Python bindings are required to build the large fixture"
-        ) from exc
+def create_scaffold(out: Path) -> tuple[Path, str]:
+    """Create project files with the quickstart Python, then locate KiCad Python."""
+    sys.path.insert(0, str(REPO_ROOT / "packages" / "core"))
+    from pcbai_core.gen.kicad_python import pcbnew_python_executable
+    from pcbai_core.kicad.project import init_project, write_pcbai_yaml
 
-    started = time.perf_counter()
     out.mkdir(parents=True, exist_ok=True)
     project = init_project(out, name="perf500", overwrite=True)
     metadata = dict(project.pcbai_yaml)
@@ -73,9 +68,25 @@ def build_fixture(out: Path, count: int) -> dict[str, object]:
         "(end 50 50)", "(end 230 190)", 1
     )
     project.pcb_path.write_text(pcb_text, encoding="utf-8")
+    return project.pcb_path, pcbnew_python_executable()
 
+
+def populate_fixture(out: Path, count: int) -> dict[str, object]:
+    """Populate the scaffold using only stdlib plus KiCad's pcbnew module."""
+    try:
+        import pcbnew
+    except ImportError as exc:
+        raise SystemExit(
+            "KiCad pcbnew Python bindings are required to build the large fixture"
+        ) from exc
+
+    pcb_path = out / "perf500.kicad_pcb"
     footprint_libraries = footprint_root()
-    board = pcbnew.LoadBoard(str(project.pcb_path))
+    board = pcbnew.LoadBoard(str(pcb_path))
+    for existing in list(board.GetFootprints()):
+        board.Remove(existing)
+    for existing in list(board.GetTracks()):
+        board.Remove(existing)
     columns = 25
     for index in range(count):
         prefix, value, library, footprint_name = FOOTPRINTS[index % len(FOOTPRINTS)]
@@ -105,10 +116,10 @@ def build_fixture(out: Path, count: int) -> dict[str, object]:
         track.SetWidth(pcbnew.FromMM(0.15))
         track.SetLayer(copper_layer_ids[index % len(copper_layer_ids)])
         board.Add(track)
-    if not pcbnew.SaveBoard(str(project.pcb_path), board):
-        raise SystemExit(f"pcbnew failed to save {project.pcb_path}")
+    if not pcbnew.SaveBoard(str(pcb_path), board):
+        raise SystemExit(f"pcbnew failed to save {pcb_path}")
 
-    check = pcbnew.LoadBoard(str(project.pcb_path))
+    check = pcbnew.LoadBoard(str(pcb_path))
     footprints = len(list(check.GetFootprints()))
     tracks = len(list(check.GetTracks()))
     copper_layers = int(check.GetCopperLayerCount())
@@ -117,17 +128,53 @@ def build_fixture(out: Path, count: int) -> dict[str, object]:
             f"fixture verification failed: {footprints} footprints, {tracks} tracks, {copper_layers} copper layers"
         )
     return {
-        "project": str(out),
-        "board": str(project.pcb_path),
         "components": footprints,
         "copper_layers": copper_layers,
         "tracks": tracks,
-        "board_bytes": project.pcb_path.stat().st_size,
+        "board_bytes": pcb_path.stat().st_size,
+    }
+
+
+def build_fixture(out: Path, count: int) -> dict[str, object]:
+    started = time.perf_counter()
+    pcb_path, kicad_python = create_scaffold(out)
+    command = [
+        kicad_python,
+        str(Path(__file__).resolve()),
+        "--populate",
+        str(out),
+        str(count),
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=300, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit(f"pcbnew fixture population timed out using {kicad_python}") from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        message = detail[-1] if detail else "no output"
+        raise SystemExit(f"pcbnew fixture population failed using {kicad_python}: {message}")
+    payload = None
+    for line in reversed(result.stdout.strip().splitlines()):
+        try:
+            payload = json.loads(line)
+            break
+        except json.JSONDecodeError:
+            continue
+    if not isinstance(payload, dict):
+        raise SystemExit(f"pcbnew fixture population returned no JSON summary using {kicad_python}")
+    return {
+        "project": str(out),
+        "board": str(pcb_path),
+        **payload,
         "fixture_build_ms": round((time.perf_counter() - started) * 1000),
     }
 
 
 def main() -> None:
+    if len(sys.argv) >= 4 and sys.argv[1] == "--populate":
+        print(json.dumps(populate_fixture(Path(sys.argv[2]).resolve(), int(sys.argv[3]))))
+        return
+
     parser = argparse.ArgumentParser()
     parser.add_argument("out", type=Path)
     parser.add_argument("--components", type=int, default=520)
