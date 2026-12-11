@@ -701,3 +701,121 @@ def test_spec_draft_requires_byo_llm_and_uses_openai_compatible_endpoint(tmp_pat
     insecure = client.post("/spec/draft", json={"intent": "relay board"}, headers=auth())
     assert insecure.status_code == 400
     assert "must use HTTPS" in insecure.json()["error"]["message"]
+
+
+def test_block_component_catalog_and_add_component_command(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+
+    custom_block = project / "blocks" / "catalog_resistor"
+    custom_block.mkdir(parents=True)
+    (custom_block / "block.yaml").write_text(
+        """block: catalog_resistor
+spec_version: 1
+components:
+  - key: r1
+    prefix: R
+    lib_id: pcbai:R
+    value: 330
+    footprint: R_0603_1608Metric
+    fields:
+      LCSC: C23138
+      MPN: 0603WAF3300T5E
+connections:
+  - {component: r1, pin: "1", endpoint: port:a}
+  - {component: r1, pin: "2", endpoint: net:led_a}
+""",
+        encoding="utf-8",
+    )
+
+    catalog = client.get(f"/projects/{key}/library/components", headers=auth())
+    assert catalog.status_code == 200
+    rows = catalog.json()["data"]
+    assert rows
+    resistor = next(row for row in rows if row["lib_id"] == "pcbai:R" and row["lcsc"])
+    assert resistor["source_blocks"]
+    custom = next(row for row in rows if row["value"] == "330")
+    assert "catalog_resistor" in custom["source_blocks"]
+    assert custom["mpn"] == "0603WAF3300T5E"
+
+    response = client.post(
+        f"/projects/{key}/commands",
+        json={"actor": "human", "commands": [{"type": "add_component", "params": {
+            "ref": "R91", "lib_id": "pcbai:R", "value": "10k", "x": 100, "y": 100,
+            "footprint": "R_0603_1608Metric", "lcsc": "C25804",
+        }}]},
+        headers=auth(),
+    )
+    assert response.status_code == 200, response.text
+    schematic = (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert '"Reference" "R91"' in schematic
+    assert '"LCSC" "C25804"' in schematic
+    assert schematic.count('(pin "1"') >= 1
+    assert '(reference "R91")' in schematic
+    assert (project / "pcbai.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+    fp_table_text = (project / "fp-lib-table").read_text(encoding="utf-8")
+    assert '(name "pcbai")' in fp_table_text
+
+    undo = client.post(f"/projects/{key}/undo", json={"actor": "human", "n": 1}, headers=auth())
+    assert undo.status_code == 200
+    assert '"Reference" "R91"' not in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert not (project / "pcbai.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+    assert not (project / "fp-lib-table").exists()
+
+
+def test_add_component_from_lcsc_imports_external_library_and_adds_symbol(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    repo = Path(__file__).parents[2]
+
+    def fake_import(lcsc: str, output_dir: str | Path, overwrite: bool = False, timeout_s: int = 120):
+        target = Path(output_dir)
+        target.mkdir(parents=True, exist_ok=True)
+        symbol_file = target / f"{lcsc}.kicad_sym"
+        symbol_file.write_bytes((repo / "packages/core/pcbai_core/gen/data/pcbai.kicad_sym").read_bytes())
+        footprint_dir = target / f"{lcsc}.pretty"
+        footprint_dir.mkdir(exist_ok=True)
+        footprint = footprint_dir / "R_0603_1608Metric.kicad_mod"
+        footprint.write_bytes((repo / "packages/core/pcbai_core/gen/data/footprints/R_0603_1608Metric.kicad_mod").read_bytes())
+        return {
+            "lcsc": lcsc,
+            "output_dir": target,
+            "symbol_file": symbol_file,
+            "symbols": ["pcbai:R"],
+            "footprint_dir": footprint_dir,
+            "footprints": [footprint],
+            "converter": "fake-test-importer",
+        }
+
+    import pcbai_core.library
+
+    monkeypatch.setattr(pcbai_core.library, "import_lcsc", fake_import)
+    response = client.post(
+        f"/projects/{key}/components/add-lcsc",
+        json={"ref": "R92", "lcsc": "C999999", "value": "4k7", "x": 110, "y": 120},
+        headers=auth(),
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["imported"] is True
+    assert data["lib_id"] == "C999999:pcbai:R"
+    schematic = (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert '"Reference" "R92"' in schematic
+    assert '"LCSC" "C999999"' in schematic
+    journal = client.get(f"/projects/{key}/journal", headers=auth()).json()["data"]
+    assert [entry["command"]["type"] for entry in journal[-2:]] == ["import_lcsc_library", "add_component"]
+    fp_table = (project / "fp-lib-table").read_text(encoding="utf-8")
+    sym_table = (project / "sym-lib-table").read_text(encoding="utf-8")
+    assert '(name "C999999")' in fp_table
+    assert 'library/C999999/C999999.pretty' in fp_table
+    assert '(name "C999999")' in sym_table
+    assert 'library/C999999/C999999.kicad_sym' in sym_table
+
+    assert client.post(f"/projects/{key}/undo", json={"actor": "human", "n": 2}, headers=auth()).status_code == 200
+    restored_table = project / "fp-lib-table"
+    assert not restored_table.exists() or '(name "C999999")' not in restored_table.read_text(encoding="utf-8")
+    assert not (project / "library" / "C999999").exists()

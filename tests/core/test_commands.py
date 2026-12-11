@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from pcbai_core.commands import (
+    AddComponentCommand,
     CommandError,
     FlipFootprintCommand,
     MoveFootprintCommand,
@@ -443,13 +444,13 @@ def test_schematic_property_undo_does_not_require_board_file(project_dir):
     assert '(property "Value" "10k"' in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
 
 
-def _add_child_sheet_with_r1(root: Path) -> Path:
+def _add_child_sheet_with_r1(root: Path, ref: str = "R1") -> Path:
     root_path = root / "demo.kicad_sch"
     root_text = root_path.read_text(encoding="utf-8")
     sheet = '  (sheet (at 10 10) (size 20 20) (uuid 22222222-2222-2222-2222-222222222222)\n    (property "Sheetname" "child" (at 10 10 0) (effects (font (size 1.27 1.27))))\n    (property "Sheetfile" "demo-child.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27)))))\n'
     root_path.write_text(root_text.rstrip()[:-1] + "\n" + sheet + ")\n", encoding="utf-8")
     child_path = root / "demo-child.kicad_sch"
-    child_path.write_text('(kicad_sch (version 20260206) (generator pcbai-test) (uuid 33333333-3333-3333-3333-333333333333)\n  (symbol (lib_id "Device:R") (at 20 20 0) (unit 1)\n    (property "Reference" "R1" (at 20 20 0))\n    (property "Value" "5.1k" (at 20 21 0))\n    (property "LCSC" "C23186" (at 20 22 0))\n    (uuid 44444444-4444-4444-4444-444444444444))\n)\n', encoding="utf-8")
+    child_path.write_text(f'(kicad_sch (version 20260206) (generator pcbai-test) (uuid 33333333-3333-3333-3333-333333333333)\n  (symbol (lib_id "Device:R") (at 20 20 0) (unit 1)\n    (property "Reference" "{ref}" (at 20 20 0))\n    (property "Value" "5.1k" (at 20 21 0))\n    (property "LCSC" "C23186" (at 20 22 0))\n    (uuid 44444444-4444-4444-4444-444444444444))\n)\n', encoding="utf-8")
     return child_path
 
 
@@ -479,6 +480,88 @@ def test_swap_part_updates_reference_in_hierarchical_child_sheet(project_dir):
     assert '(property "LCSC" "C23186"' in child_text
 
 
+def test_add_component_rejects_duplicate_reference_in_child_sheet(project_dir):
+    _add_child_sheet_with_r1(project_dir, ref="R99")
+
+    with pytest.raises(CommandError, match="already exists in the schematic hierarchy"):
+        apply_command(project_dir, AddComponentCommand("R99", "Device:R", "10k", 100, 100))
+
+
+def test_add_component_uses_instance_reference_in_shared_sheet(project_dir):
+    root_path = project_dir / "demo.kicad_sch"
+    root_text = root_path.read_text(encoding="utf-8")
+    sheet = '  (sheet (at 10 10) (size 20 20) (uuid 22222222-2222-2222-2222-222222222222)\n    (property "Sheetname" "child" (at 10 10 0) (effects (font (size 1.27 1.27))))\n    (property "Sheetfile" "demo-child.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27)))))\n'
+    root_path.write_text(root_text.rstrip()[:-1] + "\n" + sheet + ")\n", encoding="utf-8")
+    child_path = project_dir / "demo-child.kicad_sch"
+    child_path.write_text(
+        '(kicad_sch (version 20260206) (generator pcbai-test) (uuid 33333333-3333-3333-3333-333333333333)\n'
+        '  (symbol (lib_id "Device:R") (at 20 20 0) (unit 1)\n'
+        '    (property "Reference" "R2" (at 20 20 0))\n'
+        '    (property "Value" "5.1k" (at 20 21 0))\n'
+        '    (uuid 44444444-4444-4444-4444-444444444444)\n'
+        '    (instances\n'
+        '      (project "demo"\n'
+        '        (path "/00000000-0000-0000-0000-0000000000aa/22222222-2222-2222-2222-222222222222"\n'
+        '          (reference "R99")\n'
+        '          (unit 1)))))\n'
+        ')\n',
+        encoding="utf-8",
+    )
+
+    apply_command(project_dir, AddComponentCommand("R2", "Device:R", "10k", 100, 100))
+    apply_command(project_dir, SetSymbolPropertyCommand("R2", "Value", "4.7k"))
+    assert '(property "Value" "5.1k"' in child_path.read_text(encoding="utf-8")
+    undo_last(project_dir)
+    undo_last(project_dir)
+    with pytest.raises(CommandError, match="already exists in the schematic hierarchy"):
+        apply_command(project_dir, AddComponentCommand("R99", "Device:R", "10k", 100, 100))
+
+
+def test_add_component_ignores_reference_on_removed_sheet_instance(project_dir):
+    root_path = project_dir / "demo.kicad_sch"
+    root_text = root_path.read_text(encoding="utf-8")
+    sheet = '  (sheet (at 10 10) (size 20 20) (uuid 22222222-2222-2222-2222-222222222222)\n    (property "Sheetname" "child" (at 10 10 0) (effects (font (size 1.27 1.27))))\n    (property "Sheetfile" "demo-child.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27)))))\n'
+    root_path.write_text(root_text.rstrip()[:-1] + "\n" + sheet + ")\n", encoding="utf-8")
+    child_path = project_dir / "demo-child.kicad_sch"
+    child_path.write_text(
+        '(kicad_sch (version 20260206) (generator pcbai-test) (uuid 33333333-3333-3333-3333-333333333333)\n'
+        '  (symbol (lib_id "Device:R") (at 20 20 0) (unit 1)\n'
+        '    (property "Reference" "R98" (at 20 20 0))\n'
+        '    (property "Value" "5.1k" (at 20 21 0))\n'
+        '    (uuid 44444444-4444-4444-4444-444444444444)\n'
+        '    (instances\n'
+        '      (project "demo"\n'
+        '        (path "/00000000-0000-0000-0000-0000000000aa/22222222-2222-2222-2222-222222222222"\n'
+        '          (reference "R99")\n'
+        '          (unit 1))\n'
+        '        (path "/00000000-0000-0000-0000-0000000000aa/55555555-5555-5555-5555-555555555555"\n'
+        '          (reference "R97")\n'
+        '          (unit 1)))))\n'
+        ')\n',
+        encoding="utf-8",
+    )
+
+    apply_command(project_dir, AddComponentCommand("R97", "Device:R", "10k", 100, 100))
+    assert '(property "Reference" "R97"' in root_path.read_text(encoding="utf-8")
+
+
+def test_add_component_rejects_duplicate_reference_on_pcb(project_dir):
+    pcb_path = project_dir / "demo.kicad_pcb"
+    text = pcb_path.read_text(encoding="utf-8")
+    extra = """  (footprint "Resistor_SMD:R_0603_1608Metric"
+    (layer "F.Cu")
+    (uuid "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+    (at 20 20)
+    (property "Reference" "R98")
+    (property "Value" "1k")
+  )
+"""
+    pcb_path.write_text(text.rstrip()[:-1] + "\n" + extra + ")\n", encoding="utf-8")
+
+    with pytest.raises(CommandError, match="already exists on the PCB"):
+        apply_command(project_dir, AddComponentCommand("R98", "Device:R", "10k", 100, 100))
+
+
 def test_clear_lcsc_is_one_undoable_command_across_supplier_aliases(project_dir) -> None:
     from pcbai_core.commands import ClearLcscCommand
     from pcbai_core.graph.build import build_design_graph
@@ -502,3 +585,142 @@ def test_clear_lcsc_is_one_undoable_command_across_supplier_aliases(project_dir)
     graph = build_design_graph(open_project(project_dir))
     assert graph.components["R1"].fields["LCSC"] == "C25804"
     assert graph.components["R1"].fields["LCSC Part #"] == "COLD"
+
+
+def test_add_component_undo_refuses_changed_copied_footprint_before_symbol_delete(project_dir):
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    footprint = project_dir / "pcbai.pretty" / "R_0603_1608Metric.kicad_mod"
+    footprint.write_text("user edited footprint", encoding="utf-8")
+
+    with pytest.raises(CommandError, match="footprint file changed"):
+        undo_last(project_dir)
+    assert '"Reference" "R91"' in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert footprint.exists()
+
+
+def test_add_component_undo_preserves_later_library_table_entries(project_dir):
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    table = project_dir / "fp-lib-table"
+    text = table.read_text(encoding="utf-8")
+    table.write_text(
+        text.rstrip()[:-1]
+        + '\n  (lib (name "other") (type "KiCad") (uri "${KIPRJMOD}/other.pretty") (options "") (descr "User library"))\n)\n',
+        encoding="utf-8",
+    )
+
+    undo_last(project_dir)
+    after = table.read_text(encoding="utf-8")
+    assert '(name "other")' in after
+    assert '(name "pcbai")' not in after
+
+
+def test_add_component_undo_in_project_copy_does_not_touch_original(project_dir, tmp_path):
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    original_footprint = project_dir / "pcbai.pretty" / "R_0603_1608Metric.kicad_mod"
+    copied = tmp_path / "copied"
+    shutil.copytree(project_dir, copied)
+
+    undo_last(copied)
+    assert original_footprint.exists()
+    assert (project_dir / "fp-lib-table").exists()
+    assert not (copied / "pcbai.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+    assert '"Reference" "R91"' in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert '"Reference" "R91"' not in (copied / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_add_component_uses_existing_project_local_pcbai_library(project_dir):
+    custom = project_dir / "custom.pretty"
+    custom.mkdir()
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/custom.pretty") (options "") (descr "Custom pcbai library")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert (custom / "R_0603_1608Metric.kicad_mod").exists()
+    assert not (project_dir / "pcbai.pretty").exists()
+    assert (project_dir / "fp-lib-table").read_text(encoding="utf-8") == table_text
+
+    undo_last(project_dir)
+    assert not (custom / "R_0603_1608Metric.kicad_mod").exists()
+    assert (project_dir / "fp-lib-table").read_text(encoding="utf-8") == table_text
+
+
+def test_add_component_refuses_disabled_pcbai_library_before_mutating(project_dir):
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/custom.pretty") (options "") (descr "Disabled") (disabled)))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    with pytest.raises(CommandError, match="disabled"):
+        apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert '"Reference" "R91"' not in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert not (project_dir / "custom.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+
+
+def test_add_component_refuses_file_backed_pcbai_library_before_mutating(project_dir):
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/R_0603_1608Metric.kicad_mod") (options "") (descr "File backed")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    with pytest.raises(CommandError, match="not a .pretty directory"):
+        apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert '"Reference" "R91"' not in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_add_component_resolves_environment_path_variable_for_pcbai_library(project_dir, monkeypatch):
+    monkeypatch.setenv("PCBAI_TEST_FP_ROOT", str(project_dir))
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_TEST_FP_ROOT}/custom.pretty") (options "") (descr "Custom variable")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert (project_dir / "custom.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+
+
+def test_add_component_refuses_undefined_path_variable_before_mutating(project_dir, monkeypatch):
+    monkeypatch.delenv("PCBAI_MISSING_FP_ROOT", raising=False)
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_MISSING_FP_ROOT}/custom.pretty") (options "") (descr "Missing variable")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    with pytest.raises(CommandError, match="undefined KiCad path variable"):
+        apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert '"Reference" "R91"' not in (project_dir / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_add_component_resolves_kicad_configured_path_variable(project_dir, monkeypatch, tmp_path):
+    fake_home = tmp_path / "home"
+    config = fake_home / ".config" / "kicad" / "10.0" / "kicad_common.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"environment": {"vars": {"PCBAI_CONFIG_FP_ROOT": str(project_dir)}}}), encoding="utf-8")
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("PCBAI_CONFIG_FP_ROOT", raising=False)
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_CONFIG_FP_ROOT}/custom.pretty") (options "") (descr "Configured variable")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert (project_dir / "custom.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+
+
+def test_add_component_prefers_newest_kicad_configured_path_variable(project_dir, monkeypatch, tmp_path):
+    fake_home = tmp_path / "home"
+    for version, value in [("9.0", str(tmp_path / "wrong")), ("10.0", str(project_dir))]:
+        config = fake_home / ".config" / "kicad" / version / "kicad_common.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"environment": {"vars": {"PCBAI_CONFIG_FP_ROOT": value}}}), encoding="utf-8")
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("KICAD_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("PCBAI_CONFIG_FP_ROOT", raising=False)
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_CONFIG_FP_ROOT}/custom.pretty") (options "") (descr "Configured variable")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert (project_dir / "custom.pretty" / "R_0603_1608Metric.kicad_mod").exists()
+
+
+def test_add_component_honors_kicad_config_home(project_dir, monkeypatch, tmp_path):
+    config_home = tmp_path / "kicad-config"
+    config = config_home / "10.0" / "kicad_common.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"environment": {"vars": {"PCBAI_CONFIG_HOME_FP_ROOT": str(project_dir)}}}), encoding="utf-8")
+    monkeypatch.setenv("KICAD_CONFIG_HOME", str(config_home))
+    monkeypatch.delenv("PCBAI_CONFIG_HOME_FP_ROOT", raising=False)
+    table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_CONFIG_HOME_FP_ROOT}/custom.pretty") (options "") (descr "Configured variable")))\n'
+    (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
+
+    apply_command(project_dir, AddComponentCommand("R91", "Device:R", "10k", 100, 100, footprint="pcbai:R_0603_1608Metric"))
+    assert (project_dir / "custom.pretty" / "R_0603_1608Metric.kicad_mod").exists()

@@ -110,7 +110,7 @@ def _component_from_footprint(fp: list[Node]) -> Component:
 def merge_component(base: Component, other: Component) -> Component:
     return Component(
         ref=base.ref or other.ref,
-        value=base.value or other.value,
+        value=other.value or base.value,
         lib_id=base.lib_id or other.lib_id,
         footprint=base.footprint or other.footprint,
         schematic_footprint=base.schematic_footprint or other.schematic_footprint,

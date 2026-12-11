@@ -10,6 +10,7 @@ import OrderGate from "./screens/OrderGate";
 import FabReview from "./screens/FabReview";
 import Journal from "./screens/Journal";
 import AuthGate from "./components/AuthGate";
+import CommandPalette from "./components/CommandPalette";
 
 export const ProjectContext = createContext<string | null>(null);
 
@@ -41,6 +42,7 @@ function ProjectLayout() {
           <div style={{ fontSize: "0.75rem", color: "#667", padding: "0.3rem 0.6rem" }}>
             {name}
           </div>
+          <CommandPalette project={name} />
           {NAV.map((item) => (
             <NavLink key={item.to} to={`/project/${name}/${item.to}`}>
               {item.label}

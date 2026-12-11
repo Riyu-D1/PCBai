@@ -1,10 +1,13 @@
 import { FormEvent, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useProject } from "../App";
 import { api } from "../api/client";
 import type { Component, DesignGraph, Finding, Part } from "../api/types";
 import KiCanvasEmbed from "../components/KiCanvasEmbed";
 import { Async, EmptyState } from "../components/states";
+import { useDebouncedValue } from "../useDebouncedValue";
 import { useProjectEvents } from "../useProjectEvents";
+import OpenInKiCad from "../components/OpenInKiCad";
 
 function componentLcsc(component: Component): string {
   return component.fields.LCSC ?? component.fields["LCSC Part #"] ?? "";
@@ -22,6 +25,7 @@ type EditCommand = { type: string; params: Record<string, unknown> };
 export default function Schematic() {
   const project = useProject();
   const eventVersion = useProjectEvents(project);
+  const [searchParams, setSearchParams] = useSearchParams();
   const graphRef = useRef<DesignGraph | null>(null);
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
   const [value, setValue] = useState("");
@@ -39,6 +43,13 @@ export default function Schematic() {
   const [searching, setSearching] = useState(false);
   const [alternatives, setAlternatives] = useState<Array<{ part: Part; approval: string }> | null>(null);
   const [reload, setReload] = useState(0);
+  const viewerVersion = useDebouncedValue(`${eventVersion}-${reload}`, 200);
+  const [addChoice, setAddChoice] = useState("");
+  const [addRef, setAddRef] = useState("");
+  const [importRef, setImportRef] = useState("");
+  const [importLcsc, setImportLcsc] = useState("");
+  const [importValue, setImportValue] = useState("");
+  const [adding, setAdding] = useState(false);
 
   if (!project) return null;
 
@@ -177,6 +188,54 @@ export default function Schematic() {
     }
   }
 
+  function suggestedRef(prefix: string, graph: DesignGraph): string {
+    let highest = 0;
+    for (const ref of Object.keys(graph.components)) {
+      if (!ref.startsWith(prefix)) continue;
+      const suffix = Number(ref.slice(prefix.length));
+      if (Number.isFinite(suffix)) highest = Math.max(highest, suffix);
+    }
+    return `${prefix}${highest + 1}`;
+  }
+
+  async function addCatalogComponent(catalog: Array<{ lib_id: string; value: string; footprint: string; prefix: string; lcsc: string | null; mpn: string | null; dnp: boolean }>, graph: DesignGraph) {
+    const row = catalog[Number(addChoice)];
+    if (!row) {
+      setError("Choose a library component first.");
+      return;
+    }
+    const ref = (addRef || suggestedRef(row.prefix, graph)).trim().toUpperCase();
+    if (!ref) return;
+    setAdding(true);
+    try {
+      await applyCommands(
+        [{ type: "add_component", params: { ref, lib_id: row.lib_id, value: row.value, footprint: row.footprint.includes(":") ? row.footprint : `pcbai:${row.footprint}`, lcsc: row.lcsc, dnp: row.dnp, x: 120, y: 120, fields: row.lcsc && row.mpn ? { MPN: row.mpn } : {} } }],
+        `${ref} inserted as an unconnected schematic symbol. Finish wiring/labels in KiCad; PCBai will reload the file change.`,
+      );
+      selectComponent(ref);
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function importAndAddLcsc(event: FormEvent) {
+    event.preventDefault();
+    if (!project) return;
+    setAdding(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api.addLcscComponent(project, { ref: importRef.trim(), lcsc: importLcsc.trim(), value: importValue.trim() || undefined, x: 140, y: 120 });
+      setNotice(`${result.ref} imported from ${result.lcsc} and inserted unconnected. Finish wiring/labels in KiCad; PCBai will reload the file change.`);
+      setReload((value) => value + 1);
+      selectComponent(result.ref);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "LCSC import failed");
+    } finally {
+      setAdding(false);
+    }
+  }
+
   async function undoEdit() {
     if (!project) return;
     setError(null);
@@ -197,7 +256,7 @@ export default function Schematic() {
       <div className="split-view">
         <div>
           <KiCanvasEmbed
-            key={`${eventVersion}-${reload}`}
+            key={viewerVersion}
             kind="schematic"
             src={api.schematicUrl(project)}
             filesSrc={api.schematicFilesUrl(project)}
@@ -207,9 +266,27 @@ export default function Schematic() {
           <p className="muted">Click a symbol in the viewer or choose one from the design graph. Structured edits are journaled and undoable.</p>
         </div>
         <aside className="side-panel">
-          <Async load={() => Promise.all([api.getGraph(project), api.getValidation(project), api.getBom(project).catch(() => [])])} deps={[project, eventVersion, reload]}>
-            {([graph, validation, bom]) => {
+          <Async load={() => Promise.all([api.getGraph(project), api.getValidation(project), api.getBom(project).catch(() => []), api.getLibraryComponents(project)])} deps={[project, eventVersion, reload]}>
+            {([graph, validation, bom, libraryCatalog]) => {
               graphRef.current = graph;
+              const requestedRef = searchParams.get("ref");
+              if (requestedRef && graph.components[requestedRef] && selectedRef !== requestedRef) {
+                queueMicrotask(() => {
+                  selectComponent(requestedRef);
+                  const next = new URLSearchParams(searchParams);
+                  next.delete("ref");
+                  setSearchParams(next, { replace: true });
+                });
+              }
+              const draftsDirty = value !== originalValue || footprint !== originalFootprint || lcsc !== originalLcsc || dnp !== originalDnp;
+              const selectedComponent = selectedRef ? graph.components[selectedRef] : undefined;
+              if (selectedComponent && !draftsDirty) {
+                const nextLcsc = componentLcsc(selectedComponent);
+                const nextFootprint = selectedComponent.schematic_footprint ?? selectedComponent.footprint ?? "";
+                if (selectedComponent.value !== value || nextFootprint !== footprint || nextLcsc !== lcsc || selectedComponent.dnp !== dnp) {
+                  queueMicrotask(() => populateComponent(selectedRef, graph));
+                }
+              }
               const components = Object.values(graph.components).sort((a, b) => a.ref.localeCompare(b.ref));
               const selected = selectedRef ? graph.components[selectedRef] : undefined;
               const findings = selectedRef
@@ -226,6 +303,35 @@ export default function Schematic() {
                 : [];
               return (
                 <div>
+                  <OpenInKiCad kind="schematic" />
+                  <details className="card" style={{ marginBottom: "0.75rem" }}>
+                    <summary><strong>Add component</strong></summary>
+                    <p className="muted">Insertion is schematic-only and unconnected. Wire/label edits are intentionally done in KiCad; file-watch reloads them here.</p>
+                    <label>From tested block library parts</label>
+                    <div className="button-row">
+                      <select aria-label="Library component" value={addChoice} onChange={(event) => {
+                        setAddChoice(event.target.value);
+                        const row = libraryCatalog[Number(event.target.value)];
+                        if (row) setAddRef(suggestedRef(row.prefix, graph));
+                      }}>
+                        <option value="">Choose component…</option>
+                        {libraryCatalog.map((row, index) => (
+                          <option key={`${row.lib_id}-${row.value}-${index}`} value={index}>{row.prefix} · {row.value} · {row.source_blocks[0]}{row.lcsc ? ` · ${row.lcsc}` : ""}</option>
+                        ))}
+                      </select>
+                      <input aria-label="New reference" value={addRef} onChange={(event) => setAddRef(event.target.value)} placeholder="R12" style={{ width: "5rem" }} />
+                      <button type="button" disabled={adding || addChoice === ""} onClick={() => addCatalogComponent(libraryCatalog, graph)}>{adding ? "Adding…" : "Add"}</button>
+                    </div>
+                    <form onSubmit={importAndAddLcsc} style={{ marginTop: "0.75rem" }}>
+                      <label>From LCSC number through external easyeda2kicad importer</label>
+                      <div className="button-row">
+                        <input aria-label="LCSC import reference" value={importRef} onChange={(event) => setImportRef(event.target.value)} placeholder="U9" style={{ width: "5rem" }} />
+                        <input aria-label="LCSC number" value={importLcsc} onChange={(event) => setImportLcsc(event.target.value)} placeholder="C25804" />
+                        <input aria-label="LCSC imported value" value={importValue} onChange={(event) => setImportValue(event.target.value)} placeholder="Value (optional)" />
+                        <button type="submit" disabled={adding || !importRef.trim() || !importLcsc.trim()}>{adding ? "Importing…" : "Import + add"}</button>
+                      </div>
+                    </form>
+                  </details>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <h2>Components</h2>
                     <button type="button" onClick={undoEdit}>Undo</button>

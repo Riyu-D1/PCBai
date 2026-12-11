@@ -1,9 +1,12 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useProject } from "../App";
 import { api } from "../api/client";
 import type { DesignGraph } from "../api/types";
 import KiCanvasEmbed from "../components/KiCanvasEmbed";
+import OpenInKiCad from "../components/OpenInKiCad";
 import { Async, EmptyState } from "../components/states";
+import { useDebouncedValue } from "../useDebouncedValue";
 import { useProjectEvents } from "../useProjectEvents";
 
 type BoardCommand = { type: string; params: Record<string, unknown> };
@@ -11,6 +14,7 @@ type BoardCommand = { type: string; params: Record<string, unknown> };
 export default function Board() {
   const project = useProject();
   const eventVersion = useProjectEvents(project);
+  const [searchParams] = useSearchParams();
   const graphRef = useRef<DesignGraph | null>(null);
   const selectionVersionRef = useRef(0);
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
@@ -24,6 +28,18 @@ export default function Board() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const viewerVersion = useDebouncedValue(`${eventVersion}-${reload}`, 200);
+
+  useEffect(() => {
+    function onJournalUndo(event: Event) {
+      const detail = (event as CustomEvent<{ project?: string }>).detail;
+      if (detail?.project !== project) return;
+      void refreshPlacement(selectedRef);
+      setReload((value) => value + 1);
+    }
+    window.addEventListener("pcbai:journal-undo", onJournalUndo);
+    return () => window.removeEventListener("pcbai:journal-undo", onJournalUndo);
+  }, [project, selectedRef]);
 
   if (!project) return null;
 
@@ -155,7 +171,7 @@ export default function Board() {
       <div className="split-view">
         <div>
           <KiCanvasEmbed
-            key={`${eventVersion}-${reload}`}
+            key={viewerVersion}
             kind="board"
             src={api.boardUrl(project)}
             selectedRef={viewerHighlightedRef}
@@ -169,8 +185,17 @@ export default function Board() {
               graphRef.current = graph;
               const placements = Object.values(graph.placements).sort((a, b) => a.ref.localeCompare(b.ref));
               const selected = selectedRef ? graph.placements[selectedRef] : undefined;
+              const requestedNet = searchParams.get("net");
+              const net = requestedNet ? graph.nets[requestedNet] : undefined;
               return (
                 <div>
+                  <OpenInKiCad kind="board" />
+                  {requestedNet && (
+                    <div className="card" data-testid="net-find-result">
+                      <strong>Net {requestedNet}</strong>
+                      {net ? <p className="muted">{net.pins.length} pins: {net.pins.slice(0, 10).map((pin) => `${pin.component_ref}.${pin.number}`).join(", ")}{net.pins.length > 10 ? "…" : ""}</p> : <p className="muted">No exact net match in the design graph.</p>}
+                    </div>
+                  )}
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <h2>Placements</h2>
                     <div className="button-row" style={{ margin: 0 }}>

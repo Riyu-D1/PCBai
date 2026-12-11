@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-10 16:10 UTC
+Last updated: 2026-12-10 17:15 UTC
 
 Legend:
 
@@ -33,7 +33,7 @@ Legend:
 
 ## Part B audit
 
-- [~] B1 third-party KiCad import-first workflow is implemented in the current working tree but is not yet committed/PR-open. `pcbai open`, graph construction, local checks, BOM fitting, gate evaluation, and BOM/CPL/Gerber exports were run against seven public pinned KiCad projects spanning KiCad 8, 9, and 10. The machine-readable URLs/licences/commits are in `tests/fixtures/third-party-projects.json` and human-readable provenance in `tests/fixtures/README.md`; upstream files are fetched in CI rather than committed.
+- [~] B1 third-party KiCad import-first workflow is implemented on open [PR #12](https://github.com/Riyu-D1/PCBai/pull/12). `pcbai open`, graph construction, local checks, BOM fitting, gate evaluation, and BOM/CPL/Gerber exports were run against seven public pinned KiCad projects spanning KiCad 8, 9, and 10. The machine-readable URLs/licences/commits are in `tests/fixtures/third-party-projects.json` and human-readable provenance in `tests/fixtures/README.md`; upstream files are fetched in CI rather than committed.
 - [x] Core B1 validation command run on 2026-12-10:
 
   ```bash
@@ -88,6 +88,31 @@ Legend:
 - [~] Gallery quality validation is structural and KiCad-based, not proof of good electronics. Dense power symbols may visually overlap IC bodies because correctness was prioritized over decorative power routing; this is explicit in ADR 0018. The boards are unrouted-then-autorouted drafts, not hardware-proven or fab-accepted.
 - [x] Focused validation after the B2 edits: `python3 -m pytest tests/generation/test_generation.py tests/generation/test_schematic_quality.py tests/generation/test_layout_quality.py tests/generation/test_parts_selection.py tests/api/test_api_web_v1.py -q` → **144 passed**; web `pnpm test` → **21 passed**; web `pnpm build` → **passed** with the existing chunk-size warning; `python3 -m pytest -q` → **489 passed, 1 skipped, 2 warnings** in 267.07 s; `python3 -m ruff check .` → **passed**; `mypy` across core/CLI/MCP/API → **clean, 67 source files**.
 
+
+## Part B3 web editing
+
+- [x] Project-local block catalogs are exposed to the web component-add flow. `/projects/{key}/library/components` reads `<project>/blocks/` as well as the built-in catalog, so custom declarative blocks can contribute components without changing `pcbai_core`.
+- [x] Component add is implemented for block-catalog rows and LCSC numbers. Catalog additions insert an unconnected schematic symbol through a journalable `AddComponentCommand`; LCSC additions first invoke the external `easyeda2kicad` importer through `ImportLcscLibraryCommand`, then insert the imported symbol. The API response explicitly says wires/net labels must be completed in KiCad. KiCad 10 instance/pin/property structures are emitted so KiCanvas renders the inserted symbol without crashing.
+- [x] LCSC library import now registers the generated symbol/footprint libraries in project `sym-lib-table` and `fp-lib-table` files and undo restores the prior tables. Mocked API regression coverage asserts registration/undo; no live LCSC network import was run here.
+- [x] The web Schematic screen has an add-component details panel; selecting a catalog part or entering an LCSC number inserts the part and refreshes the graph. Board and Schematic screens include an “Open in KiCad” control that reveals the real project file paths and directs wire/label edits to KiCad.
+- [x] Project-wide find and keyboard shortcuts are implemented. Ctrl/Cmd+K opens a command palette; exact component refs open the schematic selection, exact nets open board net context, `U` undoes the last journal entry, `D` runs DRC, and `G` opens the order gate.
+- [x] File-watch live reload now reflects external KiCad schematic value edits in the graph. The regression fix is in `packages/core/pcbai_core/graph/build.py`: when schematic and PCB disagree, the schematic value is preferred because the schematic is the source of component identity in KiCad. Regression test: `test_schematic_value_is_preferred_when_pcb_is_stale`.
+- [x] Automated browser validation command run on 2026-12-10:
+
+  ```bash
+  cd packages/web
+  PCBAI_API_TOKEN=screenshot-token \
+  PCBAI_API_URL=http://127.0.0.1:8765 \
+  PCBAI_WEB_URL=http://127.0.0.1:5173 \
+  node scripts/validate-web-edit.mjs
+  ```
+
+  Result, exit 0: all checks passed, including path reveal, catalog add, KiCanvas survival after component add, undo, project-wide net/component find, file-watch reload, D shortcut, and G gate shortcut. The command creates/mutates a temporary copy of `examples/fast-test`, not the committed example.
+- [x] Focused visible-browser retest by the testing agent verified the fixed inserted catalog symbol renders with pins/value, inspector warnings explain that it is unconnected/absent from the PCB, and `U` cleanly removes it. Recording/evidence: `/home/ubuntu/screencasts/rec-b3-retest/rec-b3-retest-edited.mp4`, `/home/ubuntu/screenshots/ss_cfdbec19.png`, `/home/ubuntu/screenshots/ss_zoom_47231eec.png`, `/home/ubuntu/screenshots/ss_520af311.png`.
+- [~] Board canvas rendering is cyan in this VM's visible Chrome even for untouched examples while the same files render correctly headless; this is assessed as a GPU/WebGL environment quirk, not validated as a product defect. It needs a normal desktop browser check before any product claim is made.
+- [~] Incremental component insertion remains schematic-only. The user must wire/label it in KiCad or regenerate a generated project from an updated spec; PCBai does not yet route newly inserted parts automatically.
+- [x] Web validation after B3 edits: `pnpm test` → **21 passed**; `pnpm build` → **passed** with the existing chunk-size warning. Full Python validation after the final B3 fixes: `python3 -m pytest -q` → **495 passed, 1 skipped, 2 warnings** in 180.01 s; `python3 -m ruff check .` → **passed**; `mypy` across core/CLI/MCP/API → **clean, 67 source files**.
+
 ## Merge state
 
 Open stack:
@@ -102,8 +127,9 @@ Open stack:
 8. [PR #10](https://github.com/Riyu-D1/PCBai/pull/10) — restricted truthfulness/README product-claims audit.
 9. [PR #12](https://github.com/Riyu-D1/PCBai/pull/12) — third-party KiCad import validation.
 10. [PR #13](https://github.com/Riyu-D1/PCBai/pull/13) — restricted describe-to-board gallery, README/licensing/provenance surface.
+11. [PR #14](https://github.com/Riyu-D1/PCBai/pull/14) — web component insertion, project-wide find, shortcuts, KiCad path reveal, and file-watch correction.
 
-None of A1-B2 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
+None of A1-B3 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
 ## Current verification rerun for A8
 
@@ -229,7 +255,7 @@ Observed output on this VM during run 1: **507 components**, **761 nets**, **507
 
 ## Next
 
-Part A implementation is green in the stack, but its restricted merge disposition is still unresolved. B1 and B2 implementations are validated in the stacked working tree, but their PR disposition and the earlier restricted merges remain unresolved. Continue B3/B4 host-agent and release-flow work next. Resolve the restricted-merge decisions in `docs/questions.md` before treating Part A/B as landed in `main`.
+Part A implementation is green in the stack, but its restricted merge disposition is still unresolved. B1 and B2 implementations are validated in the stacked working tree, but their PR disposition and the earlier restricted merges remain unresolved. Continue B4/B5 host-agent and release-flow work next. Resolve the restricted-merge decisions in `docs/questions.md` before treating Part A/B as landed in `main`.
 
 ## Open questions
 

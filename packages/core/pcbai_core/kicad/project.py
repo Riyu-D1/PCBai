@@ -256,6 +256,66 @@ def schematic_hierarchy_files(sch_path: Path) -> list[Path]:
     return out
 
 
+def schematic_hierarchy_instances(sch_path: Path) -> list[tuple[Path, str]]:
+    """Return readable schematic files with each active sheet-instance path.
+
+    Unlike ``schematic_hierarchy_files``, reused sheet files can appear more
+    than once. The instance path is the KiCad annotation path for symbols in
+    that sheet occurrence: the root sheet is ``/<root-uuid>`` and each child
+    appends the placing sheet symbol's UUID.
+    """
+    out: list[tuple[Path, str]] = []
+    seen: set[tuple[Path, str]] = set()
+    visiting: set[Path] = set()
+
+    def visit(path: Path, instance_path: str) -> None:
+        resolved = path.resolve()
+        key = (resolved, instance_path)
+        if key in seen or resolved in visiting or not resolved.exists():
+            return
+        try:
+            root = root_node(resolved)
+        except Exception:
+            return
+        seen.add(key)
+        out.append((resolved, instance_path))
+        visiting.add(resolved)
+        for sheet in children(root, "sheet"):
+            filename = property_value(sheet, "Sheetfile")
+            uuid_node = first_child(sheet, "uuid")
+            if not filename or uuid_node is None or len(uuid_node) < 2:
+                continue
+            child_path = f"{instance_path}/{uuid_node[1]}"
+            visit((resolved.parent / filename).resolve(), child_path)
+        visiting.remove(resolved)
+
+    try:
+        root = root_node(Path(sch_path))
+    except Exception:
+        return out
+    root_uuid_node = first_child(root, "uuid")
+    root_path = f"/{root_uuid_node[1]}" if root_uuid_node is not None and len(root_uuid_node) > 1 else "/"
+    visit(Path(sch_path), root_path)
+    return out
+
+
+def symbol_instance_references(symbol: list[Any], project_name: str, sheet_paths: set[str]) -> set[str]:
+    """Return active instance annotations for a symbol on selected sheet paths."""
+    references: set[str] = set()
+    instances = first_child(symbol, "instances")
+    if instances is None:
+        return references
+    del project_name  # Renamed projects can carry stale embedded project names; active paths are authoritative.
+    for project_node in children(instances, "project"):
+        for path_node in children(project_node, "path"):
+            if len(path_node) < 2 or str(path_node[1]) not in sheet_paths:
+                continue
+            reference = first_child(path_node, "reference")
+            if reference is not None and len(reference) > 1:
+                references.add(str(reference[1]))
+    return references
+
+
 def schematic_symbols(sch_path: Path) -> list[list[Any]]:
     symbols: list[list[Any]] = []
     for path in schematic_hierarchy_files(sch_path):

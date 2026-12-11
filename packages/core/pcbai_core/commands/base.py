@@ -14,7 +14,13 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from ..kicad.project import open_project, schematic_hierarchy_files
+from ..kicad.project import (
+    open_project,
+    schematic_hierarchy_files,
+    schematic_hierarchy_instances,
+    symbol_instance_references,
+    symbol_reference,
+)
 from ..kicad.sexpr import (
     Node,
     SAtom,
@@ -98,17 +104,27 @@ def require_annotated_reference(ref: str) -> None:
 
 
 def find_symbols_in_hierarchy(project: Any, ref: str) -> list[tuple[Path, list[Node], list[Node], list[Node]]]:
-    """Find every unit/instance of a reference across a schematic hierarchy."""
+    """Find every unit/instance of a reference across a schematic hierarchy.
+
+    KiCad shared sheets store the authoritative per-instance reference in
+    instances/project/path/reference. Match that annotation when present;
+    fall back to the stored Reference property only for files without KiCad
+    instance metadata.
+    """
     matches: list[tuple[Path, list[Node], list[Node], list[Node]]] = []
+    active_paths: dict[Path, set[str]] = {}
+    for path, instance_path in schematic_hierarchy_instances(project.sch_path):
+        active_paths.setdefault(path, set()).add(instance_path)
     for path in schematic_hierarchy_files(project.sch_path):
         parsed = parse_file(path)
         if not parsed or not isinstance(parsed[0], list):
             continue
         root_node = parsed[0]
+        sheet_paths = active_paths.get(path, set())
         for symbol in children(root_node, "symbol"):
-            from ..kicad.project import symbol_reference
-
-            if symbol_reference(symbol) == ref:
+            instance_refs = symbol_instance_references(symbol, project.name, sheet_paths)
+            has_instances = first_child(symbol, "instances") is not None
+            if ref in instance_refs or (not has_instances and symbol_reference(symbol) == ref):
                 matches.append((path, parsed, root_node, symbol))
     return matches
 

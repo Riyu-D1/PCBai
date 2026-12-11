@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
-from ..kicad.project import open_project
-from ..kicad.sexpr import Node, children, first_child, parse_file, write_file
+from ..kicad.project import (
+    footprint_reference,
+    open_project,
+    pcb_footprints,
+    schematic_hierarchy_files,
+    schematic_hierarchy_instances,
+    symbol_instance_references,
+    symbol_reference,
+)
+from ..kicad.sexpr import Node, child_value, children, first_child, parse_file, write_file
 from .base import (
     BaseCommand,
     CommandError,
@@ -32,6 +43,155 @@ from .base import (
     symbol_property_units_inverse,
 )
 
+PCBAI_FOOTPRINT_URI = "${KIPRJMOD}/pcbai.pretty"
+PCBAI_FOOTPRINT_DESCRIPTION = "PCBai vendored footprints"
+
+
+def _fp_table_pcbai_entry(table: Path) -> list[Node] | None:
+    if not table.exists():
+        return None
+    parsed = parse_file(table)
+    if not parsed or not isinstance(parsed[0], list):
+        raise CommandError(f"cannot parse KiCad footprint library table {table}")
+    for lib in children(parsed[0], "lib"):
+        if child_value(lib, "name") == "pcbai":
+            return lib
+    return None
+
+
+
+
+def _configured_kicad_path_variables() -> dict[str, str]:
+    """Read user-defined KiCad path variables without inventing defaults."""
+    home = Path.home()
+    if os.environ.get("KICAD_CONFIG_HOME"):
+        config_root = Path(os.environ["KICAD_CONFIG_HOME"])
+    elif os.name == "nt":
+        config_root = Path(os.environ.get("APPDATA", str(home / "AppData" / "Roaming"))) / "kicad"
+    elif os.uname().sysname == "Darwin":
+        config_root = home / "Library" / "Preferences" / "kicad"
+    else:
+        config_root = Path(os.environ.get("XDG_CONFIG_HOME", str(home / ".config"))) / "kicad"
+
+    def version_key(config: Path) -> tuple[int, ...]:
+        try:
+            return tuple(int(part) for part in config.parent.name.split("."))
+        except ValueError:
+            return (0,)
+
+    variables: dict[str, str] = {}
+    for config in sorted(config_root.glob("*/kicad_common.json"), key=version_key, reverse=True):
+        try:
+            data = json.loads(config.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        raw_vars = data.get("environment", {}).get("vars", {})
+        if isinstance(raw_vars, dict):
+            for key, value in raw_vars.items():
+                if isinstance(key, str) and isinstance(value, str) and key not in variables:
+                    variables[key] = value
+    return variables
+
+
+def _expand_kicad_path_variables(project_root: Path, uri: str) -> Path:
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name == "KIPRJMOD":
+            return str(project_root)
+        value = os.environ.get(name)
+        if value is None:
+            value = _configured_kicad_path_variables().get(name)
+        if value is None:
+            raise CommandError(f"pcbai footprint library uses undefined KiCad path variable {name!r}")
+        return value
+
+    expanded = re.sub(r"\$\{([^}]+)\}", replace, uri)
+    candidate = Path(expanded)
+    if not candidate.is_absolute():
+        candidate = project_root / candidate
+    return candidate
+
+
+def _project_local_footprint_dir(project_root: Path, entry: list[Node] | None) -> Path:
+    if entry is None:
+        return project_root / "pcbai.pretty"
+    uri = child_value(entry, "uri")
+    if first_child(entry, "disabled") is not None:
+        raise CommandError("existing pcbai footprint library is disabled in fp-lib-table")
+    if child_value(entry, "type") != "KiCad":
+        raise CommandError(f"existing pcbai footprint library type {child_value(entry, 'type')!r} is not a KiCad footprint-directory library")
+    candidate = _expand_kicad_path_variables(project_root, uri)
+    if candidate.suffix != ".pretty":
+        raise CommandError(f"existing pcbai footprint library is not a .pretty directory: {uri}")
+    try:
+        candidate.resolve().relative_to(project_root.resolve())
+    except ValueError as exc:
+        raise CommandError(f"existing pcbai footprint library is outside the project: {uri}") from exc
+    return candidate
+
+
+def _relative_project_path(project_root: Path, path: Path) -> str:
+    try:
+        return path.resolve().relative_to(project_root.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _inverse_path(project_root: Path, value: Any) -> Path:
+    path = Path(str(value))
+    return path if path.is_absolute() else project_root / path
+
+
+def _canonical_pcbai_entry(entry: list[Node]) -> bool:
+    return (
+        child_value(entry, "type") == "KiCad"
+        and child_value(entry, "uri") == PCBAI_FOOTPRINT_URI
+        and child_value(entry, "descr") == PCBAI_FOOTPRINT_DESCRIPTION
+    )
+
+
+def _add_pcbai_table_entry(table: Path) -> None:
+    if table.exists():
+        parsed = parse_file(table)
+        if not parsed or not isinstance(parsed[0], list):
+            raise CommandError(f"cannot parse KiCad footprint library table {table}")
+        root = parsed[0]
+    else:
+        root = ["fp_lib_table", ["version", "7"]]
+    if _fp_table_pcbai_entry(table) is not None:
+        raise CommandError("fp-lib-table changed while adding the component")
+    root.append([
+        "lib",
+        ["name", q("pcbai")],
+        ["type", q("KiCad")],
+        ["uri", q(PCBAI_FOOTPRINT_URI)],
+        ["options", q("")],
+        ["descr", q(PCBAI_FOOTPRINT_DESCRIPTION)],
+    ])
+    write_file(table, [root])
+
+
+def _active_schematic_references(project: Any) -> set[str]:
+    """Return references active in this project's schematic hierarchy."""
+    references: set[str] = set()
+    active_paths: dict[Path, set[str]] = {}
+    for path, instance_path in schematic_hierarchy_instances(project.sch_path):
+        active_paths.setdefault(path, set()).add(instance_path)
+    for path in schematic_hierarchy_files(project.sch_path):
+        parsed = parse_file(path)
+        if not parsed or not isinstance(parsed[0], list):
+            continue
+        sheet_paths = active_paths.get(path, set())
+        for symbol in children(parsed[0], "symbol"):
+            instance_refs = symbol_instance_references(symbol, project.name, sheet_paths)
+            if instance_refs:
+                references.update(instance_refs)
+            elif first_child(symbol, "instances") is None:
+                ref = symbol_reference(symbol)
+                if ref:
+                    references.add(ref)
+    return references
+
 
 def _embedded_symbol_definition(sch_root: list[Node], lib_id: str) -> list[Node] | None:
     lib_symbols = first_child(sch_root, "lib_symbols")
@@ -48,6 +208,8 @@ def _symbol_library_candidates(project_root: Path, library: str) -> list[Path]:
     for base in (
         project_root,
         project_root / "symbols",
+        project_root / "library" / library,
+        Path(__file__).resolve().parents[1] / "gen" / "data",
         *[Path(p) for p in (os.environ.get("KICAD_SYMBOL_DIR"), os.environ.get("KICAD10_SYMBOL_DIR")) if p],
         Path("/usr/share/kicad/symbols"),
         Path("/usr/local/share/kicad/symbols"),
@@ -72,7 +234,7 @@ def _load_symbol_definition(project_root: Path, lib_id: str) -> list[Node]:
         if not isinstance(root_node, list):
             continue
         for symbol in children(root_node, "symbol"):
-            if len(symbol) >= 2 and str(symbol[1]) == symbol_name:
+            if len(symbol) >= 2 and str(symbol[1]) in {symbol_name, lib_id}:
                 definition = copy.deepcopy(symbol)
                 definition[1] = q(lib_id)
                 return definition
@@ -109,6 +271,25 @@ def _remove_symbol_definition(sch_root: list[Node], lib_id: str) -> None:
         if len(symbol) >= 2 and str(symbol[1]) == lib_id:
             lib_symbols.remove(symbol)
             return
+
+
+
+
+def _definition_pin_numbers(definition: list[Node]) -> list[str]:
+    numbers: list[str] = []
+    for unit in children(definition, "symbol"):
+        unit_pins = children(unit, "pin")
+        if not unit_pins:
+            continue
+        for pin in unit_pins:
+            number_node = first_child(pin, "number")
+            if number_node is not None and len(number_node) > 1:
+                number = str(number_node[1])
+                if number not in numbers:
+                    numbers.append(number)
+        if numbers:
+            break
+    return numbers
 
 
 # Keys that must not be mirrored onto the pcb footprint node: "Footprint" is
@@ -726,36 +907,100 @@ class AddComponentCommand(BaseCommand):
         project = open_project(root)
         sch_root = parse_file(project.sch_path)[0]
         assert isinstance(sch_root, list)
-        if find_symbol(sch_root, self.ref) is not None:
-            raise CommandError(f"component {self.ref} already exists in the schematic")
+        if self.ref in _active_schematic_references(project):
+            raise CommandError(f"component {self.ref} already exists in the schematic hierarchy")
+        for footprint in pcb_footprints(project.pcb_path):
+            if footprint_reference(footprint) == self.ref:
+                raise CommandError(f"component {self.ref} already exists on the PCB")
         if _embedded_symbol_definition(sch_root, self.lib_id) is None:
             # Validate before mutating that the definition can actually be embedded.
             _load_symbol_definition(project.path, self.lib_id)
             added_lib_symbol = True
         else:
             added_lib_symbol = False
-        return {"ref": self.ref, "sch_uuid": None, "added_lib_symbol": added_lib_symbol}
+        inverse: dict[str, Any] = {"ref": self.ref, "sch_uuid": None, "added_lib_symbol": added_lib_symbol}
+        footprint_inverse = self._footprint_inverse(project.path)
+        inverse.update(footprint_inverse)
+        return inverse
 
-    def _symbol_node(self, uuid: str) -> list[Node]:
+    def _footprint_inverse(self, project_root: Path) -> dict[str, Any]:
+        if not self.footprint or (":" in self.footprint and not self.footprint.startswith("pcbai:")):
+            return {}
+        footprint_name = self.footprint.split(":")[-1]
+        source = Path(__file__).resolve().parents[1] / "gen" / "data" / "footprints" / f"{footprint_name}.kicad_mod"
+        table = project_root / "fp-lib-table"
+        entry = _fp_table_pcbai_entry(table)
+        target_dir = _project_local_footprint_dir(project_root, entry)
+        target = target_dir / source.name
+        if not target.exists() and not source.exists():
+            raise CommandError(f"footprint {self.footprint!r} is not present in the project or the vendored pcbai footprint library")
+        inverse: dict[str, Any] = {
+            "fp_table": _relative_project_path(project_root, table),
+            "fp_table_existed": table.exists(),
+            "added_fp_table_entry": entry is None,
+        }
+        if not target.exists():
+            inverse["added_footprint"] = _relative_project_path(project_root, target)
+            inverse["added_footprint_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+        return inverse
+
+    def _ensure_pcbai_footprint(self, project_root: Path) -> None:
+        if not self.inverse or not self.footprint or (":" in self.footprint and not self.footprint.startswith("pcbai:")):
+            return
+        footprint_name = self.footprint.split(":")[-1]
+        source = Path(__file__).resolve().parents[1] / "gen" / "data" / "footprints" / f"{footprint_name}.kicad_mod"
+        table = project_root / "fp-lib-table"
+        target_dir = _project_local_footprint_dir(project_root, _fp_table_pcbai_entry(table))
+        target = target_dir / source.name
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(source.read_bytes())
+        if self.inverse.get("added_fp_table_entry"):
+            _add_pcbai_table_entry(table)
+
+    def _symbol_node(self, uuid: str, definition: list[Node], project_name: str, root_uuid: str) -> list[Node]:
         node: list[Node] = [
             b("symbol"),
             [b("lib_id"), q(self.lib_id)],
             [b("at"), num(self.x), num(self.y), num(self.rotation)],
             [b("unit"), b("1")],
+            [b("body_style"), b("1")],
+            [b("exclude_from_sim"), b("no")],
             [b("in_bom"), b("yes")],
             [b("on_board"), b("yes")],
+            [b("in_pos_files"), b("yes")],
         ]
         if self.dnp:
             node.append([b("dnp"), b("yes")])
+        def property_node(name: str, value: str, y_offset: float, hide: bool = False) -> list[Node]:
+            property_node_out: list[Node] = [b("property"), q(name), q(value)]
+            if hide:
+                property_node_out.append([b("hide"), b("yes")])
+            property_node_out.extend([
+                [b("at"), num(self.x), num(self.y + y_offset), num(0)],
+                [b("effects"), [b("font"), [b("size"), num(1.27), num(1.27)]]],
+            ])
+            return property_node_out
+
         node.append([b("uuid"), q(uuid)])
-        node.append([b("property"), q("Reference"), q(self.ref), [b("at"), num(self.x), num(self.y - 2), num(0)]])
-        node.append([b("property"), q("Value"), q(self.value), [b("at"), num(self.x), num(self.y + 2), num(0)]])
+        node.append(property_node("Reference", self.ref, -2.0))
+        node.append(property_node("Value", self.value, 2.0))
+        hidden_index = 4.0
         if self.footprint:
-            node.append([b("property"), q("Footprint"), q(self.footprint), [b("at"), num(self.x), num(self.y + 4), num(0)]])
+            node.append(property_node("Footprint", self.footprint, hidden_index, hide=True))
+            hidden_index += 2.0
         if self.lcsc:
-            node.append([b("property"), q("LCSC"), q(self.lcsc)])
+            node.append(property_node("LCSC", self.lcsc, hidden_index, hide=True))
+            hidden_index += 2.0
         for key, value in self.fields.items():
-            node.append([b("property"), q(key), q(value)])
+            node.append(property_node(key, value, hidden_index, hide=True))
+            hidden_index += 2.0
+        for pin_number in _definition_pin_numbers(definition):
+            node.append([b("pin"), q(pin_number), [b("uuid"), q(new_uuid())]])
+        node.append([
+            b("instances"),
+            [b("project"), q(project_name), [b("path"), q(f"/{root_uuid}"), [b("reference"), q(self.ref)], [b("unit"), b("1")]]],
+        ])
         return node
 
     def apply(self, root: Path) -> None:
@@ -767,6 +1012,7 @@ class AddComponentCommand(BaseCommand):
         assert isinstance(sch_root, list)
         if find_symbol(sch_root, self.ref) is not None:
             raise CommandError(f"component {self.ref} already exists in the schematic")
+        self._ensure_pcbai_footprint(project.path)
         added_lib_symbol = _ensure_symbol_definition(project.path, sch_root, self.lib_id)
         if "added_lib_symbol" not in self.inverse:
             self.inverse["added_lib_symbol"] = added_lib_symbol
@@ -774,13 +1020,39 @@ class AddComponentCommand(BaseCommand):
         self.inverse["sch_uuid"] = uuid
         sheet_instances = first_child(sch_root, "sheet_instances")
         index = sch_root.index(sheet_instances) if sheet_instances is not None else len(sch_root)
-        insert_at(sch_root, index, self._symbol_node(uuid))
+        definition = _embedded_symbol_definition(sch_root, self.lib_id)
+        if definition is None:
+            raise CommandError(f"symbol definition for {self.lib_id!r} was not embedded in the schematic")
+        root_uuid_node = first_child(sch_root, "uuid")
+        root_uuid = str(root_uuid_node[1]) if root_uuid_node is not None and len(root_uuid_node) > 1 else new_uuid()
+        insert_at(sch_root, index, self._symbol_node(uuid, definition, project.name, root_uuid))
         write_file(project.sch_path, parsed)
 
     def apply_inverse(self, root: Path) -> None:
         if self.inverse is None or not self.inverse.get("sch_uuid"):
             raise CommandError("command has no recorded inverse")
         project = open_project(root)
+
+        footprint_path: Path | None = None
+        if self.inverse.get("added_footprint"):
+            footprint_path = _inverse_path(project.path, self.inverse["added_footprint"])
+            expected_hash = str(self.inverse.get("added_footprint_sha256") or "")
+            if footprint_path.exists() and hashlib.sha256(footprint_path.read_bytes()).hexdigest() != expected_hash:
+                raise CommandError(f"cannot undo add_component: footprint file changed after insertion: {footprint_path}")
+
+        table_path: Path | None = None
+        table_root: list[Node] | None = None
+        table_entry: list[Node] | None = None
+        if self.inverse.get("added_fp_table_entry") and self.inverse.get("fp_table"):
+            table_path = _inverse_path(project.path, self.inverse["fp_table"])
+            if table_path.exists():
+                parsed_table = parse_file(table_path)
+                if parsed_table and isinstance(parsed_table[0], list):
+                    table_root = parsed_table[0]
+                    table_entry = _fp_table_pcbai_entry(table_path)
+                    if table_entry is not None and not _canonical_pcbai_entry(table_entry):
+                        raise CommandError(f"cannot undo add_component: pcbai footprint library entry changed after insertion: {table_path}")
+
         parsed = parse_file(project.sch_path)
         sch_root = parsed[0]
         assert isinstance(sch_root, list)
@@ -789,6 +1061,16 @@ class AddComponentCommand(BaseCommand):
         if self.inverse.get("added_lib_symbol"):
             _remove_symbol_definition(sch_root, self.lib_id)
         write_file(project.sch_path, parsed)
+
+        if footprint_path is not None:
+            footprint_path.unlink(missing_ok=True)
+        if table_path is not None and table_root is not None and table_entry is not None:
+            table_root.remove(table_entry)
+            remaining_libs = list(children(table_root, "lib"))
+            if not remaining_libs and not self.inverse.get("fp_table_existed"):
+                table_path.unlink(missing_ok=True)
+            else:
+                write_file(table_path, [table_root])
 
     @classmethod
     def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> AddComponentCommand:
