@@ -209,10 +209,15 @@ def part_from_api(row: dict[str, Any], fallback_lcsc: str = "") -> Part:
         if price is None:
             continue
         try:
+            raw_end = next((p[key] for key in ("endQuantity", "endQty", "end_quantity") if p.get(key) is not None), None)
+            end_qty = int(raw_end) if raw_end is not None else None
+            if end_qty is not None and end_qty < 0:
+                end_qty = None
             tiers.append(
                 PriceTier(
                     qty=int(p.get("qty", p.get("quantity", p.get("startQuantity", p.get("startNumber", 1))))),
                     usd=float(price),
+                    end_qty=end_qty,
                 )
             )
         except (TypeError, ValueError):

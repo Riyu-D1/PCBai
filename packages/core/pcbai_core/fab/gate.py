@@ -236,12 +236,16 @@ def _price_for_qty(part: Part, qty: int) -> float | None:
     tiers = sorted(part.price_tiers, key=lambda tier: tier.qty)
     unit = None
     for tier in tiers:
-        if qty >= tier.qty:
-            unit = tier.usd
-        else:
+        if qty < tier.qty:
             break
+        if tier.end_qty is not None and qty > tier.end_qty:
+            continue
+        unit = tier.usd
     if unit is None:
-        unit = tiers[0].usd
+        if qty < tiers[0].qty:
+            unit = tiers[0].usd
+        else:
+            return None
     return round(unit * qty, 6)
 
 

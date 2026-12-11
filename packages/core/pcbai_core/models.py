@@ -96,6 +96,7 @@ class LibraryType(str, Enum):
 class PriceTier(PCBaiModel):
     qty: int
     usd: float
+    end_qty: int | None = None
 
 
 class PartSource(PCBaiModel):
