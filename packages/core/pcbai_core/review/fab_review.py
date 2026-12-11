@@ -93,7 +93,6 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
     clause = tail[:clause_end].lower()
     violation = re.compile(
         r"\btoo\s+small\b"
-        r"|\bviolation\b"
         r"|\bbelow\b(?=\s+(?:the\b|our\b|their\b|a\b|an\b|process\b|minimum\b|\d))"
         r"|\bless\s+than\b"
         r"|\bsmaller\s+than\b"
@@ -101,9 +100,14 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
         r"|\bonly\b(?=\s+(?:about\s+|approximately\s+)?\d)",
         re.I,
     )
+    if re.match(r"^\s*(?:(?:is|has)\s+)?(?:a\s+)?violation\b", clause, re.I):
+        return True
+
     for match in violation.finditer(clause):
-        prefix = clause[max(0, match.start() - 16) : match.start()]
-        if re.search(r"\b(?:not|no)\s+(?:\w+\s+){0,2}$", prefix):
+        prefix = clause[max(0, match.start() - 32) : match.start()]
+        if re.search(r"\bnot\s+(?:much|far|significantly)\W*$", prefix):
+            return True
+        if re.search(r"\b(?:not|no)\b[\s\"'“”‘’]*(?:\w+[\s\"'“”‘’]*){0,2}$", prefix):
             continue
         return True
     return False

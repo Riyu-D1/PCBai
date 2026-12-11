@@ -647,6 +647,21 @@ def test_requirement_not_to_fall_below_minimum_is_not_an_error():
     assert "minimum-trace" not in [finding.rule for finding in findings]
 
 
+def test_not_much_below_minimum_is_still_a_trace_violation():
+    findings = parse_fab_review("Trace width is not much below the minimum.")
+    assert "minimum-trace" in [finding.rule for finding in findings]
+
+
+def test_unrelated_or_avoidance_violation_is_not_a_trace_error():
+    assert "minimum-trace" not in [finding.rule for finding in parse_fab_review("Trace width is compliant, but clearance violation was found.")]
+    assert "minimum-trace" not in [finding.rule for finding in parse_fab_review("Keep trace width above minimum to avoid violation.")]
+
+
+def test_quoted_trace_width_denial_is_not_a_violation():
+    findings = parse_fab_review("Trace width is not “below the minimum”.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+
+
 def test_real_public_fab_review_cases_parse_expected_rules():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")
