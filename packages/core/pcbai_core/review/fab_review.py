@@ -15,7 +15,7 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
         "Check drill-to-copper annular ring against the quoted process.",
     ),
     (
-        re.compile(r"\bmin(?:imum)?\s+(?:trace|track)\b", re.I),
+        re.compile(r"\bmin(?:imum)?\s+(?:trace|track)\b|\b(?:trace|track)\s+width\b", re.I),
         Severity.error,
         "minimum-trace",
         "Measure narrow copper features and compare with the quoted process.",
@@ -31,6 +31,12 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
         Severity.warning,
         "drill-hole",
         "Check drill sizes, plating, and hole-to-copper clearance.",
+    ),
+    (
+        re.compile(r"\bexposed copper\b|\bsolder bridging\b|\bHASL\b|\bENIG\b", re.I),
+        Severity.warning,
+        "surface-finish-bridging",
+        "Review fine-pitch exposed copper, surface finish, and solder-bridging risk before accepting any finish change or surcharge.",
     ),
     (
         re.compile(r"\bsolder ?mask\b", re.I),
@@ -53,28 +59,34 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
 ]
 
 
-def parse_fab_review(text: str) -> list[FabReviewFinding]:
-    """Extract deterministic findings; never infer dimensions not present in text."""
+def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabReviewFinding]:
+    """Extract deterministic findings; never infer dimensions not present in text.
+
+    When ``pcb_path`` is supplied, relevant deterministic board DFM observations are
+    attached as evidence. Those observations are measurements/heuristics against
+    public rules, not proof that the fab message is correct.
+    """
     findings: list[FabReviewFinding] = []
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
     for sentence in sentences:
-        matched = False
+        matched_rules: set[str] = set()
         for pattern, severity, rule, action in _PATTERNS:
-            if pattern.search(sentence):
-                refs = _extract_refs(sentence)
-                findings.append(
-                    FabReviewFinding(
-                        ref=refs[0] if refs else None,
-                        refs=refs,
-                        severity=severity,
-                        message=sentence,
-                        evidence=[Evidence(kind="fab-review-rule", uri_or_text=rule)],
-                        proposed_action=action,
-                    )
+            if rule in matched_rules or not pattern.search(sentence):
+                continue
+            refs = _extract_refs(sentence)
+            findings.append(
+                FabReviewFinding(
+                    ref=refs[0] if refs else None,
+                    refs=refs,
+                    severity=severity,
+                    rule=rule,
+                    message=sentence,
+                    evidence=[Evidence(kind="fab-review-rule", uri_or_text=rule)],
+                    proposed_action=action,
                 )
-                matched = True
-                break
-        if not matched and re.search(r"\bR\d+\b|\bC\d+\b|\bU\d+\b", sentence):
+            )
+            matched_rules.add(rule)
+        if not matched_rules and re.search(r"\bR\d+\b|\bC\d+\b|\bU\d+\b", sentence):
             findings.append(
                 FabReviewFinding(
                     ref=(refs := _extract_refs(sentence))[0] if refs else None,
@@ -84,11 +96,38 @@ def parse_fab_review(text: str) -> list[FabReviewFinding]:
                     proposed_action="Inspect the cited reference in the PCB and fabrication files.",
                 )
             )
+    if pcb_path is not None:
+        _attach_board_dfm_evidence(findings, Path(pcb_path))
     return findings
 
 
-def parse_fab_review_file(path: str | Path) -> list[FabReviewFinding]:
-    return parse_fab_review(Path(path).read_text(encoding="utf-8"))
+def _attach_board_dfm_evidence(findings: list[FabReviewFinding], pcb_path: Path) -> None:
+    if not findings or not pcb_path.exists():
+        return
+    from pcbai_core.validators.dfm import check_dfm
+
+    dfm_findings = check_dfm(pcb_path)
+    if not dfm_findings:
+        return
+    relevant = {
+        "annular-ring": {"dfm_small_annular_ring"},
+        "minimum-trace": {"dfm_min_track_width"},
+        "spacing-clearance": {"dfm_min_clearance"},
+        "drill-hole": {"dfm_small_drill"},
+    }
+    for finding in findings:
+        wanted = relevant.get(finding.rule or "")
+        if not wanted:
+            continue
+        for dfm in dfm_findings:
+            if dfm.rule in wanted:
+                finding.evidence.append(
+                    Evidence(kind="board-dfm", uri_or_text=f"{dfm.rule}: {dfm.message}")
+                )
+
+
+def parse_fab_review_file(path: str | Path, pcb_path: str | Path | None = None) -> list[FabReviewFinding]:
+    return parse_fab_review(Path(path).read_text(encoding="utf-8"), pcb_path=pcb_path)
 
 
 def generate_draft_reply(findings: list[FabReviewFinding]) -> str:

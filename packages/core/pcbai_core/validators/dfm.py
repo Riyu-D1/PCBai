@@ -173,7 +173,8 @@ def check_dfm(pcb_path: Path, graph: DesignGraph | None = None) -> list[Finding]
                         )
                     )
             size = first_child(pad, "size")
-            if size is not None and drill is not None and len(drill) >= 2 and len(size) >= 2:
+            ptype = str(pad[2]) if len(pad) > 2 else ""
+            if ptype != "np_thru_hole" and size is not None and drill is not None and len(drill) >= 2 and len(size) >= 2:
                 d = _float(str(drill[1]))
                 sx = _float(str(size[1]))
                 if d is not None and sx is not None and d > 0 and sx > 0:

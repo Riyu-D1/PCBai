@@ -45,7 +45,7 @@ The project outputs below were actually run on 2026-12-09 on a temporary KiCad t
 | `pcbai generate SPEC.yaml --out DIR [--route]` | Generates a real KiCad project as one undoable command batch. |
 | `pcbai route PATH [--router auto|tscircuit|freerouting]` | Routes a stored generated spec, writes copper, refills zones, and journals one undoable command. `auto` tries tscircuit first, then external Freerouting when installed. |
 | `pcbai pinmap PATH [--mcu-ref REF] [--output-dir DIR]` | Writes `pinmap.json`, `pins.h`, and `BOARD.md`. |
-| `pcbai fab-review PATH --message FILE [--output MD]` | Deterministically parses fab feedback and writes a draft reply. |
+| `pcbai fab-review PATH --message FILE [--output MD]` | Deterministically parses fab feedback, attaches relevant board-DFM evidence, and writes a draft reply. |
 | `pcbai library import-lcsc LCSC [--output-dir DIR]` | Runs external `easyeda2kicad` and journals the imported symbol/footprint/model files as one undoable command. |
 | `pcbai undo PATH [N]` | Replays up to `N` inverse journal entries; errors when none exist or no inverse exists. |
 | `pcbai journal PATH` | Reads `.pcbai/journal.jsonl`. |
@@ -536,7 +536,7 @@ For a message file containing `R1 annular ring is too small.`, actual command:
 pcbai fab-review /tmp/pcbai-evidence/demo --message /tmp/pcbai-evidence/demo/fab-message.txt --json
 ```
 
-returned one error finding for `R1` with rule evidence `annular-ring` and wrote `build/pcbai/fab-review/draft-reply.md`. The reply text explicitly says a human must review it before sending.
+returned one error finding for `R1` with rule evidence `annular-ring` and wrote `build/pcbai/fab-review/draft-reply.md`. The reply text explicitly says a human must review it before sending. Parser regression coverage uses short attributed public JLCPCB review/rejection quotations in `tests/fixtures/fab-review/real-public-cases.json`; those quotations are test fixtures only, not fab rules or supplier data. When the project board is available, relevant deterministic board-DFM observations are attached as advisory evidence, never as proof that the fab message is correct.
 
 ## End-to-end smoke
 

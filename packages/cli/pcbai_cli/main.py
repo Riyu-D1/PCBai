@@ -901,7 +901,7 @@ def fab_review(path: Path = PathArg, message: Path = typer.Option(..., "--messag
     """Parse fabrication feedback and write a draft reply for human review."""
 
     def work() -> dict[str, Any]:
-        findings = parse_fab_review_file(message)
+        findings = parse_fab_review_file(message, pcb_path=open_project(path).pcb_path)
         target = output or artifact_dir(path, "fab-review") / "draft-reply.md"
         reply = write_draft_reply(findings, target)
         return {"findings": findings, "draft_reply": reply, "message": message}

@@ -524,6 +524,34 @@ def test_fab_review_parser_and_reply_are_deterministic():
     assert "reviewed by a human" in reply
 
 
+def test_dfm_does_not_require_annular_ring_on_npth():
+    from pcbai_core.validators.dfm import check_dfm
+
+    pcb = Path(__file__).parents[2] / "examples/fast-test/fast-test.kicad_pcb"
+    findings = check_dfm(pcb)
+    assert not any(finding.rule == "dfm_small_annular_ring" for finding in findings)
+
+
+def test_real_public_fab_review_cases_parse_expected_rules():
+    fixture = json.loads(
+        (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")
+    )
+    assert len(fixture["cases"]) >= 4
+    for case in fixture["cases"]:
+        rules = [finding.rule for finding in parse_fab_review(case["text"])]
+        for expected in case["expected_rules"]:
+            assert expected in rules, (case["id"], rules)
+
+
+def test_fab_review_attaches_relevant_board_dfm_evidence(tmp_path):
+    source = Path(__file__).parents[2] / "examples/fast-test/fast-test.kicad_pcb"
+    pcb = tmp_path / "board.kicad_pcb"
+    pcb.write_text(source.read_text(encoding="utf-8").replace("np_thru_hole", "thru_hole", 1), encoding="utf-8")
+    findings = parse_fab_review("The annular ring is too small.", pcb_path=pcb)
+    assert findings[0].rule == "annular-ring"
+    assert any(evidence.kind == "board-dfm" and "dfm_small_annular_ring" in evidence.uri_or_text for evidence in findings[0].evidence)
+
+
 @pytest.mark.integration
 def test_export_orchestration_real_kicad_cli_blank_pcb(tmp_path):
     import shutil
