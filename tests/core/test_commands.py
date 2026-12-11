@@ -1,7 +1,9 @@
 """Command apply/invert, journal, and undo tests."""
 
 import json
+import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,24 @@ from pcbai_core.commands import (
 )
 from pcbai_core.commands.journal import JournalError, journal_path
 from pcbai_core.kicad.project import open_project, pcb_footprints, position
+
+
+def _use_fake_home(monkeypatch: pytest.MonkeyPatch, fake_home: Path) -> None:
+    if os.name == "nt":
+        monkeypatch.setenv("USERPROFILE", str(fake_home))
+        monkeypatch.setenv("APPDATA", str(fake_home / "AppData" / "Roaming"))
+    else:
+        monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("KICAD_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+
+
+def _default_kicad_config_root(fake_home: Path) -> Path:
+    if os.name == "nt":
+        return fake_home / "AppData" / "Roaming" / "kicad"
+    if sys.platform == "darwin":
+        return fake_home / "Library" / "Preferences" / "kicad"
+    return fake_home / ".config" / "kicad"
 
 
 def test_apply_through_standalone_link_journals_in_target_project(tmp_path: Path) -> None:
@@ -684,10 +704,10 @@ def test_add_component_refuses_undefined_path_variable_before_mutating(project_d
 
 def test_add_component_resolves_kicad_configured_path_variable(project_dir, monkeypatch, tmp_path):
     fake_home = tmp_path / "home"
-    config = fake_home / ".config" / "kicad" / "10.0" / "kicad_common.json"
+    config = _default_kicad_config_root(fake_home) / "10.0" / "kicad_common.json"
     config.parent.mkdir(parents=True)
     config.write_text(json.dumps({"environment": {"vars": {"PCBAI_CONFIG_FP_ROOT": str(project_dir)}}}), encoding="utf-8")
-    monkeypatch.setenv("HOME", str(fake_home))
+    _use_fake_home(monkeypatch, fake_home)
     monkeypatch.delenv("PCBAI_CONFIG_FP_ROOT", raising=False)
     table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_CONFIG_FP_ROOT}/custom.pretty") (options "") (descr "Configured variable")))\n'
     (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
@@ -699,11 +719,10 @@ def test_add_component_resolves_kicad_configured_path_variable(project_dir, monk
 def test_add_component_prefers_newest_kicad_configured_path_variable(project_dir, monkeypatch, tmp_path):
     fake_home = tmp_path / "home"
     for version, value in [("9.0", str(tmp_path / "wrong")), ("10.0", str(project_dir))]:
-        config = fake_home / ".config" / "kicad" / version / "kicad_common.json"
+        config = _default_kicad_config_root(fake_home) / version / "kicad_common.json"
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"environment": {"vars": {"PCBAI_CONFIG_FP_ROOT": value}}}), encoding="utf-8")
-    monkeypatch.setenv("HOME", str(fake_home))
-    monkeypatch.delenv("KICAD_CONFIG_HOME", raising=False)
+    _use_fake_home(monkeypatch, fake_home)
     monkeypatch.delenv("PCBAI_CONFIG_FP_ROOT", raising=False)
     table_text = '(fp_lib_table (version 7) (lib (name "pcbai") (type "KiCad") (uri "${PCBAI_CONFIG_FP_ROOT}/custom.pretty") (options "") (descr "Configured variable")))\n'
     (project_dir / "fp-lib-table").write_text(table_text, encoding="utf-8")
