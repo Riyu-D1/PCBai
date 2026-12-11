@@ -668,6 +668,16 @@ def test_trace_width_copula_violation_allows_reference_location():
     assert trace.refs == ["U1"]
 
 
+def test_trace_width_reference_labels_and_comma_lists_are_preserved():
+    findings = parse_fab_review("U1: trace width is below the minimum.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    assert trace.refs == ["U1"]
+
+    findings = parse_fab_review("Trace width at U1, U2 is below the minimum.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    assert trace.refs == ["U1", "U2"]
+
+
 def test_unacceptable_measured_trace_width_is_a_violation():
     findings = parse_fab_review("Trace width is not acceptable at only 0.08 mm.")
     assert "minimum-trace" in [finding.rule for finding in findings]

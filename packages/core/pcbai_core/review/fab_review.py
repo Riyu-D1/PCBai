@@ -292,6 +292,12 @@ def _refs_in_group_clause(sentence: str, left: int, right: int, group_start: int
     clause_left = 0
     clause_right = len(sentence)
     for separator in re.finditer(r"[:,;]", sentence):
+        if separator.group() == ":" and re.search(r"\b[RUCLDJQTPF]\d+[A-Z]?\s*$", sentence[: separator.start()], re.I):
+            continue
+        if separator.group() == "," and re.match(
+            r"\s*(?:and\s+)?[RUCLDJQTPF]\d+[A-Z]?\b", sentence[separator.end() :], re.I
+        ):
+            continue
         if separator.end() <= group_start:
             clause_left = separator.end()
         elif separator.start() >= group_end:
