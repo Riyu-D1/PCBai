@@ -1,5 +1,6 @@
 """Schematic-to-PCB synchronization and generalized rerouting tests."""
 
+import copy
 import shutil
 from pathlib import Path
 
@@ -16,10 +17,13 @@ from pcbai_core.diff import schematic_netlist_pinsets
 from pcbai_core.gen import generate
 from pcbai_core.graph.build import load_graph
 from pcbai_core.kicad.project import footprint_reference, open_project, pcb_footprints, position
-from pcbai_core.kicad.sexpr import SAtom, children, first_child, parse_file, write_file
+from pcbai_core.kicad.sexpr import SAtom, child_value, children, first_child, parse_file, write_file
 from pcbai_core.models import DesignGraph, Net, Pin
 from pcbai_core.pcb_sync import (
+    PcbSyncResult,
+    _apply_net_number_renames,
     _sheet_link_for_footprint,
+    _update_existing_footprint_links,
     compute_safe_net_renames,
     pin_net_assignments,
     resolve_pcb_assignments,
@@ -80,6 +84,14 @@ def test_compute_net_renames_supports_simultaneous_anonymous_swap() -> None:
     renames = compute_safe_net_renames(graph, assignments, {"R1": "R2", "R2": "R1"})
 
     assert renames == {"Net-(R1-1)": "Net-(R2-1)", "Net-(R2-1)": "Net-(R1-1)"}
+
+
+def test_net_number_renames_preserve_ids_during_simultaneous_swap() -> None:
+    numbers = {"Net-(R1-1)": 5, "Net-(R2-1)": 6, "GND": 1}
+
+    _apply_net_number_renames(numbers, {"Net-(R1-1)": "Net-(R2-1)", "Net-(R2-1)": "Net-(R1-1)"})
+
+    assert numbers == {"Net-(R1-1)": 6, "Net-(R2-1)": 5, "GND": 1}
 
 
 def test_resolve_assignments_preserves_meaningful_generated_net_names() -> None:
@@ -839,6 +851,55 @@ def test_deleted_reused_sheet_instance_does_not_inherit_surviving_link() -> None
     ]
 
     assert _sheet_link_for_footprint(deleted_fp, reference_links) is None
+
+
+def test_reused_reference_does_not_duplicate_survivor_link() -> None:
+    surviving_link = ("/sheet-two/shared-symbol", "channel.kicad_sch", "/channel-two/")
+    reference_links = {"R101": surviving_link}
+    survivor_fp = [
+        "footprint",
+        "pcbai:R",
+        ["path", SAtom("/sheet-two/shared-symbol", quoted=True)],
+        ["property", "Reference", "R102"],
+    ]
+    deleted_fp = [
+        "footprint",
+        "pcbai:R",
+        ["path", SAtom("/sheet-one/shared-symbol", quoted=True)],
+        ["property", "Reference", "R101"],
+    ]
+    stale = _update_existing_footprint_links([survivor_fp, deleted_fp], reference_links, PcbSyncResult())
+
+    assert stale == {id(deleted_fp)}
+    assert footprint_reference(survivor_fp) == "R101"
+    assert child_value(survivor_fp, "path") == surviving_link[0]
+    assert footprint_reference(deleted_fp) == "R101"
+    assert child_value(deleted_fp, "path") == "/sheet-one/shared-symbol"
+
+
+def test_stale_duplicate_footprint_does_not_capture_active_reference(tmp_path: Path) -> None:
+    project = copy_fast_test(tmp_path)
+    opened = open_project(project)
+    sync_project_pcb(opened, schematic_netlist_pinsets(opened.sch_path))
+    parsed = parse_file(opened.pcb_path)
+    root = parsed[0]
+    footprints = [node for node in root if isinstance(node, list) and node and node[0] == "footprint"]
+    original = next(fp for fp in footprints if footprint_reference(fp) == "R1")
+    stale = copy.deepcopy(original)
+    path_node = first_child(stale, "path")
+    assert path_node is not None
+    path_node[1] = SAtom("/deleted-sheet-symbol", quoted=True)
+    insert_at = next(index for index, node in enumerate(root) if node is original)
+    root.insert(insert_at, stale)
+    write_file(opened.pcb_path, parsed)
+
+    sync_project_pcb(open_project(project), schematic_netlist_pinsets(opened.sch_path))
+
+    synced_root = parse_file(opened.pcb_path)[0]
+    synced = [node for node in synced_root if isinstance(node, list) and node and node[0] == "footprint" and footprint_reference(node) == "R1"]
+    assert len(synced) == 2
+    assert sum(1 for fp in synced if child_value(fp, "path") == "/deleted-sheet-symbol") == 1
+    assert sum(1 for fp in synced if child_value(fp, "path") != "/deleted-sheet-symbol") == 1
 
 
 def test_link_correction_does_not_depend_on_component_map(tmp_path: Path, monkeypatch) -> None:

@@ -293,6 +293,15 @@ def _rename_net_nodes(node: list[Node], renames: dict[str, str], numbers: dict[s
     return changed
 
 
+def _apply_net_number_renames(numbers: dict[str, int], renames: dict[str, str]) -> None:
+    original = dict(numbers)
+    for old_name in renames:
+        numbers.pop(old_name, None)
+    for old_name, new_name in renames.items():
+        if old_name in original:
+            numbers[new_name] = original[old_name]
+
+
 def normalize_legacy_copper_net_nodes(root_node: list[Node], numbers: dict[str, int]) -> None:
     """Convert router-written string net nodes on legacy boards to numeric copper references."""
     for node in root_node:
@@ -794,7 +803,14 @@ def _update_existing_footprint_links(
     footprints: list[list[Node]],
     reference_links: dict[str, tuple[str, str, str]],
     result: PcbSyncResult,
-) -> None:
+) -> set[int]:
+    claimed_refs = set()
+    for fp in footprints:
+        exact = _exact_reference_link_for_footprint(fp, reference_links)
+        if exact is not None:
+            claimed_refs.add(exact[0])
+
+    stale_footprints: set[int] = set()
     for fp in footprints:
         exact = _exact_reference_link_for_footprint(fp, reference_links)
         sheet_link: tuple[str, str, str] | None
@@ -803,7 +819,12 @@ def _update_existing_footprint_links(
             if schematic_ref != footprint_reference(fp) and _set_footprint_property(fp, "Reference", schematic_ref):
                 result.updated_properties += 1
         else:
-            sheet_link = reference_links.get(footprint_reference(fp))
+            board_ref = footprint_reference(fp)
+            sheet_link = reference_links.get(board_ref) if board_ref not in claimed_refs else None
+            if sheet_link is None:
+                existing_path = child_value(fp, "path")
+                if existing_path and existing_path != "/":
+                    stale_footprints.add(id(fp))
         if sheet_link is None:
             continue
         changed_link = False
@@ -811,6 +832,24 @@ def _update_existing_footprint_links(
             changed_link = _set_quoted_child_value(fp, node_name, value) or changed_link
         if changed_link:
             result.updated_links += 1
+    return stale_footprints
+
+
+def _find_existing_footprint(
+    footprints: list[list[Node]],
+    ref: str,
+    reference_links: dict[str, tuple[str, str, str]],
+    stale_footprints: set[int],
+) -> list[Node] | None:
+    link = reference_links.get(ref)
+    if link is not None:
+        for fp in footprints:
+            if id(fp) not in stale_footprints and child_value(fp, "path") == link[0]:
+                return fp
+    for fp in footprints:
+        if id(fp) not in stale_footprints and footprint_reference(fp) == ref:
+            return fp
+    return None
 
 
 def sync_project_pcb(
@@ -849,22 +888,20 @@ def sync_project_pcb(
     net_numbers = _legacy_net_numbers(root_node) if legacy else {}
     if renames:
         _rename_net_nodes(root_node, renames, net_numbers)
-        for old_name, new_name in renames.items():
-            if old_name in net_numbers:
-                net_numbers[new_name] = net_numbers.pop(old_name)
+        _apply_net_number_renames(net_numbers, renames)
     result = PcbSyncResult(renamed_nets=dict(renames), input_bytes=source_bytes)
 
     # Validate insertions before mutating the file so an unsupported library
     # cannot leave a partially synchronized board behind.
-    _update_existing_footprint_links(existing_nodes, reference_links, result)
-    existing_refs = {footprint_reference(fp) for fp in existing_nodes}
+    stale_footprints = _update_existing_footprint_links(existing_nodes, reference_links, result)
+    existing_refs = {footprint_reference(fp) for fp in existing_nodes if id(fp) not in stale_footprints}
     missing: list[tuple[str, str, str, dict[str, str], bool, FootprintInfo]] = []
     replacements: list[tuple[list[Node], str, str, str, dict[str, str], bool, FootprintInfo, float, float, float, str]] = []
     for ref, comp in sorted(schematic_components.items()):
         if ref.startswith("#") or not comp.in_pos:
             continue
         footprint_name_value = comp.schematic_footprint or comp.footprint
-        existing_fp = next((fp for fp in existing_nodes if footprint_reference(fp) == ref), None)
+        existing_fp = _find_existing_footprint(existing_nodes, ref, reference_links, stale_footprints)
         if existing_fp is not None and footprint_name_value and footprint_name(existing_fp) != footprint_name_value:
             info = load_project_footprint(project, footprint_name_value)
             center_x, center_y, rotation, side = _existing_footprint_center(existing_fp)
@@ -886,7 +923,7 @@ def sync_project_pcb(
     replacement_refs = {item[1] for item in replacements}
     for fp in pcb_footprints_from_root(root_node):
         ref = footprint_reference(fp)
-        if not ref or ref in replacement_refs:
+        if not ref or ref in replacement_refs or id(fp) in stale_footprints:
             continue
         existing_comp = schematic_components.get(ref)
         if existing_comp is None:
