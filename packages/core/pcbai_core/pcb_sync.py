@@ -216,7 +216,11 @@ def _top_level_net_nodes(root_node: list[Node], numbers: dict[str, int]) -> None
 
 
 
-def compute_safe_net_renames(graph: DesignGraph, assignments: dict[tuple[str, str], str]) -> dict[str, str]:
+def compute_safe_net_renames(
+    graph: DesignGraph,
+    assignments: dict[tuple[str, str], str],
+    reference_renames: dict[str, str] | None = None,
+) -> dict[str, str]:
     """Conservative old-board-net to authoritative-net rename map.
 
     A rename is applied to copper only when the whole existing board net moves
@@ -227,14 +231,15 @@ def compute_safe_net_renames(graph: DesignGraph, assignments: dict[tuple[str, st
     for pin, new_name in assignments.items():
         pins_by_new.setdefault(new_name, set()).add(pin)
     candidates: dict[str, str] = {}
+    renames_for_pins = reference_renames or {}
     for old_name, net in graph.nets.items():
-        old_pins = {(pin.component_ref, pin.number) for pin in net.pins}
+        old_pins = {(renames_for_pins.get(pin.component_ref, pin.component_ref), pin.number) for pin in net.pins}
         targets = {assignments.get(pin) for pin in old_pins}
         targets.discard(None)
         if len(targets) != 1:
             continue
         target_name = next(iter(targets))
-        if target_name is None or target_name == old_name or target_name in graph.nets:
+        if target_name is None or target_name == old_name:
             continue
         if old_pins and old_pins <= pins_by_new.get(target_name, set()):
             candidates[old_name] = target_name
@@ -243,7 +248,23 @@ def compute_safe_net_renames(graph: DesignGraph, assignments: dict[tuple[str, st
         target_counts[target_name] = target_counts.get(target_name, 0) + 1
     # Merging two existing copper nets needs a real net-table merge, not two
     # independent renames to the same name. Leave that case for DRC/user review.
-    return {old_name: target_name for old_name, target_name in candidates.items() if target_counts[target_name] == 1}
+    candidates = {old_name: target_name for old_name, target_name in candidates.items() if target_counts[target_name] == 1}
+
+    def reaches_safe_target(start: str) -> bool:
+        seen = {start}
+        current = start
+        while True:
+            target = candidates.get(current)
+            if target is None:
+                return False
+            if target not in graph.nets:
+                return True
+            if target in seen:
+                return True
+            seen.add(target)
+            current = target
+
+    return {old_name: target_name for old_name, target_name in candidates.items() if reaches_safe_target(old_name)}
 
 
 def _rename_net_nodes(node: list[Node], renames: dict[str, str], numbers: dict[str, int] | None = None) -> int:
@@ -823,7 +844,7 @@ def sync_project_pcb(
     reference_renames = _reference_renames_for_footprints(existing_nodes, reference_links)
     assignments = resolved_assignments or resolve_pcb_assignments(schematic_nets, graph, reference_renames)
     default_sheet_link = ("/", project.sch_path.name, "/")
-    renames = compute_safe_net_renames(graph, assignments)
+    renames = compute_safe_net_renames(graph, assignments, reference_renames)
     legacy = _board_version(root_node) < 20260206
     net_numbers = _legacy_net_numbers(root_node) if legacy else {}
     if renames:
