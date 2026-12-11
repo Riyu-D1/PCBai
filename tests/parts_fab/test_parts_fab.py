@@ -242,6 +242,14 @@ def test_gate_signoff_requires_ready_state_and_invalidation(tmp_path):
     assert bad.status == GateStatus.blocked
 
 
+def test_jlc_client_repr_redacts_credentials():
+    client = JlcOpenApiClient("secret-app", "secret-access", "secret-signing-key")
+    text = repr(client)
+    assert "secret-app" not in text
+    assert "secret-access" not in text
+    assert "secret-signing-key" not in text
+
+
 def test_jlc_client_recorded_fixture_transport_only():
     calls = []
 

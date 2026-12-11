@@ -28,7 +28,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -87,9 +87,9 @@ def new_nonce() -> str:
 
 @dataclass
 class JlcOpenApiClient:
-    app_id: str
-    access_key: str
-    secret_key: str
+    app_id: str = field(repr=False)
+    access_key: str = field(repr=False)
+    secret_key: str = field(repr=False)
     base_url: str = "https://open.jlcpcb.com"
     detail_path: str = "/overseas/openapi/component/getComponentDetailByCode"
     transport: Transport | None = None
