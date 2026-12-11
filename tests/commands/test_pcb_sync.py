@@ -190,6 +190,50 @@ def test_sync_replaces_footprint_when_schematic_footprint_changes(project_dir: P
     assert pad_net(fp, "1") == "GND"
 
 
+def test_sync_replaces_bottom_footprint_with_bottom_copper(project_dir: Path) -> None:
+    sch = open_project(project_dir).sch_path
+    sch.write_text(
+        sch.read_text(encoding="utf-8").replace("Capacitor_SMD:C_0603_1608Metric", "Resistor_SMD:R_0603_1608Metric"),
+        encoding="utf-8",
+    )
+
+    result = sync_project_pcb(open_project(project_dir), {})
+
+    assert result.replaced == ["C1"]
+    fp = footprint_by_ref(project_dir, "C1")
+    assert fp is not None
+    assert str(first_child(fp, "layer")[1]) == "B.Cu"
+    pad = next(pad for pad in children(fp, "pad") if str(pad[1]) == "2")
+    layers = first_child(pad, "layers")
+    assert layers is not None and "B.Cu" in [str(item) for item in layers[1:]]
+
+
+def test_sync_bottom_replacement_preserves_center_and_mirrors_geometry(project_dir: Path) -> None:
+    from pcbai_core.pcb_sync import _existing_footprint_center
+
+    pcb_path = open_project(project_dir).pcb_path
+    pcb_path.write_text(pcb_path.read_text(encoding="utf-8").replace("(at 20 20 0)", "(at 20 20 90)", 1), encoding="utf-8")
+    old_fp = footprint_by_ref(project_dir, "C1")
+    assert old_fp is not None
+    old_center = _existing_footprint_center(old_fp)[:2]
+    sch = open_project(project_dir).sch_path
+    sch.write_text(
+        sch.read_text(encoding="utf-8").replace("Capacitor_SMD:C_0603_1608Metric", "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical"),
+        encoding="utf-8",
+    )
+
+    sync_project_pcb(open_project(project_dir), {})
+
+    fp = footprint_by_ref(project_dir, "C1")
+    assert fp is not None
+    new_center = _existing_footprint_center(fp)[:2]
+    assert new_center == pytest.approx(old_center, abs=0.001)
+    assert position(fp)[2] == 90
+    pad = next(pad for pad in children(fp, "pad") if str(pad[1]) == "2")
+    at = first_child(pad, "at")
+    assert at is not None and float(str(at[2])) < 0
+
+
 def test_sync_updates_existing_footprint_value_and_fields(project_dir: Path) -> None:
     sch = open_project(project_dir).sch_path
     text = sch.read_text(encoding="utf-8")
