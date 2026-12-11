@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import hashlib
 from pathlib import Path
 from typing import Any
 
 from ..gen.symbols import rotate_kicad_point
 from ..kicad.project import open_project, position
-from ..kicad.sexpr import Node, children, first_child, parse_file, write_file
+from ..kicad.sexpr import Node, children, dumps, first_child, parse_file, write_file
 from .base import (
     BaseCommand,
     CommandError,
@@ -131,6 +132,88 @@ def _rotate_pads(fp: list[Node], rotation_delta: float) -> None:
             pad_at[3] = text
         elif adjusted:
             pad_at.append(text)
+
+
+def _pcb_semantic_sha256(path: Path) -> str:
+    try:
+        parsed = parse_file(path)
+    except Exception as exc:
+        raise CommandError(f"cannot parse PCB before zone refill undo: {exc}") from exc
+    return hashlib.sha256(dumps(parsed).encode("utf-8")).hexdigest()
+
+
+class RefillZonesCommand(BaseCommand):
+    """Refill copper zones in the PCB with byte-exact undo of the pre-refill board."""
+
+    type = "refill_zones"
+
+    def __init__(self, target_path: str | None = None) -> None:
+        super().__init__()
+        self.target_path = target_path
+
+    def params(self) -> dict[str, Any]:
+        return {"target_path": self.target_path} if self.target_path else {}
+
+    def _zone_state(self, root_node: list[Node]) -> list[dict[str, Any]]:
+        return [
+            {"index": index, "node": serialize_node(node)}
+            for index, node in enumerate(root_node)
+            if isinstance(node, list) and node and node[0] == "zone"
+        ]
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        project, _parsed, root_node = _load_pcb(root)
+        return {
+            "pcb_bytes_b64": base64.b64encode(project.pcb_path.read_bytes()).decode("ascii"),
+            "zones": self._zone_state(root_node),
+        }
+
+    def apply(self, root: Path) -> None:
+        from ..gen.pipeline import refill_zones
+
+        project, _parsed, _root_node = _load_pcb(root)
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        filled, message = refill_zones(project.pcb_path)
+        if not filled:
+            raise CommandError(message)
+        self.inverse["post_pcb_semantic_sha256"] = _pcb_semantic_sha256(project.pcb_path)
+
+    def apply_inverse(self, root: Path) -> None:
+        if self.inverse is None:
+            raise CommandError("command has no recorded inverse")
+        project, parsed, root_node = _load_pcb(root)
+        encoded = self.inverse.get("pcb_bytes_b64")
+        if isinstance(encoded, str):
+            post_hash = self.inverse.get("post_pcb_semantic_sha256")
+            legacy_post_hash = self.inverse.get("post_pcb_sha256")
+            if isinstance(post_hash, str):
+                changed = _pcb_semantic_sha256(project.pcb_path) != post_hash
+            elif isinstance(legacy_post_hash, str):
+                changed = hashlib.sha256(project.pcb_path.read_bytes()).hexdigest() != legacy_post_hash
+            else:
+                raise CommandError("refill inverse cannot verify the post-refill PCB state; refusing undo")
+            if changed:
+                raise CommandError(
+                    "PCB changed since refill; refusing undo because byte-exact restoration would discard later unjournaled edits"
+                )
+            project.pcb_path.write_bytes(base64.b64decode(encoded))
+            return
+        # Legacy journals recorded only zone nodes. They still restore zone
+        # geometry, though not unrelated KiCad formatting side effects.
+        for node in list(root_node):
+            if isinstance(node, list) and node and node[0] == "zone":
+                root_node.remove(node)
+        for state in sorted(self.inverse.get("zones", []), key=lambda item: int(item["index"])):
+            index = min(int(state["index"]), len(root_node))
+            insert_at(root_node, index, deserialize_node(str(state["node"])))
+        write_file(project.pcb_path, parsed)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> RefillZonesCommand:
+        cmd = cls(target_path=params.get("target_path"))
+        cmd.inverse = inverse
+        return cmd
 
 
 class RouteNetCommand(BaseCommand):

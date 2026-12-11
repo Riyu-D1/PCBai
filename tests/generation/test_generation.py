@@ -112,6 +112,20 @@ class TestSpecValidation:
         assert spec is None
         assert any("duplicate" in e for e in errors)
 
+    def test_non_mapping_block_params_return_field_diagnostic(self):
+        bad = base_spec()
+        bad["blocks"].append({"type": "mounting_holes", "id": "mh", "params": [1]})
+        spec, errors = validate_spec(bad)
+        assert spec is None
+        assert any("blocks[3].params" in e and "mapping" in e for e in errors)
+
+    def test_mounting_hole_invalid_diameter_fails_validation(self):
+        bad = base_spec()
+        bad["blocks"].append({"type": "mounting_holes", "id": "mh", "params": {"count": 4, "diameter_mm": 2.0}})
+        spec, errors = validate_spec(bad)
+        assert spec is None
+        assert any("mounting_holes" in e and "3.2" in e for e in errors)
+
     def test_connection_to_unknown_block(self):
         bad = base_spec(
             connections=[{"from": "usb.VBUS", "to": "ghost.VIN"}]
@@ -277,6 +291,13 @@ class TestEsp32Block:
             assert pin not in expansion.ports
 
 
+def test_mounting_holes_reject_unsupported_diameter():
+    with pytest.raises(ValueError, match="3.2"):
+        expand_block("mounting_holes", "mh", {"diameter_mm": 2.0})
+    expansion = expand_block("mounting_holes", "mh", {"diameter_mm": 3.2})
+    assert len(expansion.components) == 4
+
+
 class TestPipeline:
     def test_generate_fast_test(self, tmp_path):
         spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
@@ -289,6 +310,39 @@ class TestPipeline:
             assert result.unrouted_nets
             assert "ratsnest" in result.router.message or "unrouted" in result.router.message
 
+
+    def test_generate_writes_effective_spec_yaml(self, tmp_path):
+        spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+        result = generate(spec_text, tmp_path / "out", route=False)
+        assert result.ok, result.errors
+        written = tmp_path / "out" / "spec.yaml"
+        assert str(written) in result.files
+        assert written.read_text() == spec_text
+
+    def test_generate_refuses_to_replace_different_spec_without_overwrite(self, tmp_path):
+        spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+        out = tmp_path / "out"
+        out.mkdir()
+        existing = out / "spec.yaml"
+        existing.write_text("spec_version: 1\n# user-edited source\n")
+        result = generate(spec_text, out, route=False, overwrite=False)
+        assert not result.ok
+        assert "spec.yaml" in result.errors[0]
+        assert existing.read_text() == "spec_version: 1\n# user-edited source\n"
+
+    def test_generate_never_writes_through_spec_symlink(self, tmp_path):
+        spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+        shared = tmp_path / "shared-spec.yaml"
+        shared.write_text("shared outside data\n")
+        out = tmp_path / "out"
+        out.mkdir()
+        link = out / "spec.yaml"
+        link.symlink_to(shared)
+        result = generate(spec_text, out, route=False, overwrite=True)
+        assert result.ok, result.errors
+        assert shared.read_text() == "shared outside data\n"
+        assert not link.is_symlink()
+        assert link.read_text() == spec_text
 
     def test_spec_board_name_cannot_escape_output_directory(self, tmp_path):
         spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()

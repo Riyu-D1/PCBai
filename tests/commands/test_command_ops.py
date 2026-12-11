@@ -1,6 +1,7 @@
 """Positive and negative undo tests for every section-8.4 command type."""
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -852,3 +853,103 @@ def test_route_net_inverse_removes_rules_sidecar_created_by_failed_route(project
     rules_path.write_text("created during route", encoding="utf-8")
     cmd.apply_inverse(project_dir)
     assert not rules_path.exists()
+
+
+def test_refill_zones_undo_refuses_later_unjournaled_board_edits(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_core.gen.pipeline as pipeline
+    from pcbai_core.commands import RefillZonesCommand
+
+    project = tmp_path / "fast-test"
+    project.mkdir()
+    source = Path("examples/fast-test")
+    for path in source.glob("fast-test.kicad*"):
+        shutil.copyfile(path, project / path.name)
+
+    def fake_refill(_path: Path):
+        return True, "fake refill"
+
+    monkeypatch.setattr(pipeline, "refill_zones", fake_refill)
+    apply_command(project, RefillZonesCommand())
+    pcb_path = project / "fast-test.kicad_pcb"
+    pcb_path.write_text(pcb_path.read_text(encoding="utf-8").replace("(generator \"pcbnew\"", "(generator \"external-edit\"", 1), encoding="utf-8")
+
+    with pytest.raises(CommandError, match="changed since refill"):
+        undo_last(project)
+    assert "external-edit" in pcb_path.read_text(encoding="utf-8")
+
+
+def test_legacy_refill_inverse_still_refuses_later_board_edits(tmp_path: Path) -> None:
+    from pcbai_core.commands import RefillZonesCommand
+
+    project = tmp_path / "fast-test"
+    project.mkdir()
+    source = Path("examples/fast-test")
+    for path in source.glob("fast-test.kicad*"):
+        shutil.copyfile(path, project / path.name)
+    pcb_path = project / "fast-test.kicad_pcb"
+    before = pcb_path.read_bytes()
+    post_refill = before.replace(b"(min_thickness 0.15)", b"(min_thickness 0.2)", 1)
+    pcb_path.write_bytes(post_refill)
+    command = RefillZonesCommand()
+    command.inverse = {
+        "pcb_bytes_b64": base64.b64encode(before).decode("ascii"),
+        "post_pcb_sha256": hashlib.sha256(post_refill).hexdigest(),
+    }
+    pcb_path.write_bytes(post_refill.replace(b"(generator \"pcbnew\"", b"(generator \"external-edit\"", 1))
+
+    with pytest.raises(CommandError, match="changed since refill"):
+        command.apply_inverse(project)
+    assert b"external-edit" in pcb_path.read_bytes()
+
+
+def test_refill_zones_undo_after_journaled_track_undo_is_not_stuck(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_core.gen.pipeline as pipeline
+    from pcbai_core.commands import RefillZonesCommand
+
+    project = tmp_path / "fast-test"
+    project.mkdir()
+    source = Path("examples/fast-test")
+    for path in source.glob("fast-test.kicad*"):
+        shutil.copyfile(path, project / path.name)
+
+    monkeypatch.setattr(pipeline, "refill_zones", lambda _path: (True, "fake refill"))
+    apply_command(project, RefillZonesCommand())
+    apply_command(project, AddTrackCommand("GND", start=[1.0, 1.0], end=[2.0, 2.0], width=0.25))
+
+    first_undo = undo_last(project)
+    assert first_undo.command.params["undone_type"] == "add_track"
+    second_undo = undo_last(project)
+    assert second_undo.command.params["undone_type"] == "refill_zones"
+
+
+def test_refill_zones_is_one_undoable_command(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_core.gen.pipeline as pipeline
+    from pcbai_core.commands import RefillZonesCommand
+
+    project = tmp_path / "fast-test"
+    project.mkdir()
+    source = Path("examples/fast-test")
+    for path in source.glob("fast-test.kicad*"):
+        shutil.copyfile(path, project / path.name)
+
+    def fake_refill(_path: Path):
+        pcb = project / "fast-test.kicad_pcb"
+        pcb.write_text(pcb.read_text(encoding="utf-8").replace("(min_thickness 0.15)", "(min_thickness 0.2)", 1), encoding="utf-8")
+        return True, "fake refill"
+
+    pcb_path = project / "fast-test.kicad_pcb"
+    pcb_path.write_text(pcb_path.read_text(encoding="utf-8").replace("(generator \"pcbai\"", "(generator  \"pcbai\"", 1), encoding="utf-8")
+
+    monkeypatch.setattr(pipeline, "refill_zones", fake_refill)
+    before_text = pcb_path.read_text(encoding="utf-8")
+    before_bytes = pcb_path.read_bytes()
+    entry = apply_command(project, RefillZonesCommand())
+    assert entry.command.type == "refill_zones"
+    assert "(min_thickness 0.2)" in pcb_path.read_text(encoding="utf-8")
+
+    undo_last(project)
+
+    after = pcb_path.read_text(encoding="utf-8")
+    assert pcb_path.read_bytes() == before_bytes
+    assert "(min_thickness 0.2)" not in after
+    assert after.count("(min_thickness 0.15)") == before_text.count("(min_thickness 0.15)")

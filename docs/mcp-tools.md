@@ -23,6 +23,8 @@ python -m pip install -e packages/core -e packages/mcp
 pcbai-mcp
 ```
 
+Autorouting and zone refill are external-tool dependent. The router bridge and block catalog currently resolve inside the source checkout, so use the documented editable installs rather than a non-editable wheel install. Install the optional router bridge with `cd packages/router-bridge && npm install && node test/selftest.js`, or set `PCBAI_FREEROUTING` to a Freerouting executable. Zone refill uses KiCad's `pcbnew` Python module; when using a venv on Linux, create it with system site packages enabled or otherwise make KiCad's Python modules importable. Without one autorouter, `generate(route=true)` still writes the unrouted project honestly and `route_run` returns a journaled result whose nested `ok` is false rather than pretending routing succeeded.
+
 Equivalent through the CLI:
 
 ```bash
@@ -89,13 +91,16 @@ The exact inventory returned by the running server on 2026-12-09 was:
   "parts_get",
   "parts_search",
   "pinmap_export",
+  "journal_read",
   "plan_read",
   "plan_update",
   "project_open",
   "project_status",
   "render",
+  "refill_zones",
   "route_run",
   "spec_expand",
+  "spec_blocks",
   "spec_validate",
   "undo"
 ]
@@ -108,11 +113,13 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `design_graph` | none | Complete derived graph; not paginated in v1. |
 | `component_get` | `ref` | Component or `not_found`. |
 | `net_get` | `name` | Net with pins/positions or `not_found`. |
-| `render` | `side`, `width`, optional `output` | Runs `kicad-cli` board render. |
+| `render` | optional `target` (`sch`, `pcb_top`, `pcb_bottom`, `pcb_3d`), `width`, `output` | Runs `kicad-cli` schematic/board renders. `crop` is declared but currently returns `not_implemented`; omit it. |
 | `check_run` | none | Runs deterministic parity/review/local checks and records findings. |
 | `erc_run` | none | Runs external KiCad ERC and adapts findings. |
 | `drc_run` | optional `schematic_parity` | Runs external KiCad DRC and adapts findings. |
-| `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Registered mutation types include component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zones, tracks, vias, automatic routing, LCSC library import, and whole-project generation. |
+| `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Registered mutation types include component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zones, tracks, vias, zone refill, automatic routing, LCSC library import, and whole-project generation. |
+| `refill_zones` | optional `actor` | Refills copper zones through KiCad as one journaled undoable command; use this after manual `add_track`/`add_via` edits instead of `route_run`, which strips and reroutes copper. |
+| `journal_read` | optional `limit`, `actor`, `include_inverse` | Reads journaled project mutations without changing them. Inverse snapshots are summarized by default; pass `include_inverse=true` only when the full inverse payload is needed. |
 | `undo` | optional `actor` | Undoes newest successful invertible command. |
 | `parts_search` | `query`, optional `limit` | Searches project-configured fixture/snapshot/JLC provider. |
 | `parts_get` | `lcsc`, optional `live` | Gets exact part or `not_found`; `live=true` uses the credential-gated JLC Open API client. |
@@ -126,8 +133,9 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `gate_sign` | `actor`, `name`, optional `report_path` | Requires exact `actor: "human"` and non-empty name; agents are forbidden. |
 | `spec_validate` | optional `spec`/`spec_file` | Validates the generation spec and returns `{ok, errors[]}`. |
 | `spec_expand` | optional `spec`/`spec_file` | Dry-run expansion to `{components, nets, power_nets, parts_fit, warnings}`. When the spec or environment configures a parts provider, `parts_fit` contains proposed-only supplier-fit rows; when no provider is available it stays empty with a warning rather than inventing data. |
-| `generate` | optional `spec`/`spec_file`, `out_dir`, `route`, `overwrite` | Generates a real KiCad project as one undoable `generate_project` journal command. |
-| `route_run` | optional `router` (`auto`, `tscircuit`, `freerouting`) | Runs the autorouter on a generated project, writes tracks/vias, refills zones, and journals one undoable `route_net` command. `auto` tries tscircuit first and then external Freerouting when present. |
+| `spec_blocks` | none | Lists tested generation block types with descriptions, params, ports, layout hints, and rationale so agents do not need to inspect `blocks/*/block.yaml` internals. |
+| `generate` | optional `spec`/`spec_file`, `out_dir`, `route`, `overwrite` | Generates a real KiCad project as one undoable `generate_project` journal command; `overwrite=true` replaces existing design files. |
+| `route_run` | optional `router` (`auto`, `tscircuit`, `freerouting`) | Runs the autorouter on a generated project, replacing existing copper before writing tracks/vias and refilling zones; journals one undoable `route_net` command. `auto` tries tscircuit first and then external Freerouting when present. |
 | `pinmap_export` | optional `output_dir`, `mcu_ref` | Writes `pinmap.json`, `pins.h`, `BOARD.md`. |
 | `fab_review` | `text` or `path`, optional `output` | Deterministic fab-message findings plus human-review draft. |
 | `library_import_lcsc` | `lcsc`, optional `output_dir`, `overwrite` | Runs external `easyeda2kicad` as a separate executable and journals one undoable `import_lcsc_library` command. |
@@ -285,13 +293,18 @@ Actual `bom_fit` summary facts: two lines total, one unfitted (`C1` without LCSC
 }
 ```
 
-In this checkout, component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zone, track, and via commands are implemented with inverses. `route_net` and `import_lcsc_library` fail explicitly as unsupported rather than being simulated.
+In this checkout, component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zone, track, via, generated-project routing, and LCSC library import commands are implemented with inverses. Unsupported or malformed command types still fail explicitly rather than being simulated.
 
 Successful commands are appended to `.pcbai/journal.jsonl` with inverse data. `undo` replays the newest inverse and appends an undo journal entry rather than rewriting history.
 
+
+### Generated projects versus incremental edits
+
+`commands_apply`/`add_component` adds a schematic symbol only; it does not synchronise a new footprint into an existing PCB. For a project generated from a stored spec, the supported whole-design path is to edit the spec input, validate/expand it, and call `generate` again with `overwrite=true`, understanding that this replaces the existing schematic/PCB and any previous copper before routing again. For small incremental PCB work, use footprint/track/via commands and then `refill_zones`; do not call `route_run` merely to refill zones because routing replaces existing copper.
+
 ## Fabrication outputs and gate
 
-`bom_export`, `cpl_export`, and `gerbers_export` write real files. `gate_run` runs ERC, DRC, parity, DFM, and BOM fitting, evaluates blockers, and writes `build/pcbai/gate-report.json` (note: the MCP server uses this path; the CLI writes under `build/pcbai/gate/gate-report.json`).
+`bom_export`, `cpl_export`, and `gerbers_export` write real files. `gate_run` runs ERC, DRC, parity, DFM, and BOM fitting, evaluates blockers, and writes `build/pcbai/gate/gate-report.json`.
 
 `gate_sign` is intentionally restricted:
 
@@ -400,7 +413,7 @@ Actual `generate` no-route output excerpt for the same spec:
 }
 ```
 
-Actual CLI `route_net --router auto` output excerpt on the routed ESP32-S3 example (the MCP tool returns the same command result shape with actor `agent:mcp`):
+Actual CLI `pcbai route PATH --router auto` output excerpt on the routed ESP32-S3 example (the MCP tool returns the same command result shape with actor `agent:mcp`):
 
 ```json
 {

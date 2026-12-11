@@ -440,6 +440,7 @@ def command_classes() -> dict[str, type[BaseCommand]]:
         AddZoneCommand,
         FlipFootprintCommand,
         MoveFootprintCommand,
+        RefillZonesCommand,
         RotateFootprintCommand,
         SetOutlineCommand,
     )
@@ -466,6 +467,7 @@ def command_classes() -> dict[str, type[BaseCommand]]:
         AddTrackCommand,
         AddViaCommand,
         ImplementedRouteNetCommand,
+        RefillZonesCommand,
         ImplementedImportLcscLibraryCommand,
         GenerateProjectCommand,
     ]

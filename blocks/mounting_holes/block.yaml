@@ -4,7 +4,7 @@ description: unplated M3 mounting holes (3.2mm), no electrical connection.
 ports: {}
 params:
   count: number of holes, default 4
-  diameter_mm: hole diameter (3.2 default)
+  diameter_mm: fixed tested M3 hole diameter; only 3.2 is accepted
 layout_hints:
   placement: corner
 parts:

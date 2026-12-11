@@ -31,6 +31,7 @@ from .pcb import (
     AddZoneCommand,
     FlipFootprintCommand,
     MoveFootprintCommand,
+    RefillZonesCommand,
     RotateFootprintCommand,
     SetOutlineCommand,
 )
@@ -55,6 +56,7 @@ __all__ = [
     "JournalError",
     "LabelCommand",
     "MoveFootprintCommand",
+    "RefillZonesCommand",
     "RemoveComponentCommand",
     "RotateFootprintCommand",
     "RouteNetCommand",

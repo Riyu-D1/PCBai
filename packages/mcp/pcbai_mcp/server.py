@@ -14,10 +14,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import yaml
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 from pcbai_core.commands.base import COMMAND_TYPES
 from pcbai_core.commands.journal import JournalError, apply_command, read_journal, undo_last
+from pcbai_core.commands.pcb import RefillZonesCommand
 from pcbai_core.fab.export import export_fabrication_files
 from pcbai_core.fab.gate import apply_signoff, validate_signoff
 from pcbai_core.fab.gate import run_gate as core_run_gate
@@ -552,6 +554,17 @@ def create_server() -> MCPServer:
 
         return capture(run)
 
+    @server.tool(name="refill_zones", structured_output=True)
+    def refill_zones_tool(actor: str = "agent:mcp") -> ToolResponse:
+        """Refill copper zones as one journaled, undoable PCB command."""
+
+        def run() -> dict[str, Any]:
+            project = state.require_project()
+            entry = apply_command(project.sch_path, RefillZonesCommand(), actor=actor)
+            return {"entry": entry}
+
+        return capture(run)
+
     @server.tool(name="commands_apply", structured_output=True)
     def commands_apply(
         commands: list[dict[str, Any]], actor: str = "agent:mcp", git_commit: bool = False
@@ -599,6 +612,82 @@ def create_server() -> MCPServer:
                     {"errors": errors, "applied": entries},
                 )
             return {"applied": len(entries), "entries": entries}
+
+        return capture(run)
+
+    @server.tool(name="spec_blocks", structured_output=True)
+    def spec_blocks() -> ToolResponse:
+        """List the tested generation block catalog with parameters and ports."""
+
+        def run() -> dict[str, Any]:
+            root = None
+            for parent in Path(__file__).resolve().parents:
+                candidate = parent / "blocks"
+                if candidate.is_dir() and any(candidate.glob("*/block.yaml")):
+                    root = candidate
+                    break
+            if root is None:
+                raise ToolFailure(
+                    "dependency_missing",
+                    "generation block catalog not found; install PCBai editable from the repository checkout",
+                )
+            blocks = []
+            for path in sorted(root.glob("*/block.yaml")):
+                data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+                if not isinstance(data, dict):
+                    continue
+                blocks.append(
+                    {
+                        "type": data.get("block"),
+                        "spec_version": data.get("spec_version"),
+                        "description": data.get("description"),
+                        "params": data.get("params") or {},
+                        "ports": data.get("ports") or {},
+                        "layout_hints": data.get("layout_hints") or {},
+                        "rationale": data.get("rationale"),
+                        "catalog_file": str(path),
+                    }
+                )
+            return {"blocks": blocks, "count": len(blocks)}
+
+        return capture(run)
+
+    @server.tool(name="journal_read", structured_output=True)
+    def journal_read(
+        limit: int | None = None,
+        actor: str | None = None,
+        include_inverse: bool = False,
+    ) -> ToolResponse:
+        """Read journaled project mutations; large inverse snapshots are summarized unless requested."""
+
+        def run() -> dict[str, Any]:
+            project = state.require_project()
+            if limit is not None and limit < 1:
+                raise ToolFailure("invalid_arguments", "limit must be positive when provided")
+            entries = list(read_journal(project.path))
+            if actor is not None:
+                entries = [entry for entry in entries if entry.command.actor == actor]
+            if limit is not None:
+                entries = entries[-limit:]
+            payload = []
+            for entry in entries:
+                item = entry.model_dump(mode="json")
+                command = item.get("command")
+                if isinstance(command, dict):
+                    inverse = command.pop("inverse", None)
+                    if include_inverse:
+                        if inverse is not None:
+                            command["inverse"] = inverse
+                    elif inverse is not None:
+                        summary: dict[str, Any] = {"present": True}
+                        if isinstance(inverse, dict):
+                            summary["keys"] = sorted(str(key) for key in inverse)
+                            snapshot = inverse.get("snapshot")
+                            if isinstance(snapshot, str):
+                                summary["snapshot_chars"] = len(snapshot)
+                        command["inverse_summary"] = summary
+                payload.append(item)
+            return {"entries": payload, "count": len(payload)}
 
         return capture(run)
 
@@ -909,7 +998,7 @@ def create_server() -> MCPServer:
         route: bool = False,
         overwrite: bool = False,
     ) -> ToolResponse:
-        """Generate a KiCad project deterministically from a valid spec."""
+        """Generate a KiCad project from a valid spec; overwrite=true replaces the existing design files."""
 
         def run() -> dict[str, Any]:
             from pcbai_core.commands.generation import GenerateProjectCommand
@@ -938,7 +1027,7 @@ def create_server() -> MCPServer:
 
     @server.tool(name="route_run", structured_output=True)
     def route_run(router: str = "auto") -> ToolResponse:
-        """Route or re-route a generated project using its stored spec."""
+        """Route or re-route a generated project using its stored spec; existing copper is replaced."""
 
         def run() -> dict[str, Any]:
             if router not in {"auto", "tscircuit", "freerouting"}:

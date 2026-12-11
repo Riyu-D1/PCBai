@@ -501,3 +501,19 @@ def test_parts_update_default_cache_honors_cache_environment(tmp_path: Path, mon
     assert data["cache_dir"] == str(cache)
     assert str(data["snapshot"]).startswith(str(cache))
     assert (cache / "snapshot-provenance.json").exists()
+
+
+def test_mcp_doctor_starts_stdio_server_and_calls_read_only_tool() -> None:
+    runner = CliRunner()
+    result = runner.invoke(app, ["mcp", "doctor", "--json"])
+    assert result.exit_code == 0, result.output
+    body = payload(result)
+    assert body["ok"] is True, body
+    data = body["data"]
+    assert data["server_started"] is True
+    assert data["initialized"] is True
+    assert "project_open" in data["tools"]
+    assert "project_status" in data["tools"]
+    assert data["read_only_call"]["tool"] == "project_status"
+    assert data["read_only_call"]["succeeded"] is True
+    assert data["read_only_call"]["result"]["ok"] is True
