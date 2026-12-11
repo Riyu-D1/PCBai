@@ -176,7 +176,13 @@ class JlcOpenApiClient:
                 rows = []
         else:
             rows = []
-        return [part_from_api(row, row.get("componentCode", "")) for row in rows if isinstance(row, dict) and row]
+        parts: list[Part] = []
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict) or not row:
+                continue
+            fallback = str(row.get("componentCode") or row.get("lcsc") or (cleaned[index] if index < len(cleaned) else ""))
+            parts.append(part_from_api(row, fallback))
+        return parts
 
     def get_part(self, lcsc: str) -> Part | None:
         parts = self.get_parts([lcsc])

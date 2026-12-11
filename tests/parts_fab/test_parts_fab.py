@@ -316,6 +316,16 @@ def test_jlc_empty_wrapped_detail_list_is_not_a_part():
     assert client.get_part("C25804") is None
 
 
+def test_jlc_detail_row_without_code_uses_requested_code():
+    def transport(url, method, params, headers, body):
+        return {"code": 200, "data": [{"componentModel": "MPN", "stockCount": 1}]}
+
+    client = JlcOpenApiClient("app", "key", "secret", base_url="https://example.invalid", transport=transport)
+    part = client.get_part("C25804")
+    assert part is not None
+    assert part.lcsc == "C25804"
+
+
 def test_jlc_client_raises_recorded_permission_denied_response():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/jlc-open-api/permission-denied-403-recorded.json").read_text(encoding="utf-8")
