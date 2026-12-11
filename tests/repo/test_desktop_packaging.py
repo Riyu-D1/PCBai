@@ -121,3 +121,21 @@ def test_pcbnew_python_probes_path_candidates(monkeypatch) -> None:
     kicad_python._detect_pcbnew_python.cache_clear()
     assert kicad_python.pcbnew_python_executable() == "/usr/bin/python3"
     assert calls == ["/usr/bin/python3"]
+
+
+def test_missing_pcbnew_detection_is_not_sticky(monkeypatch) -> None:
+    import sys
+
+    from pcbai_core.gen import kicad_python
+
+    monkeypatch.delenv("PCBAI_KICAD_PYTHON", raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "executable", "C:/pcbai/pcbai-api.exe")
+    monkeypatch.setattr(kicad_python.shutil, "which", lambda name: "C:/Python313/python.exe" if name == "python" else None)
+    monkeypatch.setattr(kicad_python.Path, "exists", lambda _path: False)
+    monkeypatch.setattr(kicad_python, "_has_pcbnew", lambda command: False)
+    kicad_python._detect_pcbnew_python.cache_clear()
+    assert kicad_python.pcbnew_python_executable() == "C:/Python313/python.exe"
+    monkeypatch.setattr(kicad_python, "_has_pcbnew", lambda command: command == "C:/Python313/python.exe")
+    assert kicad_python.pcbnew_python_executable() == "C:/Python313/python.exe"

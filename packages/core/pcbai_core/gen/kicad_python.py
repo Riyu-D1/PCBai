@@ -52,7 +52,7 @@ def _has_pcbnew(command: str) -> bool:
 
 
 @lru_cache(maxsize=1)
-def _detect_pcbnew_python() -> str:
+def _detect_pcbnew_python() -> str | None:
     """Return the Python command used for GPL KiCad scripting subprocesses.
 
     A PyInstaller sidecar cannot reuse ``sys.executable`` for ``python -c``:
@@ -70,11 +70,19 @@ def _detect_pcbnew_python() -> str:
     for command in resolved:
         if _has_pcbnew(command):
             return command
-    return resolved[0] if resolved else "python3"
+    return None
+
+
+def _fallback_python() -> str:
+    for candidate in _candidate_commands():
+        command = _resolve_command(candidate)
+        if command:
+            return command
+    return "python3"
 
 
 def pcbnew_python_executable() -> str:
     configured = os.environ.get("PCBAI_KICAD_PYTHON")
     if configured:
         return configured
-    return _detect_pcbnew_python()
+    return _detect_pcbnew_python() or _fallback_python()
