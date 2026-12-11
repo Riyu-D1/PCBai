@@ -5,20 +5,27 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from pcbai_core.kicad.project import read_pcbai_yaml, write_pcbai_yaml
+from pcbai_core.kicad.project import project_file_stems, read_pcbai_yaml, write_pcbai_yaml
 from pcbai_core.models import Project
 
-HARDWARE_EVENT_TYPES = {"ordered", "received", "powered", "working"}
+PROJECT_EVENT_TYPES = {"ordered", "received", "powered", "working", "dfm_preview_checked"}
 
 
 def record_project_event(project: Project, event_type: str, note: str) -> dict[str, Any]:
-    """Append an explicit human-recorded hardware event to pcbai.yaml and README.md."""
+    """Append an explicit human-recorded project event to pcbai.yaml and README.md."""
     event_type = event_type.strip().lower()
     note = note.strip()
-    if event_type not in HARDWARE_EVENT_TYPES:
-        raise ValueError(f"event type must be one of: {', '.join(sorted(HARDWARE_EVENT_TYPES))}")
+    if event_type not in PROJECT_EVENT_TYPES:
+        raise ValueError(f"event type must be one of: {', '.join(sorted(PROJECT_EVENT_TYPES))}")
     if not note:
         raise ValueError("event note must not be empty")
+    stems = sorted(project_file_stems(project.path))
+    if len(stems) > 1:
+        names = ", ".join(stems)
+        raise ValueError(
+            f"events are disabled in a directory with multiple KiCad projects ({names}); "
+            "move each project into its own directory before recording board-specific evidence"
+        )
     event = {
         "type": event_type,
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

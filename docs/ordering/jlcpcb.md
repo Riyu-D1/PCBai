@@ -16,6 +16,26 @@ The validator checks that the zip has root-level Gerber/drill files only, front/
 
 ## Human upload checklist
 
+The owner-only next validation step is to use the newest generated ESP32-S3 example package. Do not pay and do not place an order:
+
+```bash
+RELEASE=$(ls -d examples/esp32s3-usbc-breakout/order/v* | sort | tail -1)
+pcbai release "$RELEASE" --check --json
+ls "$RELEASE/esp32s3-usbc-breakout-gerbers.zip" "$RELEASE/BOM.csv" "$RELEASE/CPL.csv"
+```
+
+Upload exactly those three files to JLCPCB's order form in a private browser session. Stop before payment. Record only what the human observed in JLCPCB's DFM/preview; never infer acceptance from the local validator:
+
+```bash
+pcbai events add dfm_preview_checked examples/esp32s3-usbc-breakout \
+  --note "JLCPCB preview accepted or rejected <date>; exact human observation; no payment/order" \
+  --json
+```
+
+If any file was actually ordered later, record that separate physical/commercial event with `ordered` only after it happened. A positive `dfm_preview_checked` note is not an order, not fabrication acceptance of production intent, and not hardware evidence; ADR 0021 records this event-type decision.
+
+Event records are board-specific evidence. They are refused in directories containing multiple independent KiCad projects because the project metadata file is directory-scoped; move each board into its own directory before recording preview/hardware events.
+
 In JLCPCB's own preview and assembly pages, compare these items before paying or ordering:
 
 - **Board dimensions and outline:** dimensions match the KiCad `Edge.Cuts` rectangle and any cutouts/slots are visible.

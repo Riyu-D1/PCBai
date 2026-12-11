@@ -52,7 +52,7 @@ The project outputs below were actually run on 2026-12-09 on a temporary KiCad t
 | `pcbai diff REV PATH` | Compares components, KiCad-exported schematic netlists, PCB connectivity, and placements between a git revision and the worktree. |
 | `pcbai release PATH [--version NAME] --signoff NAME` | Packages existing signed gate artifacts; refuses unsigned/missing gates. |
 | `pcbai release RELEASE_DIR_OR_ZIP --check` | Validates the exact JLCPCB upload trio: root-level filtered Gerber/drill zip, `BOM.csv`, and `CPL.csv`. |
-| `pcbai events add ordered|received|powered|working PATH --note TEXT` | Appends an explicit human-recorded hardware event to `pcbai.yaml` and the project README. This is the only supported source of real-world hardware status claims. |
+| `pcbai events add ordered\|received\|powered\|working\|dfm_preview_checked PATH --note TEXT` | Appends an explicit human-recorded project event to `pcbai.yaml` and the project README. Hardware types are the only supported source of real-world hardware status claims; `dfm_preview_checked` records only a human-observed fab preview result. |
 | `pcbai rotations verify FOOTPRINT --deg N --by NAME [--rules CSV]` | Records a named human-verified exact rotation correction. |
 | `pcbai doctor` | Reports community edition, feature registry, Python, KiCad, git, node, snapshot provenance/age, JLC Open API key configuration, provider environment, and versions. |
 | `pcbai mcp serve` | Starts the MCP stdio server; with `--json`, prints launch metadata without blocking. |
@@ -469,6 +469,34 @@ pcbai release /tmp/pcbai-evidence/demo --signoff "Doc Human" --json
 
 Release additionally requires existing signed gate artifacts.
 
+## Human-recorded project events
+
+A validation-only temporary project was used; no upload, payment, order, or hardware event occurred. Actual command:
+
+```bash
+pcbai events add dfm_preview_checked /tmp/pcbai-event-evidence --note "validation copy only; no upload, payment, or order" --json
+```
+
+Actual output:
+
+```json
+{
+  "data": {
+    "event": {
+      "at": "2026-12-10T22:16:22+00:00",
+      "note": "validation copy only; no upload, payment, or order",
+      "recorded_by": "human",
+      "type": "dfm_preview_checked"
+    },
+    "pcbai_yaml": "/tmp/pcbai-event-evidence/pcbai.yaml",
+    "readme": "/tmp/pcbai-event-evidence/README.md"
+  },
+  "ok": true
+}
+```
+
+Use `ordered`, `received`, `powered`, or `working` only after the corresponding physical/commercial event has actually happened. `dfm_preview_checked` records a human's observed fab-preview outcome only and never implies ordering or hardware evidence.
+
 ## Pinmap and fabrication review
 
 Actual command:
@@ -498,6 +526,30 @@ pcbai fab-review /tmp/pcbai-evidence/demo --message /tmp/pcbai-evidence/demo/fab
 ```
 
 returned one error finding for `R1` with rule evidence `annular-ring` and wrote `build/pcbai/fab-review/draft-reply.md`. The reply text explicitly says a human must review it before sending.
+
+## End-to-end smoke
+
+`scripts/smoke.sh` is the supported local/CI end-to-end smoke path. It uses a gallery spec to generate a fresh project, requires `node` and `kicad-cli` to be present, then runs schematic/layout/parity/DFM/ERC/DRC/local checks, BOM fit, gate evaluation, and release upload validation. It exits nonzero if any step reports errors, unfitted lines, blocking findings, or an invalid release package.
+
+Validated on 2026-12-10:
+
+```bash
+PATH=/home/ubuntu/.local/node/bin:$PATH bash scripts/smoke.sh
+```
+
+Actual output:
+
+```text
+smoke workspace: /tmp/pcbai-smoke.6KqZJJ
+generate: ok
+check: 0 errors
+bom fit: 7 fitted lines
+gate: ready_for_signoff
+release check: ok
+smoke: ok
+```
+
+The generated workspace is temporary. The smoke result is software/file validation only, not fab acceptance or hardware evidence.
 
 ## Error shape
 
