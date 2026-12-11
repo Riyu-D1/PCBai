@@ -66,3 +66,8 @@ No additional external skill was installed for licensing/product groundwork. The
 ## Run 3 schematic/PCB synchronization
 
 `python-pro` and `test-driven-development` were invoked for the file-based synchronization work. Applied guidance: preserve KiCad's file format exactly, add regression tests before behavior changes, model undo as full file restoration where one command can rewrite several artifact classes, and keep external KiCad behavior behind subprocess/file boundaries rather than linking GPL code. `code-review-checklist` guided the self-review for atomic failure behavior, legacy format preservation, cross-platform library lookup, and honest user-facing limitations.
+
+
+## Run 3 desktop end-to-end validation
+
+`test-driven-development` and `playwright-skill` guidance were applied to the desktop E2E repair: expose the failure through the real Electron webview, identify the behavioral cause rather than masking selectors/timeouts, add focused API/web regressions for ERC/release validation and the 3D missing-artifact reload, then validate the complete user flow end-to-end. The desktop script uses the repository-pinned Playwright dependency rather than the standalone helper so local and future CI behavior stay aligned.

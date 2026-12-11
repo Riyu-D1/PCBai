@@ -83,6 +83,14 @@ pnpm --filter @pcbai/web build
 pnpm --filter @pcbai/desktop start
 ```
 
+The Linux/xvfb desktop end-to-end flow can be run with:
+
+```bash
+pnpm --filter @pcbai/desktop test:e2e
+```
+
+It creates a temporary generated board and exercises project generation, add/place/route, ERC/DRC, undo, 3D, gate artifacts, release validation, save, close, and reopen. Set `PCBAI_DESKTOP_E2E_EVIDENCE=/path/to/dir` to keep screenshots outside the temporary workspace. The flow uses the repository's labelled test fixture provider, not live supplier data.
+
 The desktop shell spawns the same local FastAPI sidecar and uses the same React frontend. Installable packages are built by `.github/workflows/desktop-release.yml`: macOS `.dmg`, Windows NSIS `.exe`, Linux AppImage and `.deb`. They are unsigned development artifacts for now and must remain draft-release artifacts until OS signing/notarisation and update keys are deliberately configured. KiCad is not bundled; install KiCad 8–10 separately for ERC/DRC/export features.
 
 For the MCP server:

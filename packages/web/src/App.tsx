@@ -3,6 +3,7 @@ import {
   Box,
   CircuitBoard,
   ClipboardCheck,
+  FileCheck,
   FileText,
   LayoutDashboard,
   Moon,
@@ -212,6 +213,23 @@ function ProjectLayout() {
     }
   }
 
+  async function runErc() {
+    if (!name) return;
+    setBusy("erc");
+    try {
+      const result = await api.runErc(key);
+      setToast(
+        <span>
+          ERC finished with exit {result.exit_code}. <Link to={`/project/${key}/schematic`}>Open Schematic</Link>.
+        </span>,
+      );
+    } catch (exc) {
+      setToast(exc instanceof Error ? exc.message : "ERC failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function runGate() {
     if (!name) return;
     setBusy("gate");
@@ -266,6 +284,7 @@ function ProjectLayout() {
               </div>
               <div className="topbar-actions">
                 <Button type="button" size="sm" variant="ghost" onClick={undo} disabled={busy !== null || !currentProject}><Undo2 aria-hidden /> Undo</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={runErc} disabled={busy !== null || !currentProject}><FileCheck aria-hidden /> Run ERC</Button>
                 <Button type="button" size="sm" variant="ghost" onClick={runDrc} disabled={busy !== null || !currentProject}><Play aria-hidden /> Run DRC</Button>
                 <Button type="button" size="sm" variant="primary" onClick={runGate} disabled={busy !== null || !currentProject}><ShieldCheck aria-hidden /> Run gate</Button>
                 <ThemeToggle />
