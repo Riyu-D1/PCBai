@@ -101,6 +101,14 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Install KiCad 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y software-properties-common
+          sudo add-apt-repository --yes ppa:kicad/kicad-10.0-releases
+          sudo apt-get update
+          sudo apt-get install -y kicad kicad-libraries
+
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
