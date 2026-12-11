@@ -16,7 +16,7 @@ export default function Board() {
   const project = useProject();
   const workspaceSelection = useWorkspaceSelection();
   const eventVersion = useProjectEvents(project);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const graphRef = useRef<DesignGraph | null>(null);
   const selectionVersionRef = useRef(0);
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
@@ -191,6 +191,7 @@ export default function Board() {
             kind="board"
             src={api.boardUrl(project)}
             selectedRef={viewerHighlightedRef}
+            selectedNet={workspaceSelection.selection.net ?? searchParams.get("net")}
             onSelectRef={selectFootprint}
           />
           <p className="muted">Click a footprint in the viewer or choose one from the design graph. Every edit is an invertible journal command.</p>
@@ -202,6 +203,14 @@ export default function Board() {
               const placements = Object.values(graph.placements).sort((a, b) => a.ref.localeCompare(b.ref));
               const selected = selectedRef ? graph.placements[selectedRef] : undefined;
               const requestedNet = searchParams.get("net");
+              if (requestedNet && workspaceSelection.selection.net !== requestedNet) {
+                queueMicrotask(() => {
+                  workspaceSelection.selectNet(requestedNet);
+                  const next = new URLSearchParams(searchParams);
+                  next.delete("net");
+                  setSearchParams(next, { replace: true });
+                });
+              }
               const effectiveNet = workspaceSelection.selection.net ?? requestedNet;
               const net = effectiveNet ? graph.nets[effectiveNet] : undefined;
               return (

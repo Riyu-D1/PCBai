@@ -247,8 +247,8 @@ function ProjectLayout() {
   const viewerRoute = /\/(schematic|board|3d)(?:\/|$)/.test(location.pathname);
   const selectionState = {
     selection,
-    selectComponent: (ref: string | null) => setSelection((current) => ({ ref, net: ref ? current.net : null })),
-    selectNet: (net: string | null) => setSelection((current) => ({ ref: current.ref, net })),
+    selectComponent: (ref: string | null) => setSelection({ ref, net: null }),
+    selectNet: (net: string | null) => setSelection({ ref: null, net }),
     clearSelection: () => setSelection({ ref: null, net: null }),
   };
 
