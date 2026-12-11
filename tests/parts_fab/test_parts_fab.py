@@ -560,6 +560,27 @@ def test_trace_compensation_offer_is_not_reported_as_width_violation():
     assert "minimum-trace" not in [finding.rule for finding in findings]
 
 
+def test_explicit_trace_width_violations_are_found():
+    findings = parse_fab_review("The trace width is 0.08 mm, below our 0.10 mm minimum.")
+    assert "minimum-trace" in [finding.rule for finding in findings]
+
+    findings = parse_fab_review("Trace width at U1 is below the process limit.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    assert trace.refs == ["U1"]
+
+
+def test_clearance_between_numbered_pads_keeps_both_endpoint_refs():
+    findings = parse_fab_review("Clearance between U1 pad 14 and R2 pad 1 is too small.")
+    spacing = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    assert spacing.refs == ["U1", "R2"]
+
+
+def test_repeated_defects_keep_later_component_refs():
+    findings = parse_fab_review("The annular ring at R1 is too small, and the annular ring at U1 is also too small.")
+    annular = [finding for finding in findings if finding.rule == "annular-ring"]
+    assert [finding.refs for finding in annular] == [["R1"], ["U1"]]
+
+
 def test_real_public_fab_review_cases_parse_expected_rules():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")
