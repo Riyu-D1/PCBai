@@ -186,9 +186,7 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
             if (programmaticSelectRef.current) return;
             onSelectRefCallback.current?.(selectionRef((event as CustomEvent).detail?.item));
           };
-          const loadListener = () => window.setTimeout(zoom, 0);
           nextViewer.addEventListener("kicanvas:select", selectListener);
-<<<<<<< HEAD
           const zoomWhenObjectsExist = (attempt = 0) => {
             if (cancelled || zoomed) return;
             const bbox = nextViewer.layers?.by_name?.(":Interactive")?.bbox;
