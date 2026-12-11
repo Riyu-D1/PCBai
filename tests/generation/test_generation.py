@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from pcbai_core.commands import SetFieldCommand, SetSymbolPropertyCommand, apply_command
 from pcbai_core.gen import (
     block_ports,
     expand_block,
@@ -21,7 +22,9 @@ from pcbai_core.gen import (
     validate_spec_text,
 )
 from pcbai_core.gen.pcb import Placement, embed_footprint, plan_placement
+from pcbai_core.gen.pipeline import require_spec_board_connectivity
 from pcbai_core.gen.symbols import load_footprint
+from pcbai_core.models import DesignGraph, Net, Pin
 
 KICAD_CLI = shutil.which("kicad-cli")
 integration = pytest.mark.skipif(KICAD_CLI is None, reason="kicad-cli not installed")
@@ -182,13 +185,13 @@ class TestBlocks:
         values = [c.value for c in exp.components if c.prefix == "R"]
         assert values.count("5.1k") == 2
 
-    def test_usbc_esd_pinout_matches_usblc6_datasheet(self):
+    def test_usbc_esd_pinout_uses_noncrossing_usblc6_channels(self):
         exp = expand_block("usbc_sink_5v", "usb", {})
         esd_conns = [c for c in exp.conns if c.component == 3]
         by_pin = {c.pin: c.endpoint for c in esd_conns}
-        assert by_pin["1"] == ("net", "dp")
+        assert by_pin["1"] == ("net", "dm")
         assert by_pin["2"] == ("power", "GND")
-        assert by_pin["3"] == ("net", "dm")
+        assert by_pin["3"] == ("net", "dp")
         assert by_pin["5"] == ("power", "+5V")
 
     def test_esp32_gpio_count(self):
@@ -201,6 +204,30 @@ class TestBlocks:
         power_conns = [c for c in exp.conns if c.endpoint[0] == "power"]
         assert any(c.endpoint == ("power", "GND") for c in power_conns)
         assert "IO1" in exp.ports
+
+    def test_legacy_esd_channel_order_remains_reroutable(self):
+        spec, errors = validate_spec(base_spec())
+        assert errors == []
+        assert spec is not None
+        design = expand_spec(spec)
+        esd = next(comp for comp in design.components if comp.lib_id == "pcbai:ESD_Array_4CH")
+        pin1 = (esd.ref, "1")
+        pin3 = (esd.ref, "3")
+        nets: dict[str, Net] = {}
+        for (ref, number), net_name in design.pin_net.items():
+            actual_name = net_name
+            if (ref, number) == pin1:
+                actual_name = design.pin_net[pin3]
+            elif (ref, number) == pin3:
+                actual_name = design.pin_net[pin1]
+            net = nets.setdefault(actual_name, Net(name=actual_name))
+            net.pins.append(Pin(component_ref=ref, number=number, net=actual_name))
+
+        require_spec_board_connectivity(design, DesignGraph(nets=nets))
+
+        nets[design.pin_net[pin1]].pins = [pin for pin in nets[design.pin_net[pin1]].pins if pin.component_ref != "J1"]
+        with pytest.raises(ValueError, match="does not match the selected board connectivity"):
+            require_spec_board_connectivity(design, DesignGraph(nets=nets))
 
 
 # ---------------------------------------------------------------------------
@@ -761,3 +788,55 @@ def test_too_dense_board_fails_instead_of_placing_parts_in_keepout(tmp_path):
     assert not result.ok
     assert any("without overlapping another footprint or keepout" in error for error in result.errors)
     assert not list((tmp_path / "out").glob("*.kicad_pcb"))
+
+
+def test_hierarchical_child_sheets_are_not_overwritten(tmp_path: Path):
+    count = 41
+    spec = {
+        "spec_version": 1,
+        "board": {"name": "hiergpio", "size_mm": [100, 80], "layers": 2, "shape": "rect"},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "ldo"}]},
+        "blocks": [
+            {"type": "header_gpio", "id": f"h{i}", "params": {"pins": ["IO1", "IO2"]}}
+            for i in range(count)
+        ],
+        "connections": [],
+        "constraints": {"fab": "jlcpcb"},
+        "parts": {"provider": "fixture", "database": "fixture-parts.sqlite"},
+    }
+    out = tmp_path / "hiergpio"
+    out.mkdir()
+    child = out / "hiergpio-h0.kicad_sch"
+    child.write_text("sentinel\n", encoding="utf-8")
+    result = generate(yaml.safe_dump(spec, sort_keys=False), out, route=False)
+    assert not result.ok
+    assert "hiergpio-h0.kicad_sch" in ";".join(result.errors)
+    assert child.read_text(encoding="utf-8") == "sentinel\n"
+
+
+
+def test_component_property_commands_write_generated_child_sheets(tmp_path: Path):
+    count = 41
+    spec = {
+        "spec_version": 1,
+        "board": {"name": "hiergpio", "size_mm": [100, 80], "layers": 2, "shape": "rect"},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "ldo"}]},
+        "blocks": [
+            {"type": "header_gpio", "id": f"h{i}", "params": {"pins": ["IO1", "IO2"]}}
+            for i in range(count)
+        ],
+        "connections": [],
+        "constraints": {"fab": "jlcpcb"},
+        "parts": {"provider": "fixture", "database": "fixture-parts.sqlite"},
+    }
+    out = tmp_path / "hiergpio"
+    result = generate(yaml.safe_dump(spec, sort_keys=False), out, route=False)
+    assert result.ok
+    child = out / "hiergpio-h0.kicad_sch"
+
+    apply_command(out, SetSymbolPropertyCommand("J1", "MPN", "child-part"))
+    assert "child-part" in child.read_text(encoding="utf-8")
+    assert "child-part" not in (out / "hiergpio.kicad_sch").read_text(encoding="utf-8")
+
+    apply_command(out, SetFieldCommand("J1", "LCSC", "C000000"))
+    assert "C000000" in child.read_text(encoding="utf-8")

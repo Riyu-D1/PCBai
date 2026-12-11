@@ -49,12 +49,13 @@ def test_commands_apply_and_undo_through_api(tmp_path: Path, monkeypatch) -> Non
     assert response.status_code == 200, response.text
     assert response.json()["data"]["applied"] == 1
     assert '(property "Value" "4k7"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+    assert '(property "Value" "4k7"' in (project / "demo.kicad_pcb").read_text(encoding="utf-8")
 
     response = client.post(f"/projects/{key}/undo", json={"actor": "human", "n": 1}, headers=auth())
     assert response.status_code == 200, response.text
     assert '(property "Value" "10k"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
     journal = client.get(f"/projects/{key}/journal", headers=auth()).json()["data"]
-    assert [entry["command"]["type"] for entry in journal] == ["set_symbol_property", "undo"]
+    assert [entry["command"]["type"] for entry in journal] == ["set_value", "undo"]
 
 
 def test_commands_reject_multi_project_directories_instead_of_editing_wrong_board(tmp_path: Path, monkeypatch) -> None:
@@ -323,3 +324,92 @@ def test_legacy_pinmap_library_and_fab_review_endpoints_are_real(tmp_path: Path,
     )
     assert long_review.status_code == 200, long_review.text
     assert long_review.json()["data"][0]["message"] == long_notes
+
+
+def test_schematic_files_endpoint_returns_hierarchy_root_first(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    root_text = """(kicad_sch (version 20260206) (generator pcbai) (uuid 11111111-1111-1111-1111-111111111111)
+  (sheet (at 10 10) (size 20 20) (uuid 22222222-2222-2222-2222-222222222222)
+    (property "Sheetname" "child" (at 10 10 0) (effects (font (size 1.27 1.27))))
+    (property "Sheetfile" "demo-child.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27)))))
+)
+"""
+    child_text = '(kicad_sch (version 20260206) (generator pcbai) (uuid 33333333-3333-3333-3333-333333333333))\n'
+    (project / "demo.kicad_sch").write_text(root_text, encoding="utf-8")
+    (project / "demo-child.kicad_sch").write_text(child_text, encoding="utf-8")
+
+    response = client.get(f"/projects/{key}/schematic/files", headers=auth())
+    assert response.status_code == 200, response.text
+    files = response.json()["data"]["files"]
+    assert [item["name"] for item in files] == ["demo.kicad_sch", "demo-child.kicad_sch"]
+    assert files[1]["content"] == child_text
+
+
+def test_schematic_files_endpoint_does_not_disclose_outside_sheet_paths(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    outside = tmp_path / "secret.kicad_sch"
+    outside.write_text('(kicad_sch (version 20260206) (generator pcbai) (uuid 44444444-4444-4444-4444-444444444444))\n', encoding="utf-8")
+    (project / "demo.kicad_sch").write_text("""(kicad_sch (version 20260206) (generator pcbai) (uuid 11111111-1111-1111-1111-111111111111)
+  (sheet (at 10 10) (size 20 20) (uuid 22222222-2222-2222-2222-222222222222)
+    (property "Sheetname" "outside" (at 10 10 0) (effects (font (size 1.27 1.27))))
+    (property "Sheetfile" "../secret.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27)))))
+)
+""", encoding="utf-8")
+
+    response = client.get(f"/projects/{key}/schematic/files", headers=auth())
+    assert response.status_code == 200, response.text
+    files = response.json()["data"]["files"]
+    assert [item["name"] for item in files] == ["demo.kicad_sch"]
+    assert "44444444-4444-4444-4444-444444444444" not in response.text
+
+
+def test_schematic_files_endpoint_preserves_subdirectory_sheet_names(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    (project / "sheets").mkdir()
+    child_text = '(kicad_sch (version 20260206) (generator pcbai) (uuid 55555555-5555-5555-5555-555555555555))\n'
+    (project / "sheets" / "child.kicad_sch").write_text(child_text, encoding="utf-8")
+    (project / "demo.kicad_sch").write_text("""(kicad_sch (version 20260206) (generator pcbai) (uuid 11111111-1111-1111-1111-111111111111)
+  (sheet (at 10 10) (size 20 20) (uuid 22222222-2222-2222-2222-222222222222)
+    (property "Sheetname" "child" (at 10 10 0) (effects (font (size 1.27 1.27))))
+    (property "Sheetfile" "sheets/child.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27)))))
+)
+""", encoding="utf-8")
+
+    response = client.get(f"/projects/{key}/schematic/files", headers=auth())
+    assert response.status_code == 200, response.text
+    files = response.json()["data"]["files"]
+    assert [item["name"] for item in files] == ["demo.kicad_sch", "sheets/child.kicad_sch"]
+    assert files[1]["content"] == child_text
+
+
+def test_schematic_files_endpoint_normalizes_sheet_paths_for_kicanvas(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    root_uuid = "11111111-1111-1111-1111-111111111111"
+    sheet_uuid = "22222222-2222-2222-2222-222222222222"
+    full_path = f"/{root_uuid}/{sheet_uuid}"
+    (project / "demo.kicad_sch").write_text(f"""(kicad_sch (version 20260206) (generator pcbai) (uuid {root_uuid})
+  (sheet (at 10 10) (size 20 20) (uuid {sheet_uuid})
+    (property "Sheetname" "child" (at 10 10 0) (effects (font (size 1.27 1.27))))
+    (property "Sheetfile" "demo-child.kicad_sch" (at 10 10 0) (effects (font (size 1.27 1.27))))
+    (instances (project "demo" (path "{full_path}" (page "2")))))
+)
+""", encoding="utf-8")
+
+    response = client.get(f"/projects/{key}/schematic/files", headers=auth())
+    assert response.status_code == 200, response.text
+    content = response.json()["data"]["files"][0]["content"]
+    assert f'(path "{full_path}"' not in content
+    assert f'(path "/{root_uuid}"' in content
+    assert full_path in (project / "demo.kicad_sch").read_text(encoding="utf-8")

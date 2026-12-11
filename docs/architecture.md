@@ -132,6 +132,16 @@ flowchart LR
 
 Generation is deterministic for a fixed spec, block versions, rules, random seeds, and input data. A green pipeline means only that the checks actually run passed; it does not mean the board is manufacturable, electrically correct, or proven on hardware.
 
+### Generated schematic readability
+
+The schematic generator lays out each block as a compact cluster on a 2.54 mm grid and orders blocks left-to-right by signal flow (power input, regulation, MCU, peripherals, headers, mechanical parts). Built-in blocks have hand-conventional local arrangements rather than purely geometric packing: USB-C CC resistors sit between connector and ESD array, regulator input/output capacitors sit on their respective sides, MCU decoupling sits beside the power pins, LEDs are series-wired, and mounting holes form a spaced mechanical cluster.
+
+Connectivity is written electrically rather than as pin-applied labels. Intra-block nets use real wires. Rails use power symbols on short stubs, with explicit `PWR_FLAG` wiring only where a power output requires it. Inter-block signals use one short labelled stub per disconnected block island; labels are never the sole connection at a component pin. Single unused pins receive explicit no-connect markers.
+
+Designs up to 40 physical BOM components are generated on one sheet. Above that threshold PCBai writes a root sheet plus one hierarchical child sheet per block. Non-power interface nets become sheet pins and hierarchical labels; power rails remain global power symbols rather than sheet pins. Project discovery and graph construction can read the unique readable files in such a hierarchy. Instance-aware expansion of a reused child sheet file is still a future parser gap, but generated PCBai hierarchies use one file per block instance.
+
+`pcbai_core.gen.schematic_quality` is the deterministic quality gate. It parses the generated schematic and checks positive wire count per block, zero global labels, symbol visible-body overlap, labels at wire endpoints rather than pins, power pins on power-symbol nets, no-connect correctness, and generated Reference/Value/label text against symbol bodies and other text. The text boxes are conservative geometric approximations, not exact font metrics. KiCad ERC and schematic/PCB parity remain the authoritative electrical checks; the quality gate exists because ERC does not measure readability.
+
 ## KiCad integration and IPC detection
 
 PCBai v1 treats KiCad files as the source of truth. It parses/writes the documented S-expression files directly, invokes `kicad-cli` as an external process for ERC/DRC/render/export work, and uses the legacy `pcbnew` Python module only inside a separate helper process for zone refill. The helper is external because KiCad's Python bindings are GPL-licensed; PCBai does not import or link them into package code.

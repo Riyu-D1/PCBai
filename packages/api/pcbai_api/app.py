@@ -26,7 +26,13 @@ from fastapi import Body, FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
-from pcbai_core.kicad.project import init_project, open_project, project_file_stems
+from pcbai_core.kicad.project import (
+    init_project,
+    open_project,
+    project_file_stems,
+    schematic_hierarchy_files,
+)
+from pcbai_core.kicad.sexpr import SAtom, children, first_child, parse_file, write_node
 from pcbai_core.models import Project
 from pcbai_core.parts import provider_from_environment, provider_from_project
 from pcbai_core.parts.select import PartsProviderError
@@ -479,9 +485,62 @@ def get_registered_journal(key: str) -> JSONResponse:
     return respond(work)
 
 
+
+
+def kicanvas_schematic_content(path: Path) -> str:
+    """Return schematic text with sheet instance paths normalized for KiCanvas.
+
+    KiCad stores a sheet instance as the full path including the sheet's own
+    UUID. The bundled KiCanvas hierarchy builder expects the parent path and
+    appends that UUID itself. This transformation is viewer-only; project
+    files on disk remain valid KiCad files.
+    """
+    parsed = parse_file(path)
+    if not parsed or not isinstance(parsed[0], list):
+        return path.read_text(encoding="utf-8")
+    root = parsed[0]
+    changed = False
+    for sheet in children(root, "sheet"):
+        uuid_node = first_child(sheet, "uuid")
+        if uuid_node is None or len(uuid_node) < 2:
+            continue
+        sheet_uuid = str(uuid_node[1])
+        suffix = "/" + sheet_uuid
+        for instances in children(sheet, "instances"):
+            for project_node in children(instances, "project"):
+                for path_node in children(project_node, "path"):
+                    if len(path_node) < 2:
+                        continue
+                    value = str(path_node[1])
+                    if value.endswith(suffix):
+                        parent = value[: -len(suffix)] or "/"
+                        path_node[1] = SAtom(parent, quoted=True)
+                        changed = True
+    if not changed:
+        return path.read_text(encoding="utf-8")
+    return write_node(root) + "\n"
+
+
 @app.get("/projects/{key}/schematic")
 def get_registered_schematic(key: str) -> FileResponse:
     return FileResponse(project_from_key(key).sch_path, media_type="text/plain")
+
+
+@app.get("/projects/{key}/schematic/files")
+def get_registered_schematic_files(key: str) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        project = project_from_key(key)
+        project_root = project.path.resolve()
+        files = []
+        for path in schematic_hierarchy_files(project.sch_path):
+            try:
+                relative = path.resolve().relative_to(project_root)
+            except ValueError:
+                continue
+            files.append({"name": relative.as_posix(), "content": kicanvas_schematic_content(path)})
+        return {"files": files}
+
+    return respond(work)
 
 
 @app.get("/projects/{key}/board")
@@ -490,7 +549,12 @@ def get_registered_board(key: str) -> FileResponse:
 
 
 def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
-    from pcbai_core.commands import MoveFootprintCommand, SetSymbolPropertyCommand
+    from pcbai_core.commands import (
+        AssignLcscCommand,
+        MoveFootprintCommand,
+        SetFieldCommand,
+        SetValueCommand,
+    )
 
     command_type = str(item.get("type", ""))
     raw_params = item.get("params")
@@ -502,14 +566,14 @@ def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
         key = str(params.get("key", ""))
         if not key:
             raise ValueError("set_field requires params.key")
-        return SetSymbolPropertyCommand(ref=ref, key=key, value=str(params.get("value", "")))
+        return SetFieldCommand(ref=ref, key=key, value=str(params.get("value", "")))
     if command_type == "set_value":
-        return SetSymbolPropertyCommand(ref=ref, key="Value", value=str(params.get("value", "")))
+        return SetValueCommand(ref=ref, value=str(params.get("value", "")))
     if command_type in {"assign_lcsc", "swap_part"}:
         lcsc = str(params.get("lcsc", "")).strip()
         if not lcsc:
             raise ValueError(f"{command_type} requires params.lcsc")
-        return SetSymbolPropertyCommand(ref=ref, key="LCSC", value=lcsc)
+        return AssignLcscCommand(ref=ref, lcsc=lcsc)
     if command_type == "move_footprint":
         return MoveFootprintCommand(
             ref=ref,

@@ -19,7 +19,7 @@ from .freerouting import run_freerouting
 from .pcb import Placement as GenPlacement
 from .pcb import PlacementError, apply_traces, auto_board_size, build_pcb, plan_placement
 from .router_bridge import run_router
-from .schematic import build_schematic
+from .schematic import build_schematic_files
 from .spec import safe_project_filename_stem, validate_spec_text
 from .symbols import FOOTPRINT_DIR, SYMBOL_LIB, load_footprint, transform_footprint_local_point
 
@@ -72,10 +72,27 @@ def require_spec_board_connectivity(design: ExpandedDesign, graph: DesignGraph) 
             if pin.component_ref in refs:
                 actual[(pin.component_ref, pin.number)] = net.name
 
+    interchangeable_esd: set[tuple[str, str]] = set()
+    for comp in design.components:
+        if comp.lib_id != "pcbai:ESD_Array_4CH":
+            continue
+        pin1 = (comp.ref, "1")
+        pin3 = (comp.ref, "3")
+        # USBLC6 pins 1 and 3 are interchangeable I/O channels. Run-1 boards
+        # used the opposite channel order; either order is the same circuit
+        # electrically, so do not orphan those generated projects when the
+        # deterministic block improves its schematic wire order.
+        if (
+            expected.get(pin1) != expected.get(pin3)
+            and actual.get(pin1) == expected.get(pin3)
+            and actual.get(pin3) == expected.get(pin1)
+        ):
+            interchangeable_esd.update((pin1, pin3))
+
     mismatches = [
         (ref, pin, net, actual.get((ref, pin)))
         for (ref, pin), net in expected.items()
-        if actual.get((ref, pin)) != net
+        if actual.get((ref, pin)) != net and (ref, pin) not in interchangeable_esd
     ]
     unexpected = [
         (ref, pin, net)
@@ -326,9 +343,25 @@ def generate(
     if placement_error is not None:
         return GenerateResult(ok=False, project_dir=str(out), errors=[str(placement_error)])
 
-    sch = build_schematic(design, project=board_name)
+    schematic_files = build_schematic_files(design, project=board_name)
+    existing_sheets = [out / filename for filename in schematic_files if (out / filename).exists()]
+    if existing_sheets and not overwrite:
+        return GenerateResult(
+            ok=False,
+            project_dir=str(out),
+            errors=[
+                "refusing to overwrite existing generated schematic files: "
+                + ", ".join(path.name for path in existing_sheets)
+                + "; choose an empty output directory or pass overwrite=True"
+            ],
+        )
+    sch = schematic_files[sch_path.name]
     sheet_uuid = child_value(sch, "uuid")
-    write_file(sch_path, [sch])
+    schematic_paths: list[Path] = []
+    for filename, sheet in schematic_files.items():
+        path = out / filename
+        write_file(path, [sheet])
+        schematic_paths.append(path)
 
     pcb, placements = build_pcb(
         design,
@@ -357,7 +390,7 @@ def generate(
         ok=True,
         project_dir=str(out),
         warnings=list(design.warnings),
-        files=[str(sch_path), str(pcb_path), str(pro_path), str(prl_path), str(yaml_path), *(str(path) for path in library_files)],
+        files=[* (str(path) for path in schematic_paths), str(pcb_path), str(pro_path), str(prl_path), str(yaml_path), *(str(path) for path in library_files)],
         mutated=True,
     )
 

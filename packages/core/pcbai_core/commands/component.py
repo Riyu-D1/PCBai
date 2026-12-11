@@ -16,14 +16,19 @@ from .base import (
     deserialize_node,
     find_footprint,
     find_symbol,
+    find_symbol_in_hierarchy,
     get_property,
     insert_at,
     new_uuid,
     num,
     q,
     remove_by_uuid,
+    require_annotated_reference,
+    restore_symbol_property_units,
     serialize_node,
     set_property,
+    set_symbol_property_in_hierarchy,
+    symbol_property_units_inverse,
 )
 
 
@@ -140,40 +145,61 @@ class SetFieldCommand(BaseCommand):
     def params(self) -> dict[str, Any]:
         return {"ref": self.ref, "key": self.key, "value": self.value}
 
-    def _load(self, root: Path) -> tuple[Any, Any, Any, Any, Any]:
+    def _load(self, root: Path) -> tuple[Any, Path, Any, Any, Any, Any]:
         project = open_project(root)
-        sch_parsed = parse_file(project.sch_path)
+        sch_path = project.sch_path
+        sch_parsed = parse_file(sch_path)
+        found = find_symbol_in_hierarchy(project, self.ref)
+        if found is not None:
+            sch_path, sch_parsed, _hier_root, _symbol = found
         pcb_parsed = parse_file(project.pcb_path)
         sch_root = sch_parsed[0]
         pcb_root = pcb_parsed[0]
         assert isinstance(sch_root, list) and isinstance(pcb_root, list)
-        return project, sch_parsed, pcb_parsed, sch_root, pcb_root
+        return project, sch_path, sch_parsed, pcb_parsed, sch_root, pcb_root
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
-        _, _, _, sch_root, pcb_root = self._load(root)
-        symbol = find_symbol(sch_root, self.ref)
+        require_annotated_reference(self.ref)
+        project, _, _, _, _, pcb_root = self._load(root)
+        units = symbol_property_units_inverse(project, self.ref, self.key)
         fp = find_footprint(pcb_root, self.ref)
-        if symbol is None and fp is None:
+        if not units and fp is None:
             raise CommandError(f"no component with reference {self.ref}")
+        first = units[0] if units else None
+        sch_state = (
+            {"existed": bool(first["existed"]), "value": first["value"]}
+            if first is not None
+            else None
+        )
         return {
             "ref": self.ref,
             "key": self.key,
-            "sch": _property_inverse(symbol, self.key),
+            "sch": sch_state,
+            "sch_units": units,
             "pcb": _property_inverse(fp, self.key) if self.key not in SCH_ONLY_KEYS else None,
         }
 
-    def _write(self, root: Path, key: str, sch_state: dict[str, Any] | None, pcb_state: dict[str, Any] | None, forward_value: str | None = None) -> None:
-        project, sch_parsed, pcb_parsed, sch_root, pcb_root = self._load(root)
+    def _write(
+        self,
+        root: Path,
+        key: str,
+        sch_state: dict[str, Any] | None,
+        pcb_state: dict[str, Any] | None,
+        forward_value: str | None = None,
+        sch_units: list[dict[str, Any]] | None = None,
+    ) -> None:
+        project, sch_path, sch_parsed, pcb_parsed, sch_root, pcb_root = self._load(root)
         symbol = find_symbol(sch_root, self.ref)
         fp = find_footprint(pcb_root, self.ref)
-        if symbol is None and fp is None:
+        if symbol is None and not sch_units and fp is None:
             raise CommandError(f"no component with reference {self.ref}")
         changed_sch = changed_pcb = False
-        if sch_state is not None and symbol is not None:
-            if forward_value is not None:
-                set_property(symbol, key, forward_value)
-            else:
-                _restore_property(symbol, key, sch_state)
+        if forward_value is not None:
+            set_symbol_property_in_hierarchy(project, self.ref, key, forward_value)
+        elif sch_units:
+            restore_symbol_property_units(sch_units, self.ref, key, project.path)
+        elif sch_state is not None and symbol is not None:
+            _restore_property(symbol, key, sch_state)
             changed_sch = True
         if key not in SCH_ONLY_KEYS and fp is not None:
             if forward_value is not None:
@@ -182,19 +208,19 @@ class SetFieldCommand(BaseCommand):
                 _restore_property(fp, key, pcb_state)
             changed_pcb = True
         if changed_sch:
-            write_file(project.sch_path, sch_parsed)
+            write_file(sch_path, sch_parsed)
         if changed_pcb:
             write_file(project.pcb_path, pcb_parsed)
 
     def apply(self, root: Path) -> None:
         if self.inverse is None:
             self.inverse = self.compute_inverse(root)
-        self._write(root, self.key, self.inverse.get("sch"), self.inverse.get("pcb"), forward_value=self.value)
+        self._write(root, self.key, self.inverse.get("sch"), self.inverse.get("pcb"), forward_value=self.value, sch_units=self.inverse.get("sch_units"))
 
     def apply_inverse(self, root: Path) -> None:
         if self.inverse is None:
             raise CommandError("command has no recorded inverse")
-        self._write(root, self.inverse["key"], self.inverse.get("sch"), self.inverse.get("pcb"))
+        self._write(root, self.inverse["key"], self.inverse.get("sch"), self.inverse.get("pcb"), sch_units=self.inverse.get("sch_units"))
 
     @classmethod
     def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SetFieldCommand:

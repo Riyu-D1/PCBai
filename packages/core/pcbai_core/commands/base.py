@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from ..kicad.project import open_project
+from ..kicad.project import open_project, schematic_hierarchy_files
 from ..kicad.sexpr import (
     Node,
     SAtom,
@@ -90,6 +90,123 @@ def require_symbol(root_node: list[Node], ref: str) -> list[Node]:
     if symbol is None:
         raise CommandError(f"no schematic symbol with reference {ref}")
     return symbol
+
+
+def require_annotated_reference(ref: str) -> None:
+    if ref.endswith("?"):
+        raise CommandError(f"cannot edit unannotated reference {ref!r}; annotate the schematic so each component has a unique reference")
+
+
+def find_symbols_in_hierarchy(project: Any, ref: str) -> list[tuple[Path, list[Node], list[Node], list[Node]]]:
+    """Find every unit/instance of a reference across a schematic hierarchy."""
+    matches: list[tuple[Path, list[Node], list[Node], list[Node]]] = []
+    for path in schematic_hierarchy_files(project.sch_path):
+        parsed = parse_file(path)
+        if not parsed or not isinstance(parsed[0], list):
+            continue
+        root_node = parsed[0]
+        for symbol in children(root_node, "symbol"):
+            from ..kicad.project import symbol_reference
+
+            if symbol_reference(symbol) == ref:
+                matches.append((path, parsed, root_node, symbol))
+    return matches
+
+
+def find_symbol_in_hierarchy(project: Any, ref: str) -> tuple[Path, list[Node], list[Node], list[Node]] | None:
+    """Find the first symbol for a reference across a schematic hierarchy."""
+    matches = find_symbols_in_hierarchy(project, ref)
+    return matches[0] if matches else None
+
+
+def _symbol_uuid(symbol: list[Node]) -> str | None:
+    uuid_node = first_child(symbol, "uuid")
+    return str(uuid_node[1]) if uuid_node is not None and len(uuid_node) > 1 else None
+
+
+def symbol_property_units_inverse(project: Any, ref: str, key: str) -> list[dict[str, Any]]:
+    """Record per-unit property state for schematic symbols in a hierarchy."""
+    units: list[dict[str, Any]] = []
+    per_file_index: dict[Path, int] = {}
+    project_root = Path(project.path).resolve()
+    for path, _parsed, _root, symbol in find_symbols_in_hierarchy(project, ref):
+        index = per_file_index.get(path, 0)
+        per_file_index[path] = index + 1
+        existing = get_property(symbol, key)
+        try:
+            stored_path = path.resolve().relative_to(project_root).as_posix()
+        except ValueError:
+            stored_path = str(path)
+        units.append({
+            "path": stored_path,
+            "uuid": _symbol_uuid(symbol),
+            "index": index,
+            "existed": existing is not None,
+            "value": existing,
+        })
+    return units
+
+
+def set_symbol_property_in_hierarchy(project: Any, ref: str, key: str, value: str | None) -> int:
+    """Set a property on every unit of a reference, writing each sheet once."""
+    matches = find_symbols_in_hierarchy(project, ref)
+    parsed_by_path: dict[Path, list[Node]] = {}
+    for path, parsed, _root, _symbol in matches:
+        parsed_by_path[path] = parsed
+    # Preflight every sheet before mutating any in-memory copy. In particular,
+    # a split component must not update its writable unit and then fail on a
+    # read-only sibling, because failed commands are not journaled for undo.
+    for path in parsed_by_path:
+        try:
+            with open(path, "r+b"):
+                pass
+        except OSError as exc:
+            raise CommandError(f"cannot write schematic sheet {path}: {exc}") from exc
+    for _path, _parsed, _root, symbol in matches:
+        set_property(symbol, key, value)
+    for path, parsed in parsed_by_path.items():
+        write_file(path, parsed)
+    return len(matches)
+
+
+def restore_symbol_property_units(units: list[dict[str, Any]], ref: str, key: str, project_root: Path | None = None) -> int:
+    """Restore per-unit property states recorded by symbol_property_units_inverse."""
+    parsed_by_path: dict[Path, list[Node]] = {}
+    changed: set[Path] = set()
+    restored = 0
+    for unit in units:
+        path = Path(str(unit["path"]))
+        if not path.is_absolute() and project_root is not None:
+            path = project_root / path
+        parsed = parsed_by_path.get(path)
+        if parsed is None:
+            parsed = parse_file(path)
+            parsed_by_path[path] = parsed
+        if not parsed or not isinstance(parsed[0], list):
+            continue
+        root_node = parsed[0]
+        from ..kicad.project import symbol_reference
+
+        all_symbols = list(children(root_node, "symbol"))
+        units_in_file = [symbol for symbol in all_symbols if symbol_reference(symbol) == ref]
+        target = None
+        uuid = unit.get("uuid")
+        if uuid:
+            # Reference edits intentionally change the key used to collect
+            # units_in_file. UUIDs are the stable identity for undo in that case.
+            target = next((item for item in all_symbols if _symbol_uuid(item) == uuid), None)
+        if target is None:
+            index = int(unit.get("index", 0))
+            if 0 <= index < len(units_in_file):
+                target = units_in_file[index]
+        if target is None:
+            continue
+        set_property(target, key, unit.get("value") if unit.get("existed") else None)
+        changed.add(path)
+        restored += 1
+    for path in changed:
+        write_file(path, parsed_by_path[path])
+    return restored
 
 
 def find_footprint(root_node: list[Node], ref: str) -> list[Node] | None:
@@ -246,21 +363,33 @@ class SetSymbolPropertyCommand(BaseCommand):
         return {"ref": self.ref, "key": self.key, "value": self.value}
 
     def compute_inverse(self, root: Path) -> dict[str, Any]:
+        require_annotated_reference(self.ref)
         project = open_project(root)
-        root_node = parse_file(project.sch_path)[0]
-        assert isinstance(root_node, list)
-        symbol = require_symbol(root_node, self.ref)
-        existing = get_property(symbol, self.key)
-        return {"ref": self.ref, "key": self.key, "value": existing, "had_property": existing is not None and existing != ""}
+        units = symbol_property_units_inverse(project, self.ref, self.key)
+        if not units:
+            raise CommandError(f"no schematic symbol with reference {self.ref}")
+        first = units[0]
+        return {
+            "ref": self.ref,
+            "key": self.key,
+            "value": first["value"],
+            "had_property": first["existed"] and first["value"] != "",
+            "units": units,
+        }
+
+    def _set_first(self, root: Path, key: str, value: str | None) -> None:
+        project = open_project(root)
+        found = find_symbol_in_hierarchy(project, self.ref)
+        if found is None:
+            raise CommandError(f"no schematic symbol with reference {self.ref}")
+        path, parsed, _root_node, symbol = found
+        set_property(symbol, key, value)
+        write_file(path, parsed)
 
     def _set(self, root: Path, key: str, value: str | None) -> None:
         project = open_project(root)
-        parsed = parse_file(project.sch_path)
-        root_node = parsed[0]
-        assert isinstance(root_node, list)
-        symbol = require_symbol(root_node, self.ref)
-        set_property(symbol, key, value)
-        write_file(project.sch_path, parsed)
+        if set_symbol_property_in_hierarchy(project, self.ref, key, value) == 0:
+            raise CommandError(f"no schematic symbol with reference {self.ref}")
 
     def apply(self, root: Path) -> None:
         if self.inverse is None:
@@ -270,10 +399,13 @@ class SetSymbolPropertyCommand(BaseCommand):
     def apply_inverse(self, root: Path) -> None:
         if self.inverse is None:
             raise CommandError("command has no recorded inverse")
-        if self.inverse.get("had_property"):
-            self._set(root, self.inverse["key"], self.inverse.get("value") or "")
+        units = self.inverse.get("units")
+        if isinstance(units, list) and units:
+            restore_symbol_property_units(units, self.ref, str(self.inverse["key"]), Path(root) if Path(root).is_dir() else Path(root).parent)
+        elif self.inverse.get("had_property"):
+            self._set_first(root, self.inverse["key"], self.inverse.get("value") or "")
         else:
-            self._set(root, self.inverse["key"], None)
+            self._set_first(root, self.inverse["key"], None)
 
     @classmethod
     def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SetSymbolPropertyCommand:

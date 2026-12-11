@@ -1,19 +1,20 @@
 # PCBai progress
 
-Last updated: 2026-12-10 00:51 UTC
+Last updated: 2026-12-10 02:55 UTC
 
 ## Run 2 baseline
 
 - [x] PR #1 merged into `main` as `f3de168c9f86e59768e5d21b92af016ccf9bc250`; GitHub check runs on that commit report `python-and-docs`, `example-acceptance`, and `web-example` successful.
 - [x] Run-2 baseline written at `docs/run2-baseline.md` before feature work. Baseline validation commands run on 2026-12-10: `python3 -m pytest -q` (**360 passed, 1 skipped, 2 warnings**), `ruff check .` (**passed**), `mypy` (**clean, 67 source files**), and web `pnpm test` (**14 passed**).
 - [x] Required external skill sources cloned/read; selected skills installed in `.agents/skills/` and documented in `docs/skills-used.md`.
-- [ ] Remaining Part A gaps are open. The baseline directly confirmed the two largest product gaps: the ESP32 schematic has **0 wires / 89 global labels**, and its placement clusters passives away from the pins they serve on a fixed **90×70 mm** board.
+- [ ] Remaining Part A gaps are open. The baseline directly confirmed the two largest product gaps: the ESP32 schematic had **0 wires / 89 global labels**, and its placement clusters passives away from the pins they serve on a fixed **90×70 mm** board.
 
 ## Run 2 Part A progress
 
-- [~] A1 repository/platform/rules is underway, not complete. On branch `devin/run2-a1-ci-rules-licenses`, `python3 -m pytest tests/repo tests/cli/test_cli_surface.py -q` passed (**28 passed**), and both new JLC custom-rule files were syntax-exercised by copying each as the temporary project's `.kicad_dru` and running `kicad-cli pcb drc`; KiCad 10.0.8 wrote valid reports for both. macOS/Windows jobs are added to CI but have not yet reported.
+- [x] A1 repository/platform/rules implementation is complete on [PR #3](https://github.com/Riyu-D1/PCBai/pull/3): `python-and-docs`, `example-acceptance`, `web-example`, `python-unit-macos-latest`, `python-unit-windows-latest`, and Devin Review are green. The PR remains open because it touches licence/JLCPCB restricted-merge categories, not because validation is missing. During validation we found and fixed two root causes: literal `(condition "true")` is not a valid unconditional KiCad custom-rule form, and pad/via hole spacing must be separated from hole-size constraints.
 - [x] JLCPCB capabilities were re-fetched on 2026-12-10 from `https://jlcpcb.com/capabilities/pcb-capabilities`; 2-layer and new 4-layer `.kicad_dru` files now encode the dated source, minimum track/clearance, hole/via geometry, annular rings, hole spacing/clearance, edge clearance, silk clearance, and silk text dimensions.
 - [x] KiCad library licence/provenance is now explicit: vendored footprint/symbol source commits are recorded in `THIRD_PARTY_NOTICES.md` and `docs/licenses.md`, and `packages/core/pcbai_core/gen/data/KICAD_LIBRARIES_LICENSE.md` is included in the built core wheel (verified by inspecting `pcbai_core-0.1.0-py3-none-any.whl`: licence present, 28 footprints present, symbol library present).
+- [x] A2 readable schematics is implemented on branch `devin/run2-a2-readable-schematics`. Generated schematics use deterministic 2.54 mm-grid block clusters, real wires, power symbols for rails, no global labels, no-connect markers, filled title blocks, and short labels only on inter-block signal stubs. Large designs above 40 physical BOM components use a root sheet plus per-block hierarchical child sheets with sheet pins/hierarchical labels for non-power interface nets. Verified with `python3 -m pytest tests/generation/test_schematic_quality.py -q` (**7 passed**), including a 41-header hierarchy whose root sheet has 41 sheet symbols, whose exported `h0_IO1` net connects all 41 headers, and whose KiCad ERC is clean. The quality gate now checks symbol overlap plus Reference/Value/label text against symbols and other text using conservative geometric text boxes. On the committed examples, strict checks pass with fast-test **33 wires / 0 labels / 0 global labels / 0 quality errors / ERC 0 / DRC 0 / parity 0** and ESP32-S3 **131 wires / 73 labels / 0 global labels / 0 quality errors / ERC 0 / DRC 0 / parity 0**. The KiCad-exported netlist test also fails if one exported net merges pins from multiple design nets; both examples currently have no merged design nets. SVG/PNG renders are committed in `docs/screenshots/` and were visually inspected. Remaining honesty caveat: text geometry is approximate rather than exact font metrics, and nothing here is proven on hardware.
 
 ## Current status
 

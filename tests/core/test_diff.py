@@ -1,3 +1,4 @@
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -86,14 +87,17 @@ def test_diff_reports_schematic_rewire_without_pcb_update(tmp_path):
 
     sch = next(project.glob("*.kicad_sch"))
     text = sch.read_text()
-    assert text.count('(global_label "led_led_a"') >= 2
-    sch.write_text(text.replace('(global_label "led_led_a"', '(global_label "usb_CC1"', 1))
+    match = re.search(r'\(symbol\s+\(lib_id "pcbai:LED"\)\s+\(at ([0-9.]+) ([0-9.]+) 180\)', text)
+    assert match is not None
+    old_at = f"(at {match.group(1)} {match.group(2)} 180)"
+    new_at = f"(at {match.group(1)} {float(match.group(2)) + 2.54:.2f} 180)"
+    sch.write_text(text.replace(old_at, new_at, 1))
 
     result = diff_project(project, "HEAD")
-    assert result["summary"]["nets_changed"] == 2
-    by_net = {item["net"]: item for item in result["nets"]["changed"]}
-    assert by_net["led_led_a"]["pins_removed"]
-    assert by_net["usb_CC1"]["pins_added"]
+    assert result["summary"]["nets_changed"] >= 1
+    assert result["summary"]["nets_added"] >= 1
+    added = result["nets"]["added"]
+    assert any(["D1", "2"] in item["pins"] for item in added)
     assert result["summary"]["pcb_nets_changed"] == 0
 
 
