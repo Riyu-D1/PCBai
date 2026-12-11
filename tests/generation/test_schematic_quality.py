@@ -12,7 +12,7 @@ import yaml
 from pcbai_core.gen import expand_spec, generate, validate_spec
 from pcbai_core.gen.schematic_quality import analyze_schematic
 from pcbai_core.kicad.project import schematic_hierarchy_files, schematic_symbols
-from pcbai_core.kicad.sexpr import first_child, parse_file
+from pcbai_core.kicad.sexpr import children, first_child, parse_file
 
 KICAD_CLI = shutil.which("kicad-cli")
 integration = pytest.mark.skipif(KICAD_CLI is None, reason="kicad-cli not installed")
@@ -184,6 +184,43 @@ def test_large_design_uses_hierarchical_sheets(tmp_path: Path) -> None:
 
     hierarchy_files = schematic_hierarchy_files(root_path)
     assert len(hierarchy_files) == count + 1
+
+    child_root = parse_file(child_path)[0]
+    j1_instance_path = ""
+    j1_symbol_uuid = ""
+    for symbol in children(child_root, "symbol"):
+        reference = next(
+            (prop for prop in children(symbol, "property") if len(prop) > 2 and str(prop[1]) == "Reference" and str(prop[2]) == "J1"),
+            None,
+        )
+        if reference is None:
+            continue
+        uuid_node = first_child(symbol, "uuid")
+        instances = first_child(symbol, "instances")
+        project = first_child(instances, "project") if instances is not None else None
+        instance_path = first_child(project, "path") if project is not None else None
+        if instance_path is not None and uuid_node is not None:
+            j1_instance_path = str(instance_path[1])
+            j1_symbol_uuid = str(uuid_node[1])
+    assert j1_instance_path.count("/") == 2
+    assert j1_symbol_uuid
+    instance_segments = [segment for segment in j1_instance_path.split("/") if segment]
+    expected_board_path = "/" + "/".join([*instance_segments[1:], j1_symbol_uuid])
+
+    pcb_root = parse_file(out / "hiergpio.kicad_pcb")[0]
+    j1_footprint = next(
+        footprint
+        for footprint in children(pcb_root, "footprint")
+        if any(len(prop) > 2 and str(prop[1]) == "Reference" and str(prop[2]) == "J1" for prop in children(footprint, "property"))
+    )
+    footprint_path = first_child(j1_footprint, "path")
+    footprint_sheetfile = first_child(j1_footprint, "sheetfile")
+    footprint_sheetname = first_child(j1_footprint, "sheetname")
+    assert footprint_path is not None and str(footprint_path[1]) == expected_board_path
+    assert not str(footprint_path[1]).startswith("/" + instance_segments[0] + "/")
+    assert footprint_sheetfile is not None and str(footprint_sheetfile[1]) == child_path.name
+    assert footprint_sheetname is not None and str(footprint_sheetname[1]) == "/h0/"
+
     refs = {
         str(prop[2])
         for symbol in schematic_symbols(root_path)
@@ -210,3 +247,11 @@ def test_large_design_uses_hierarchical_sheets(tmp_path: Path) -> None:
     signal = next(net for net in xml_root.findall(".//net") if net.get("name", "").lstrip("/") == "h0_IO1")
     refs = {node.get("ref") for node in signal.findall("node")}
     assert refs == {f"J{i}" for i in range(1, count + 1)}
+
+
+def test_kicad_board_symbol_path_omits_root_sheet_and_includes_symbol_uuid() -> None:
+    from pcbai_core.kicad.project import footprint_path_for_symbol
+
+    assert footprint_path_for_symbol("/root-uuid", "symbol-uuid") == "/symbol-uuid"
+    assert footprint_path_for_symbol("/root-uuid/sheet-uuid", "symbol-uuid") == "/sheet-uuid/symbol-uuid"
+    assert footprint_path_for_symbol("/root-uuid/sheet-uuid/nested-uuid", "symbol-uuid") == "/sheet-uuid/nested-uuid/symbol-uuid"

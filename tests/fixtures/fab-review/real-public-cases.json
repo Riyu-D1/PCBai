@@ -1,0 +1,34 @@
+{
+  "notes": "Short public quotations used only as parser regression fixtures with source attribution. They are not fab rules, not PCBai validation data, and not evidence about any PCBai-generated board.",
+  "accessed": "2026-12-11",
+  "cases": [
+    {
+      "id": "embdev-478351-trace-spacing",
+      "source": "https://embdev.net/topic/478351",
+      "context": "Public forum post quoting JLCPCB's rejection/question for a four-layer board with 0.089 mm trace/clearance.",
+      "text": "As the picture, we found the trace width and trace clearance is only 0.089mm, and the spacing between traces is too small, we need Min.0.25mm spacing. The minimum via diameter: 0.45mm. The Min drill hole: Min. 0.3mm for 2-layer board, Min. 0.2mm for 4-layer/6layer board. Trace width and trace clearance: Min. 0.1mm. The spacing from trace to through pads: Min 0.127MM. The spacing from hole to trace: Min. 0.25mm. The spacing from hole to hole: Min. 0.25mm.",
+      "expected_rules": ["minimum-trace", "spacing-clearance", "drill-hole"]
+    },
+    {
+      "id": "classic-computing-36365-hasl-enig",
+      "source": "https://forum.classic-computing.de/forum/index.php?thread%2F36365-jlcpcb-und-deren-auf-preispolitik%2F=",
+      "context": "Public forum post quoting JLCPCB's engineering query about exposed pads, HASL solder-bridging risk, and an ENIG surcharge.",
+      "text": "Sorry to bother you, but we'd like to confirm with you an issue found during review of your PCB order before proceeding. As shown below, we have reviewed your PCB design and noticed a high number of exposed copper pads. Using the HASL surface finish on such a design increases the risk of short circuits due to potential solder bridging between pads. To minimize this risk, we recommend opting for the ENIG finish. ENIG provides a more uniform and controlled finish, which is better suited for PCBs with numerous exposed pads. Please note that selecting ENIG will incur an additional cost, is that acceptable for you?",
+      "expected_rules": ["surface-finish-bridging"]
+    },
+    {
+      "id": "lmmnc-6823-soldermask-opening",
+      "source": "https://lookmumnocomputer.discourse.group/t/jlcpcb-front-panel-screwup/6823",
+      "context": "Public Discourse post quoting JLCPCB's question about solder-mask openings not matching circles on front panels.",
+      "text": "Sorry to bother you, but there is an issue that we want to confirm with you before proceeding. As shown below, the yellow solder mask opening can't match the circles, is that normal? Shall we proceed as per gerber file?",
+      "expected_rules": ["soldermask"]
+    },
+    {
+      "id": "burariweb-drill-compensation",
+      "source": "https://burariweb.info/electronic-work/jlcpcb-gerber-data-reupload.html",
+      "context": "Public blog post quoting JLCPCB's question about integer drill sizes and whether the Gerber drill data had already been compensated.",
+      "text": "Sorry to bother you, but there is an issue that we want to confirm with you before proceeding. As shown below, comparing the drill diameter the drawing chart, it seems that the holes on the drill layer have been compensated, is the file used for production before? Usually, the drilling data in the original file are not integer, but now the drilling data in the file are integer, so we are confused. Please help to confirm A or B? A: If the file is production file, we fabricate as per this gerber without further compensation and optimization. B: If the gerber is original file, that means we will add +0.05 for NPTH and +0.15 for PTH, +0.015mm trace width when we making production file.",
+      "expected_rules": ["drill-hole"]
+    }
+  ]
+}

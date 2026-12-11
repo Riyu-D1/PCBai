@@ -448,6 +448,32 @@ class TestPipeline:
                     nets.add(str(net[1]))
         assert "GND" in nets
 
+    def test_generated_flat_pcb_paths_use_symbol_uuids_without_root_sheet(self, tmp_path):
+        from pcbai_core.kicad.project import footprint_reference, property_value
+        from pcbai_core.kicad.sexpr import children, first_child, parse_file
+
+        spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+        result = generate(spec_text, tmp_path / "out", route=False)
+        project_dir = Path(result.project_dir)
+        schematic_root = parse_file(next(project_dir.glob("*.kicad_sch")))[0]
+        symbol_uuids = {}
+        for symbol in children(schematic_root, "symbol"):
+            ref = property_value(symbol, "Reference")
+            uuid_node = first_child(symbol, "uuid")
+            if ref and uuid_node is not None and len(uuid_node) > 1:
+                symbol_uuids[ref] = str(uuid_node[1])
+
+        pcb_root = parse_file(next(project_dir.glob("*.kicad_pcb")))[0]
+        checked = 0
+        for footprint in children(pcb_root, "footprint"):
+            ref = footprint_reference(footprint)
+            if ref not in symbol_uuids:
+                continue
+            path_node = first_child(footprint, "path")
+            assert path_node is not None and str(path_node[1]) == "/" + symbol_uuids[ref]
+            checked += 1
+        assert checked > 0
+
 
 # ---------------------------------------------------------------------------
 # kicad-cli integration
@@ -982,6 +1008,85 @@ def test_route_project_offsets_stitching_vias_for_shifted_board_origin(tmp_path,
 
 # ---------------------------------------------------------------------------
 # run-2 expanded block library and project-local blocks
+
+
+def test_four_layer_spec_generates_four_copper_layer_board(tmp_path: Path) -> None:
+    from pcbai_core.kicad.sexpr import child_value, children, first_child, parse_file
+
+    spec = base_spec()
+    spec["board"]["layers"] = 4
+    spec["board"]["stackup_preset"] = "jlcpcb_4layer"
+    result = generate(yaml.safe_dump(spec, sort_keys=False), tmp_path / "four-layer", route=False)
+    assert result.ok, result.errors
+
+    parsed = parse_file(tmp_path / "four-layer" / "t.kicad_pcb")
+    layers = first_child(parsed[0], "layers")
+    copper = [(str(node[0]), str(node[1])) for node in layers[1:] if str(node[1]).endswith(".Cu")]
+    assert copper == [("0", "F.Cu"), ("4", "In1.Cu"), ("6", "In2.Cu"), ("2", "B.Cu")]
+    zone_layers = {child_value(zone, "layer") for zone in children(parsed[0], "zone")}
+    assert {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu"} <= zone_layers
+    try:
+        import pcbnew
+    except ImportError:
+        return
+    board = pcbnew.LoadBoard(str(tmp_path / "four-layer" / "t.kicad_pcb"))
+    assert board.GetCopperLayerCount() == 4
+
+
+def test_four_layer_rf_keepout_covers_inner_copper(tmp_path: Path) -> None:
+    from pcbai_core.kicad.sexpr import children, first_child, parse_file
+
+    spec = base_spec()
+    spec["board"]["size_mm"] = [90, 70]
+    spec["board"]["layers"] = 4
+    spec["blocks"].append({"type": "esp32s3_wroom1", "id": "mcu"})
+    result = generate(yaml.safe_dump(spec, sort_keys=False), tmp_path / "four-layer-rf", route=False)
+    assert result.ok, result.errors
+
+    parsed = parse_file(tmp_path / "four-layer-rf" / "t.kicad_pcb")
+    rf_zones = []
+    for footprint in children(parsed[0], "footprint"):
+        if "ESP32-S3-WROOM-1" not in str(footprint[1]):
+            continue
+        for zone in children(footprint, "zone"):
+            keepout = first_child(zone, "keepout")
+            if keepout and any(isinstance(item, list) and item[:2] == ["copperpour", "not_allowed"] for item in keepout[1:]):
+                rf_zones.append(zone)
+    assert rf_zones
+    for zone in rf_zones:
+        layers_node = first_child(zone, "layers")
+        assert layers_node is not None
+        assert {str(layer) for layer in layers_node[1:]} == {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu"}
+
+    library = parse_file(tmp_path / "four-layer-rf" / "pcbai.pretty" / "ESP32-S3-WROOM-1.kicad_mod")
+    library_zones = [
+        zone
+        for zone in children(library[0], "zone")
+        if first_child(zone, "keepout") is not None
+    ]
+    assert library_zones
+    for zone in library_zones:
+        layers_node = first_child(zone, "layers")
+        assert layers_node is not None
+        assert {str(layer) for layer in layers_node[1:]} == {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu"}
+
+    if KICAD_CLI:
+        report_path = tmp_path / "four-layer-rf" / "drc.json"
+        subprocess.run(
+            [KICAD_CLI, "pcb", "drc", "--format", "json", "--output", str(report_path), "t.kicad_pcb"],
+            cwd=tmp_path / "four-layer-rf",
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        assert not any(violation.get("type") == "lib_footprint_mismatch" for violation in report.get("violations", []))
+    try:
+        import pcbnew
+    except ImportError:
+        return
+    board = pcbnew.LoadBoard(str(tmp_path / "four-layer-rf" / "t.kicad_pcb"))
+    assert board.GetCopperLayerCount() == 4
 
 
 def test_project_local_custom_block_expands_and_validates(tmp_path: Path) -> None:

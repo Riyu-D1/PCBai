@@ -96,6 +96,38 @@ jobs:
             macos-15) pnpm --filter @pcbai/desktop exec electron-builder --publish never --mac --arm64 ;;
           esac
 
+      - name: Install and smoke Linux installers
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          sudo apt-get update
+          if apt-cache show libfuse2 >/dev/null 2>&1; then fuse_packages="fuse libfuse2"; else fuse_packages="fuse3 libfuse2t64"; fi
+          sudo apt-get install -y xvfb $fuse_packages ./packages/desktop/dist/PCBai-*-amd64.deb
+          test -x /opt/PCBai/pcbai
+          chmod +x packages/desktop/dist/PCBai-*-x86_64.AppImage
+          appimage=$(realpath packages/desktop/dist/PCBai-*-x86_64.AppImage)
+          xvfb-run -a pnpm --filter @pcbai/desktop exec node scripts/smoke-installed.mjs /opt/PCBai/pcbai "$appimage"
+
+      - name: Copy and smoke macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/pcbai-dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/pcbai-dmg" packages/desktop/dist/PCBai-*.dmg
+          cp -R "$RUNNER_TEMP/pcbai-dmg/PCBai.app" "$RUNNER_TEMP/PCBai.app"
+          hdiutil detach "$RUNNER_TEMP/pcbai-dmg"
+          pnpm --filter @pcbai/desktop exec node scripts/smoke-installed.mjs "$RUNNER_TEMP/PCBai.app/Contents/MacOS/PCBai"
+
+      - name: Install and smoke Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-Item packages/desktop/dist/PCBai-*.exe
+          Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\PCBai\PCBai.exe'
+          if (!(Test-Path $exe)) { throw "installed PCBai executable missing: $exe" }
+          pnpm --filter @pcbai/desktop exec node scripts/smoke-installed.mjs $exe
+
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v4
         with:

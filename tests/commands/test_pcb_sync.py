@@ -1,9 +1,11 @@
 """Schematic-to-PCB synchronization and generalized rerouting tests."""
 
+import copy
 import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 from pcbai_core.commands import (
     AddComponentCommand,
     MoveFootprintCommand,
@@ -12,10 +14,21 @@ from pcbai_core.commands import (
     undo_last,
 )
 from pcbai_core.diff import schematic_netlist_pinsets
+from pcbai_core.gen import generate
 from pcbai_core.graph.build import load_graph
 from pcbai_core.kicad.project import footprint_reference, open_project, pcb_footprints, position
-from pcbai_core.kicad.sexpr import SAtom, children, first_child, parse_file, write_file
-from pcbai_core.pcb_sync import pin_net_assignments, resolve_pcb_assignments, sync_project_pcb
+from pcbai_core.kicad.sexpr import SAtom, child_value, children, first_child, parse_file, write_file
+from pcbai_core.models import DesignGraph, Net, Pin
+from pcbai_core.pcb_sync import (
+    PcbSyncResult,
+    _apply_net_number_renames,
+    _sheet_link_for_footprint,
+    _update_existing_footprint_links,
+    compute_safe_net_renames,
+    pin_net_assignments,
+    resolve_pcb_assignments,
+    sync_project_pcb,
+)
 
 
 def copy_fast_test(tmp_path: Path) -> Path:
@@ -43,6 +56,51 @@ def pad_net(fp, number: str) -> str | None:
 
 def test_pin_assignment_preserves_kicad_netlist_spelling() -> None:
     assert pin_net_assignments({"/Sheet/mcu_PA0": {("U1", "1")}}) == {("U1", "1"): "/Sheet/mcu_PA0"}
+
+
+def test_compute_net_renames_translates_reannotated_references() -> None:
+    graph = DesignGraph(nets={"usb_cc1_old": Net(name="usb_cc1_old", pins=[Pin(component_ref="R1", number="1"), Pin(component_ref="C1", number="1")])})
+    assignments = {("R2", "1"): "usb_CC1", ("C1", "1"): "usb_CC1"}
+
+    renames = compute_safe_net_renames(graph, assignments, {"R1": "R2"})
+
+    assert renames == {"usb_cc1_old": "usb_CC1"}
+
+
+def test_compute_net_renames_supports_simultaneous_anonymous_swap() -> None:
+    graph = DesignGraph(
+        nets={
+            "Net-(R1-1)": Net(name="Net-(R1-1)", pins=[Pin(component_ref="R1", number="1"), Pin(component_ref="C1", number="1")]),
+            "Net-(R2-1)": Net(name="Net-(R2-1)", pins=[Pin(component_ref="R2", number="1"), Pin(component_ref="C2", number="1")]),
+        }
+    )
+    assignments = {
+        ("R1", "1"): "Net-(R1-1)",
+        ("C2", "1"): "Net-(R1-1)",
+        ("R2", "1"): "Net-(R2-1)",
+        ("C1", "1"): "Net-(R2-1)",
+    }
+
+    renames = compute_safe_net_renames(graph, assignments, {"R1": "R2", "R2": "R1"})
+
+    assert renames == {"Net-(R1-1)": "Net-(R2-1)", "Net-(R2-1)": "Net-(R1-1)"}
+
+
+def test_compute_net_renames_rejects_copper_only_target_collision() -> None:
+    graph = DesignGraph(nets={"old_net": Net(name="old_net", pins=[Pin(component_ref="R1", number="1")])})
+    assignments = {("R1", "1"): "COPPER_ONLY"}
+
+    renames = compute_safe_net_renames(graph, assignments, board_net_names={"COPPER_ONLY"})
+
+    assert renames == {}
+
+
+def test_net_number_renames_preserve_ids_during_simultaneous_swap() -> None:
+    numbers = {"Net-(R1-1)": 5, "Net-(R2-1)": 6, "GND": 1}
+
+    _apply_net_number_renames(numbers, {"Net-(R1-1)": "Net-(R2-1)", "Net-(R2-1)": "Net-(R1-1)"})
+
+    assert numbers == {"Net-(R1-1)": 6, "Net-(R2-1)": 5, "GND": 1}
 
 
 def test_resolve_assignments_preserves_meaningful_generated_net_names() -> None:
@@ -738,6 +796,29 @@ def test_safe_net_rename_updates_existing_copper(project_dir: Path) -> None:
     assert net is not None and str(net[1]) == "USER_RENAME"
 
 
+def test_copper_only_net_blocks_unsafe_copper_rename(project_dir: Path) -> None:
+    pcb_path = open_project(project_dir).pcb_path
+    parsed = parse_file(pcb_path)
+    root_node = parsed[0]
+    root_node.append([
+        "segment",
+        ["start", "3", "3"],
+        ["end", "4", "4"],
+        ["width", "0.25"],
+        ["layer", SAtom("F.Cu", quoted=True)],
+        ["net", SAtom("COPPER_ONLY", quoted=True)],
+    ])
+    write_file(pcb_path, parsed)
+
+    sync_project_pcb(open_project(project_dir), {"COPPER_ONLY": {("R1", "2"), ("C1", "2")}})
+
+    reparsed = parse_file(pcb_path)[0]
+    segments = [node for node in reparsed if isinstance(node, list) and node and node[0] == "segment"]
+    segment_names = [str(first_child(node, "net")[1]) for node in segments if first_child(node, "net") is not None and len(first_child(node, "net")) > 1]
+    assert segment_names.count("COPPER_ONLY") == 1
+    assert '+3V3' in pcb_path.read_text(encoding="utf-8")
+
+
 def test_split_net_is_not_renamed_into_one_new_net(project_dir: Path) -> None:
     from pcbai_core.pcb_sync import compute_safe_net_renames
 
@@ -747,6 +828,211 @@ def test_split_net_is_not_renamed_into_one_new_net(project_dir: Path) -> None:
         ("C1", "2"): "SECOND_HALF",
     }
     assert compute_safe_net_renames(graph, assignments) == {}
+
+
+def test_sync_corrects_existing_flat_board_symbol_links(tmp_path: Path) -> None:
+    project = copy_fast_test(tmp_path)
+    opened = open_project(project)
+    before = footprint_by_ref(project, "R1")
+    assert before is not None
+    before_path = first_child(before, "path")
+    assert before_path is not None and str(before_path[1]).count("/") == 1
+
+    schematic_root = parse_file(opened.sch_path)[0]
+    r1_symbol = next(symbol for symbol in children(schematic_root, "symbol") if any(
+        len(prop) > 2 and str(prop[1]) == "Reference" and str(prop[2]) == "R1" for prop in children(symbol, "property")
+    ))
+    symbol_uuid = first_child(r1_symbol, "uuid")
+    assert symbol_uuid is not None and str(before_path[1]) != "/" + str(symbol_uuid[1])
+
+    result = sync_project_pcb(open_project(project), schematic_netlist_pinsets(opened.sch_path))
+    assert result.updated_links >= 1
+
+    synced = footprint_by_ref(project, "R1")
+    synced_path = first_child(synced, "path") if synced is not None else None
+    synced_sheetname = first_child(synced, "sheetname") if synced is not None else None
+    assert synced_path is not None and str(synced_path[1]) == "/" + str(symbol_uuid[1])
+    assert synced_sheetname is not None and str(synced_sheetname[1]) == "/"
+
+
+def test_reused_sheet_link_selection_preserves_exact_instance_path() -> None:
+    link1 = ("/sheet-one/shared-symbol", "channel.kicad_sch", "/channel-one/")
+    link2 = ("/sheet-two/shared-symbol", "channel.kicad_sch", "/channel-two/")
+    reference_links = {"R101": link1, "R102": link2}
+
+    exact_fp = ["footprint", "pcbai:R", ["path", SAtom("/sheet-two/shared-symbol", quoted=True)]]
+    stale_fp = [
+        "footprint",
+        "pcbai:R",
+        ["path", SAtom("/stale/shared-symbol", quoted=True)],
+        ["property", "Reference", "R102"],
+    ]
+
+    assert _sheet_link_for_footprint(exact_fp, reference_links) == link2
+    assert _sheet_link_for_footprint(stale_fp, reference_links) == link2
+
+
+def test_deleted_reused_sheet_instance_does_not_inherit_surviving_link() -> None:
+    surviving = ("/sheet-two/shared-symbol", "channel.kicad_sch", "/channel-two/")
+    reference_links = {"R102": surviving}
+    deleted_fp = [
+        "footprint",
+        "pcbai:R",
+        ["path", SAtom("/sheet-one/shared-symbol", quoted=True)],
+        ["property", "Reference", "R101"],
+    ]
+
+    assert _sheet_link_for_footprint(deleted_fp, reference_links) is None
+
+
+def test_reused_reference_does_not_duplicate_survivor_link() -> None:
+    surviving_link = ("/sheet-two/shared-symbol", "channel.kicad_sch", "/channel-two/")
+    reference_links = {"R101": surviving_link}
+    survivor_fp = [
+        "footprint",
+        "pcbai:R",
+        ["path", SAtom("/sheet-two/shared-symbol", quoted=True)],
+        ["property", "Reference", "R102"],
+    ]
+    deleted_fp = [
+        "footprint",
+        "pcbai:R",
+        ["path", SAtom("/sheet-one/shared-symbol", quoted=True)],
+        ["property", "Reference", "R101"],
+    ]
+    stale = _update_existing_footprint_links([survivor_fp, deleted_fp], reference_links, PcbSyncResult())
+
+    assert stale == {id(deleted_fp)}
+    assert footprint_reference(survivor_fp) == "R101"
+    assert child_value(survivor_fp, "path") == surviving_link[0]
+    assert footprint_reference(deleted_fp) == "R101"
+    assert child_value(deleted_fp, "path") == "/sheet-one/shared-symbol"
+
+
+def test_stale_duplicate_footprint_does_not_capture_active_reference(tmp_path: Path) -> None:
+    project = copy_fast_test(tmp_path)
+    opened = open_project(project)
+    sync_project_pcb(opened, schematic_netlist_pinsets(opened.sch_path))
+    parsed = parse_file(opened.pcb_path)
+    root = parsed[0]
+    footprints = [node for node in root if isinstance(node, list) and node and node[0] == "footprint"]
+    original = next(fp for fp in footprints if footprint_reference(fp) == "R1")
+    stale = copy.deepcopy(original)
+    path_node = first_child(stale, "path")
+    assert path_node is not None
+    path_node[1] = SAtom("/deleted-sheet-symbol", quoted=True)
+    insert_at = next(index for index, node in enumerate(root) if node is original)
+    root.insert(insert_at, stale)
+    write_file(opened.pcb_path, parsed)
+
+    sync_project_pcb(open_project(project), schematic_netlist_pinsets(opened.sch_path))
+
+    synced_root = parse_file(opened.pcb_path)[0]
+    synced = [node for node in synced_root if isinstance(node, list) and node and node[0] == "footprint" and footprint_reference(node) == "R1"]
+    assert len(synced) == 2
+    assert sum(1 for fp in synced if child_value(fp, "path") == "/deleted-sheet-symbol") == 1
+    assert sum(1 for fp in synced if child_value(fp, "path") != "/deleted-sheet-symbol") == 1
+
+
+def test_link_correction_does_not_depend_on_component_map(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_core.pcb_sync as pcb_sync
+
+    project = copy_fast_test(tmp_path)
+    opened = open_project(project)
+    monkeypatch.setattr(pcb_sync, "schematic_component_map", lambda _project: {})
+
+    result = sync_project_pcb(opened, schematic_netlist_pinsets(opened.sch_path))
+
+    assert result.updated_links >= 1
+    fp = footprint_by_ref(project, "R1")
+    path_node = first_child(fp, "path") if fp is not None else None
+    assert path_node is not None and str(path_node[1]).count("/") == 1
+    assert str(path_node[1]) != "/a66457e4-e4ae-45c7-830d-7598bbd25881"
+
+
+def test_reannotation_preserves_symbol_identity_and_connectivity(tmp_path: Path) -> None:
+    project = copy_fast_test(tmp_path)
+    opened = open_project(project)
+    sync_project_pcb(opened, schematic_netlist_pinsets(opened.sch_path))
+
+    def board_path(ref: str) -> str:
+        fp = footprint_by_ref(project, ref)
+        path_node = first_child(fp, "path") if fp is not None else None
+        assert path_node is not None
+        return str(path_node[1])
+
+    before = {ref: board_path(ref) for ref in ("R1", "R2")}
+    assert before["R1"] != before["R2"]
+
+    parsed = parse_file(opened.sch_path)
+    root = parsed[0]
+    symbols = {}
+    for symbol in children(root, "symbol"):
+        ref = next((str(prop[2]) for prop in children(symbol, "property") if len(prop) > 2 and str(prop[1]) == "Reference"), "")
+        if ref in {"R1", "R2"}:
+            symbols[ref] = symbol
+    assert set(symbols) == {"R1", "R2"}
+    for old_ref, new_ref in (("R1", "R2"), ("R2", "R1")):
+        symbol = symbols[old_ref]
+        for prop in children(symbol, "property"):
+            if len(prop) > 2 and str(prop[1]) == "Reference":
+                prop[2] = SAtom(new_ref, quoted=True)
+        instances = first_child(symbol, "instances")
+        for project_node in children(instances, "project") if instances is not None else []:
+            for path_node in children(project_node, "path"):
+                for reference_node in children(path_node, "reference"):
+                    if len(reference_node) > 1:
+                        reference_node[1] = SAtom(new_ref, quoted=True)
+    write_file(opened.sch_path, parsed)
+
+    sync_project_pcb(open_project(project), schematic_netlist_pinsets(opened.sch_path))
+
+    assert board_path("R1") == before["R2"]
+    assert board_path("R2") == before["R1"]
+    r1_fp = footprint_by_ref(project, "R1")
+    r2_fp = footprint_by_ref(project, "R2")
+    assert r1_fp is not None and pad_net(r1_fp, "1") == "usb_CC2"
+    assert r2_fp is not None and pad_net(r2_fp, "1") == "usb_CC1"
+
+
+def test_missing_hierarchical_footprint_syncs_to_child_sheet_link(tmp_path: Path) -> None:
+    count = 41
+    spec = {
+        "spec_version": 1,
+        "board": {"name": "hiergpio", "size_mm": [100, 200], "layers": 2, "shape": "rect"},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "ldo"}]},
+        "blocks": [
+            {"type": "header_gpio", "id": f"h{i}", "params": {"pins": ["IO1", "IO2"]}}
+            for i in range(count)
+        ],
+        "connections": [],
+        "constraints": {"fab": "jlcpcb"},
+        "parts": {"provider": "fixture", "database": "fixture-parts.sqlite"},
+    }
+    result = generate(yaml.safe_dump(spec, sort_keys=False), tmp_path / "hiergpio", route=False)
+    assert result.ok, result.errors
+    project_dir = Path(result.project_dir)
+    pcb_path = open_project(project_dir).pcb_path
+
+    parsed = parse_file(pcb_path)
+    root_node = parsed[0]
+    assert isinstance(root_node, list)
+    original = next(fp for fp in children(root_node, "footprint") if footprint_reference(fp) == "J1")
+    original_path = first_child(original, "path")
+    original_sheetfile = first_child(original, "sheetfile")
+    assert original_path is not None and str(original_path[1]).count("/") == 2
+    assert original_sheetfile is not None and str(original_sheetfile[1]) == "hiergpio-h0.kicad_sch"
+    root_node.remove(original)
+    write_file(pcb_path, parsed)
+
+    sync = sync_project_pcb(open_project(project_dir), {})
+    assert "J1" in sync.inserted
+    synced = footprint_by_ref(project_dir, "J1")
+    assert synced is not None
+    synced_path = first_child(synced, "path")
+    synced_sheetfile = first_child(synced, "sheetfile")
+    assert synced_path is not None and str(synced_path[1]) == str(original_path[1])
+    assert synced_sheetfile is not None and str(synced_sheetfile[1]) == str(original_sheetfile[1])
 
 
 def test_legacy_router_copper_is_normalized_to_numeric_net_references() -> None:

@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -43,6 +44,12 @@ from pcbai_core.kicad.sexpr import SAtom, children, first_child, parse_file, wri
 from pcbai_core.models import Project
 from pcbai_core.parts import provider_from_environment, provider_from_project
 from pcbai_core.parts.select import PartsProviderError
+from pcbai_core.parts.snapshot import (
+    SnapshotPartsProvider,
+    default_cache_dir,
+    read_provenance,
+    snapshot_date_from_provenance,
+)
 from pcbai_core.resources import resource_root
 from pydantic import BaseModel
 
@@ -169,6 +176,20 @@ def git_state_for(path: Path) -> dict[str, Any]:
 
 
 def payload_for_project(p: Project) -> dict[str, Any]:
+    source_paths = [p.pro_path, p.sch_path, p.pcb_path, p.path / "pcbai.yaml"]
+    mtimes = [path.stat().st_mtime for path in source_paths if path.exists()]
+    modified_at = datetime.fromtimestamp(max(mtimes), timezone.utc).isoformat() if mtimes else None
+    gate_state = _registered_gate_status_for_project(p)
+    gate_status = gate_state.get("status") if gate_state.get("status") != "missing" else None
+    gate_generated_at = None
+    report_path = _gate_report_path(p)
+    if report_path.exists():
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            report = {}
+        if isinstance(report, dict):
+            gate_generated_at = report.get("generated_at")
     return {
         "id": project_id_for(p.sch_path),
         "path": p.path,
@@ -179,6 +200,9 @@ def payload_for_project(p: Project) -> dict[str, Any]:
         "pcb_path": p.pcb_path,
         "pro_path": p.pro_path,
         "pcbai_yaml": p.pcbai_yaml,
+        "modified_at": modified_at,
+        "gate_status": gate_status,
+        "gate_generated_at": gate_generated_at,
     }
 
 
@@ -430,6 +454,74 @@ def create_project(path: str, name: str | None = None, overwrite: bool = False) 
     return respond(work)
 
 
+@app.get("/environment")
+def environment() -> JSONResponse:
+    def work() -> dict[str, Any]:
+        kicad: dict[str, Any] = {"available": False, "path": None, "version": None}
+        try:
+            cli = KiCadCli.discover()
+            version = cli.version()
+            major_match = re.match(r"\s*(\d+)\.", version)
+            major = int(major_match.group(1)) if major_match else None
+            kicad = {"available": major in {8, 9, 10}, "path": str(cli.executable), "version": version}
+            if not kicad["available"]:
+                kicad["message"] = f"KiCad {version} is unsupported; install KiCad 8-10 or set PCBAI_KICAD_CLI to a compatible kicad-cli"
+        except Exception as exc:
+            kicad["message"] = str(exc)
+        provenance = read_provenance(default_cache_dir())
+        snapshot_path = Path(str(provenance.get("path", ""))).expanduser() if provenance else None
+        snapshot_available = False
+        snapshot_rows = None
+        snapshot_note = "no usable local snapshot provenance found"
+        if snapshot_path and snapshot_path.exists():
+            try:
+                provider = SnapshotPartsProvider(snapshot_path, snapshot_date_from_provenance(provenance))
+                provider.validate_usable()
+                snapshot_rows = provider.count_rows()
+                snapshot_available = True
+                snapshot_note = "snapshot data is not live stock or pricing"
+            except Exception as exc:
+                snapshot_note = f"snapshot is present but not usable: {exc}"
+        mcp: dict[str, Any] = {"available": False, "path": shutil.which("pcbai-mcp")}
+        pcbai_cli = shutil.which("pcbai")
+        if not pcbai_cli:
+            mcp["message"] = "pcbai CLI is not on PATH, so the MCP server cannot be probed"
+        else:
+            try:
+                proc = subprocess.run([pcbai_cli, "mcp", "doctor", "--json"], capture_output=True, text=True, timeout=15, check=False)
+                doctor = json.loads(proc.stdout).get("data", {}) if proc.returncode == 0 else {}
+                read_only = doctor.get("read_only_call") or {}
+                mcp.update(
+                    {
+                        "available": bool(doctor.get("initialized") and read_only.get("succeeded")),
+                        "tool_count": doctor.get("tool_count"),
+                    }
+                )
+                if not mcp["available"]:
+                    mcp["message"] = (proc.stderr or proc.stdout or "MCP doctor failed").strip()[-500:]
+            except Exception as exc:
+                mcp["message"] = str(exc)
+        return {
+            "kicad": kicad,
+            "parts_snapshot": {
+                "available": snapshot_available,
+                "snapshot_date": snapshot_date_from_provenance(provenance),
+                "row_count": snapshot_rows,
+                "note": snapshot_note,
+            },
+            "mcp": mcp,
+            "jlc_open_api": {
+                "configured": bool(
+                    (os.environ.get("JLC_OPEN_APP_ID") or os.environ.get("JLCPCB_APP_ID"))
+                    and (os.environ.get("JLC_OPEN_ACCESS_KEY") or os.environ.get("JLCPCB_ACCESS_KEY"))
+                    and (os.environ.get("JLC_OPEN_SECRET_KEY") or os.environ.get("JLCPCB_SECRET_KEY"))
+                )
+            },
+        }
+
+    return respond(work)
+
+
 @app.get("/projects")
 def list_projects() -> JSONResponse:
     return respond(list_registered_projects)
@@ -662,6 +754,12 @@ def get_registered_graph(key: str) -> JSONResponse:
     return respond(lambda: build_design_graph(project_from_key(key)))
 
 
+@app.post("/projects/{key}/erc")
+def run_registered_erc(key: str) -> JSONResponse:
+    selected = project_from_key(key, require_id=True)
+    return kicad_report(str(selected.sch_path), "erc", report_name=f"erc-{selected.name}.json")
+
+
 @app.post("/projects/{key}/drc")
 def run_registered_drc(key: str) -> JSONResponse:
     selected = project_from_key(key, require_id=True)
@@ -702,7 +800,7 @@ def get_registered_validation(key: str) -> JSONResponse:
         report_dir = p.path / "build" / "pcbai" / "reports"
         if p.pcb_path.exists():
             from pcbai_core.kicad.cli import read_json_report
-            from pcbai_core.validators.kicad_reports import adapt_drc, drc_metadata_path
+            from pcbai_core.validators.kicad_reports import adapt_drc, adapt_erc, drc_metadata_path
 
             candidates = [report_dir / f"drc-{p.name}.json", report_dir / "drc.json"]
             freshest_time = -1
@@ -732,6 +830,31 @@ def get_registered_validation(key: str) -> JSONResponse:
                     freshest_data = report_data
             if freshest_data is not None:
                 findings.extend(adapt_drc(freshest_data))
+
+            erc_candidates = [report_dir / f"erc-{p.name}.json", report_dir / "erc.json"]
+            freshest_time = -1
+            freshest_erc: dict[str, Any] | None = None
+            for erc_report in erc_candidates:
+                if not erc_report.exists():
+                    continue
+                try:
+                    report_data = read_json_report(erc_report)
+                except (OSError, json.JSONDecodeError):
+                    continue
+                report_time = erc_report.stat().st_mtime_ns
+                belongs_to_schematic = report_data.get("source") == p.sch_path.name
+                erc_sources = schematic_hierarchy_files(p.sch_path)
+                if p.pro_path.exists():
+                    erc_sources.append(p.pro_path)
+                fresh_for_sources = all(
+                    source.exists() and report_time >= source.stat().st_mtime_ns
+                    for source in erc_sources
+                )
+                if belongs_to_schematic and fresh_for_sources and report_time > freshest_time:
+                    freshest_time = report_time
+                    freshest_erc = report_data
+            if freshest_erc is not None:
+                findings.extend(adapt_erc(freshest_erc))
         return {"project": str(p.path), "generated_at": datetime.now(timezone.utc), "findings": findings}
 
     return respond(work)
@@ -1044,6 +1167,24 @@ def run_registered_gate(key: str, payload: dict[str, Any] = Body(default={})) ->
     return respond(work)
 
 
+@app.post("/projects/{key}/release/check")
+def check_registered_release(key: str) -> JSONResponse:
+    def work() -> Any:
+        from pcbai_core.fab.release import validate_jlc_release
+
+        p = project_from_key(key)
+        report_path = _gate_report_path(p)
+        if not report_path.exists():
+            raise FileNotFoundError("no gate report exists; run the order gate first")
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if not (report.get("artifacts") or {}).get("manifest"):
+            raise FileNotFoundError("no release manifest exists; run the order gate to build release artifacts")
+        manifest_path = _artifact_path_for(p, "manifest")
+        return validate_jlc_release(manifest_path.parent)
+
+    return respond(work)
+
+
 @app.get("/projects/{key}/fab-review")
 def get_registered_fab_review(key: str, notes: str | None = None) -> JSONResponse:
     def work() -> Any:
@@ -1058,9 +1199,10 @@ def get_registered_fab_review(key: str, notes: str | None = None) -> JSONRespons
             is_file = candidate.exists()
         except OSError:
             is_file = False
+        pcb_path = project_from_key(key).pcb_path
         if is_file:
-            return parse_fab_review_file(candidate)
-        return parse_fab_review(notes)
+            return parse_fab_review_file(candidate, pcb_path=pcb_path)
+        return parse_fab_review(notes, pcb_path=pcb_path)
 
     return respond(work)
 
@@ -1448,39 +1590,65 @@ def _source_file_hashes(p: Project) -> dict[str, str]:
     return hashes
 
 
+def _invalid_gate_status(report_path: Path, reason: str) -> dict[str, Any]:
+    return {"status": "invalid", "signed_off": False, "invalidated_by": reason, "report": str(report_path)}
+
+
+def _read_gate_report_data(report_path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _registered_gate_status_for_project(p: Project) -> dict[str, Any]:
+    from pcbai_core.fab.gate import gate_status
+    from pcbai_core.kicad.project import read_pcbai_yaml
+
+    report_path = _gate_report_path(p)
+    report_data: dict[str, Any] | None = None
+    if report_path.exists():
+        report_data = _read_gate_report_data(report_path)
+        if report_data is None:
+            return _invalid_gate_status(report_path, "gate report is unreadable or is not a JSON object")
+        try:
+            report_project = Path(str(report_data.get("project") or "")).expanduser().resolve()
+            current_project = p.path.expanduser().resolve()
+        except (OSError, RuntimeError, ValueError):
+            report_project = Path()
+            current_project = p.path.expanduser().resolve()
+        if report_project != current_project:
+            return _invalid_gate_status(report_path, "gate report belongs to a different project path")
+
+    yaml_gate = (read_pcbai_yaml(p.path).get("gate") or {})
+    had_signoff = report_path.with_suffix(".signoff.json").exists() or bool(yaml_gate.get("signed_off_by"))
+    if not had_signoff and report_data is not None:
+        had_signoff = report_data.get("status") == "signed_off"
+    try:
+        status = gate_status(report_path)
+    except Exception as exc:
+        status = _invalid_gate_status(report_path, f"gate report is unreadable: {exc}")
+    if not had_signoff and status.get("status") != "invalid":
+        status["invalidated_by"] = None
+    recorded = (yaml_gate.get("source_sha256") or {})
+    if status.get("status") != "invalid" and recorded and recorded != _source_file_hashes(p):
+        report = status.get("report")
+        current_status = "ready_for_signoff"
+        if report and Path(report).exists():
+            try:
+                data = json.loads(Path(report).read_text(encoding="utf-8"))
+                if data.get("blocking") or data.get("unfitted"):
+                    current_status = "blocked"
+            except json.JSONDecodeError:
+                pass
+        status.update({"status": current_status, "signed_off": False, "invalidated_by": "source files changed after signoff"})
+    return status
+
+
 @app.get("/projects/{key}/gate/status")
 def registered_gate_status(key: str) -> JSONResponse:
-    def work() -> dict[str, Any]:
-        from pcbai_core.fab.gate import gate_status
-        from pcbai_core.kicad.project import read_pcbai_yaml
-
-        p = project_from_key(key)
-        report_path = _gate_report_path(p)
-        yaml_gate = (read_pcbai_yaml(p.path).get("gate") or {})
-        had_signoff = report_path.with_suffix(".signoff.json").exists() or bool(yaml_gate.get("signed_off_by"))
-        if not had_signoff and report_path.exists():
-            try:
-                had_signoff = json.loads(report_path.read_text(encoding="utf-8")).get("status") == "signed_off"
-            except json.JSONDecodeError:
-                had_signoff = False
-        status = gate_status(report_path)
-        if not had_signoff:
-            status["invalidated_by"] = None
-        recorded = (yaml_gate.get("source_sha256") or {})
-        if recorded and recorded != _source_file_hashes(p):
-            report = status.get("report")
-            current_status = "ready_for_signoff"
-            if report and Path(report).exists():
-                try:
-                    data = json.loads(Path(report).read_text(encoding="utf-8"))
-                    if data.get("blocking") or data.get("unfitted"):
-                        current_status = "blocked"
-                except json.JSONDecodeError:
-                    pass
-            status.update({"status": current_status, "signed_off": False, "invalidated_by": "source files changed after signoff"})
-        return status
-
-    return respond(work)
+    return respond(lambda: _registered_gate_status_for_project(project_from_key(key)))
 
 
 @app.post("/projects/{key}/gate/sign")
@@ -1661,11 +1829,13 @@ def _watch_signature(p: Project) -> str:
     paths = [
         p.sch_path,
         p.pcb_path,
+        p.pro_path,
         p.path / "pcbai.yaml",
         p.path / ".pcbai" / "journal.jsonl",
         p.path / "build" / "pcbai" / "reports" / "drc.json",
         p.path / "build" / "pcbai" / "reports" / f"drc-{p.name}.json",
         p.path / "build" / "pcbai" / "reports" / "erc.json",
+        p.path / "build" / "pcbai" / "reports" / f"erc-{p.name}.json",
         gate_report,
         gate_report.with_suffix(".signoff.json"),
     ]
@@ -1897,9 +2067,10 @@ def fab_review(path: str, notes: str) -> JSONResponse:
             is_file = candidate.exists()
         except OSError:
             is_file = False
+        pcb_path = project(path).pcb_path
         if is_file:
-            return parse_fab_review_file(candidate)
-        return parse_fab_review(notes)
+            return parse_fab_review_file(candidate, pcb_path=pcb_path)
+        return parse_fab_review(notes, pcb_path=pcb_path)
 
     return respond(work)
 

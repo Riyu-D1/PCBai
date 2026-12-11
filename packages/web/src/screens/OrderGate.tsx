@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useProject } from "../App";
 import { api, ApiError, fetchAuthorized } from "../api/client";
 import { Async, EmptyState } from "../components/states";
@@ -59,6 +59,8 @@ function PinOneImage({ project, reference }: { project: string; reference: strin
 }
 
 
+type ReleaseCheckResult = { ok: boolean; path: string; errors: string[] };
+
 function needsPinOneCheck(line: BomLine): boolean {
   return /LED|diode|tantalum|electrolytic|SOIC|SOT|QFN|QFP|LQFP|\bIC\b|\bU\d+\b/i.test(`${line.designators.join(" ")} ${line.value} ${line.footprint}`);
 }
@@ -71,11 +73,16 @@ export default function OrderGate() {
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [refreshingSnapshot, setRefreshingSnapshot] = useState(false);
+  const [releaseCheck, setReleaseCheck] = useState<ReleaseCheckResult | null>(null);
+  const [checkingRelease, setCheckingRelease] = useState(false);
+  const releaseCheckGeneration = useRef(0);
   if (!project) return null;
 
 
   async function runGate() {
     if (!project) return;
+    releaseCheckGeneration.current += 1;
+    setReleaseCheck(null);
     setError(null);
     setMessage(null);
     try {
@@ -95,6 +102,22 @@ export default function OrderGate() {
       setReload((value) => value + 1);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "visual check save failed");
+    }
+  }
+
+  async function checkRelease() {
+    if (!project) return;
+    setError(null);
+    setReleaseCheck(null);
+    const generation = releaseCheckGeneration.current;
+    setCheckingRelease(true);
+    try {
+      const result = await api.checkRelease(project);
+      if (generation === releaseCheckGeneration.current) setReleaseCheck(result);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "release check failed");
+    } finally {
+      setCheckingRelease(false);
     }
   }
 
@@ -195,7 +218,19 @@ export default function OrderGate() {
               </div>
 
               <div className="card">
-                <h2>Artifacts</h2>
+                <div className="section-header">
+                  <h2>Artifacts</h2>
+                  <button type="button" onClick={checkRelease} disabled={checkingRelease || !gate.artifacts.manifest}>
+                    {checkingRelease ? "Checking release…" : "Check release package"}
+                  </button>
+                </div>
+                {releaseCheck && (
+                  <p role="status" data-testid="release-check-result">
+                    {releaseCheck.ok
+                      ? `Release package ready for JLCPCB upload: ${releaseCheck.path}`
+                      : `Release package is not ready: ${releaseCheck.errors[0] ?? "unknown validation error"}`}
+                  </p>
+                )}
                 {Object.values(gate.artifacts).some(Boolean) ? (
                   <ul className="artifact-list">
                     {gate.artifacts.gerbers_zip && <li><ArtifactLink project={project} kind="gerbers_zip" label="Gerbers zip" /></li>}

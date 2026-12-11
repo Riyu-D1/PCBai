@@ -89,6 +89,21 @@ def test_agent_host_docs_include_executed_install_shapes_and_first_tasks() -> No
     assert "import_lcsc_library" in read("skills/coder/SKILL.md")
 
 
+def test_external_agent_host_test_status_is_explicitly_recorded() -> None:
+    text = read("docs/agent-tests.md")
+    for fragment in [
+        "Claude Code",
+        "Codex CLI",
+        "Cursor",
+        "Devin",
+        "No transcript exists",
+        "docs/agent-run-log.md",
+        "Installation-only validation does not satisfy the external-agent requirement",
+    ]:
+        assert fragment in text, fragment
+    assert text.count("**Not run.**") == 3
+
+
 def test_surface_docs_cover_complete_cli_shape_and_honest_gaps() -> None:
     cli = read("docs/cli.md")
     for fragment in [

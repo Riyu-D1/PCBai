@@ -259,6 +259,7 @@ export default function ThreeD() {
     setError(null);
     try {
       await api.export3dModel(project);
+      setStatus("loading");
       setReload((value) => value + 1);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "GLB export failed");

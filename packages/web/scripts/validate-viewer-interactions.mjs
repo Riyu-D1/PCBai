@@ -63,6 +63,114 @@ async function main() {
       return { x: rect.left + screen.x, y: rect.top + screen.y, width: viewer.viewport.camera.bbox.w };
     });
     check("board object zoom", boardClick.width < 100, `camera width ${boardClick.width}`);
+
+    const viewerShot = page.locator('[data-testid="board-viewer"]');
+    const baselineCanvas = await viewerShot.screenshot();
+    await page.getByRole("button", { name: /^GND\s/ }).click();
+    await page.waitForTimeout(700);
+    const highlightedCanvas = await viewerShot.screenshot();
+    check("KiCad 10 net highlight", !highlightedCanvas.equals(baselineCanvas), "canvas pixels did not change");
+
+    await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      viewer.flip_view();
+    });
+    await page.waitForTimeout(700);
+    await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      viewer.flip_view();
+    });
+    await page.waitForTimeout(700);
+    const flipRoundTripCanvas = await viewerShot.screenshot();
+    check("net highlight survives board flips", flipRoundTripCanvas.equals(highlightedCanvas), "overlay disappeared after flip round trip");
+
+    const clickedNet = await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      const item = Array.from(viewer.board.items()).find((candidate) => candidate.netname && candidate.netname !== "GND" && candidate.start && candidate.end);
+      viewer.handleItemClick(item);
+      return item.netname;
+    });
+    await page.waitForTimeout(700);
+    const clickedNetText = await page.locator('[data-testid="net-find-result"] strong').textContent();
+    check("copper click synchronizes net inspector", clickedNetText === `Net ${clickedNet}`, `got ${clickedNetText}, expected Net ${clickedNet}`);
+
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+    const traceClearedCanvas = await viewerShot.screenshot();
+    check("copper click net clears", traceClearedCanvas.equals(baselineCanvas), "trace overlay remained after Escape");
+
+    const crossingPick = await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      const segments = Array.from(viewer.board.items()).filter((candidate) => candidate.netname && candidate.start && candidate.end && !candidate.mid);
+      const target = segments[0];
+      const overlapping = segments.find((candidate) => candidate !== target && candidate.netname !== target.netname);
+      const point = {
+        x: (target.start.x + target.end.x) / 2,
+        y: (target.start.y + target.end.y) / 2,
+      };
+      viewer.on_pick(point, [{ bbox: { context: overlapping } }, { bbox: { context: target } }]);
+      return { expected: target.netname, overlapping: overlapping.netname };
+    });
+    await page.waitForTimeout(700);
+    const crossingNetText = await page.locator('[data-testid="net-find-result"] strong').textContent();
+    check("overlapping trace pick uses geometry", crossingNetText === `Net ${crossingPick.expected}`, `got ${crossingNetText}, expected Net ${crossingPick.expected} rather than ${crossingPick.overlapping}`);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+
+    const legacyNumberedItems = await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      let count = 0;
+      const mutate = (item) => {
+        if (item.net === "GND") {
+          item.net = 7;
+          count += 1;
+        } else if (item.net?.name === "GND") {
+          item.net = { number: 7, name: "GND" };
+          count += 1;
+        }
+        if (typeof item.items === "function") {
+          for (const child of item.items()) mutate(child);
+        }
+      };
+      for (const item of viewer.board.items()) mutate(item);
+      viewer.board.nets = [{ number: 7, name: "GND" }];
+      return count;
+    });
+    check("legacy fixture has numbered GND copper", legacyNumberedItems > 0, `got ${legacyNumberedItems}`);
+    const legacyNetName = await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      return Array.from(viewer.board.items()).find((item) => item.net === 7)?.netname;
+    });
+    check("legacy netname lookup uses net number", legacyNetName === "GND", `got ${legacyNetName}`);
+    await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      viewer.highlight_net("GND");
+    });
+    await page.waitForTimeout(700);
+    const legacyHighlightedCanvas = await viewerShot.screenshot();
+    check("legacy net name resolves numbered copper", legacyHighlightedCanvas.equals(highlightedCanvas), "numbered copper did not repaint like the KiCad 10 net");
+
+    await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      viewer.highlight_net(null);
+    });
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+    const clearedCanvas = await viewerShot.screenshot();
+    check("net highlight clears", clearedCanvas.equals(baselineCanvas), "overlay remained after Escape");
+
+    await page.goto(`${webBase}/project/${key}/board?net=GND`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => document.querySelector("kicanvas-embed")?.shadowRoot?.querySelector("kc-board-app")?.viewer?.document, undefined, { timeout: 15000 });
+    await page.waitForFunction(() => !window.location.search.includes("net="), undefined, { timeout: 10000 });
+    await page.waitForTimeout(700);
+    const linkedHighlightCanvas = await viewerShot.screenshot();
+    check("query net link highlights", !linkedHighlightCanvas.equals(baselineCanvas), "canvas pixels did not change");
+    check("query net link is consumed", !page.url().includes("net=GND"), page.url());
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+    const linkedClearedCanvas = await viewerShot.screenshot();
+    check("query net highlight clears", linkedClearedCanvas.equals(baselineCanvas), "query-selected overlay remained after Escape");
+
     await page.mouse.click(boardClick.x, boardClick.y);
     await page.waitForTimeout(500);
     const boardSelected = await page.locator('[data-testid="placement-panel"] h3').textContent();
@@ -160,9 +268,9 @@ async function main() {
     check("3D footprint missing-model list", missingRef === "U2", `got ${missingRef}`);
     await page.locator('[data-testid="missing-models"] button').first().click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Highlighted U2"), undefined, { timeout: 5000 });
-    await page.getByRole("button", { name: "Top" }).click();
-    await page.getByRole("button", { name: "Bottom" }).click();
-    await page.getByRole("button", { name: "Iso" }).click();
+    await page.getByRole("button", { name: "Top", exact: true }).click();
+    await page.getByRole("button", { name: "Bottom", exact: true }).click();
+    await page.getByRole("button", { name: "Iso", exact: true }).click();
     check("3D highlight and presets", true);
     await page.screenshot({ path: path.join(temp, "viewer-validation.png"), fullPage: true });
 

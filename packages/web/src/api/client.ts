@@ -11,6 +11,7 @@ import type {
   JournalEntry,
   SnapshotStatus,
   SettingsStatus,
+  EnvironmentStatus,
   Project,
   ValidationReport,
 } from "./types";
@@ -96,6 +97,11 @@ export function logout(): void {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = init?.method?.toUpperCase() ?? "GET";
+  const mutation = method !== "GET";
+  if (mutation) {
+    window.dispatchEvent(new CustomEvent("pcbai:local-mutation", { detail: { path, method, phase: "start", at: Date.now() } }));
+  }
   let res: Response;
   try {
     const token = storedToken();
@@ -119,6 +125,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(res.status, detail);
   }
+  if (mutation) {
+    window.dispatchEvent(new CustomEvent("pcbai:local-mutation", { detail: { path, method, phase: "success", at: Date.now() } }));
+  }
   const body = await res.json();
   if (body && typeof body === "object" && body.ok === true && "data" in body) {
     return body.data as T;
@@ -128,6 +137,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   listProjects: () => request<Project[]>("/projects"),
+  getEnvironment: () => request<EnvironmentStatus>("/environment"),
   openProject: (path: string) =>
     request<Project>(`/projects/open?path=${encodeURIComponent(path)}`, {
       method: "POST",
@@ -166,6 +176,11 @@ export const api = {
     request<ValidationReport>(
       `/projects/${encodeURIComponent(name)}/validation`,
     ),
+  runErc: (name: string) =>
+    request<{ report: string; exit_code: number; stderr: string }>(
+      `/projects/${encodeURIComponent(name)}/erc`,
+      { method: "POST", body: "{}" },
+    ),
   runDrc: (name: string) =>
     request<{ report: string; exit_code: number; stderr: string }>(
       `/projects/${encodeURIComponent(name)}/drc`,
@@ -178,6 +193,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ boards, margin }),
     }),
+  checkRelease: (name: string) =>
+    request<{ ok: boolean; path: string; errors: string[]; zip_check: { errors: string[]; layers: string[]; drill_files: string[] } }>(
+      `/projects/${encodeURIComponent(name)}/release/check`,
+      { method: "POST", body: "{}" },
+    ),
   getSnapshotStatus: () => request<SnapshotStatus>("/parts/snapshot"),
   getSettingsStatus: () => request<SettingsStatus>("/settings/status"),
   refreshSnapshot: () =>
@@ -294,6 +314,7 @@ export const api = {
 export async function fetchAuthorized(url: string): Promise<Response> {
   const token = storedToken();
   const res = await fetch(url, {
+    cache: "no-store",
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
   if (!res.ok) throw new ApiError(res.status, `asset request failed (${res.status})`);

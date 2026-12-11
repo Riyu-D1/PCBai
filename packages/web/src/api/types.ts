@@ -163,6 +163,16 @@ export interface Project {
   pcb_path: string;
   pro_path: string;
   pcbai_yaml: Record<string, unknown>;
+  modified_at?: string | null;
+  gate_status?: string | null;
+  gate_generated_at?: string | null;
+}
+
+export interface EnvironmentStatus {
+  kicad: { available: boolean; path: string | null; version: string | null; message?: string };
+  parts_snapshot: { available: boolean; snapshot_date: string | null; row_count: number | null; note: string };
+  mcp: { available: boolean; path: string | null; tool_count?: number | null; message?: string };
+  jlc_open_api: { configured: boolean };
 }
 
 export interface Command {

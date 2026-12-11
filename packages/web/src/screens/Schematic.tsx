@@ -9,6 +9,7 @@ import { Async, EmptyState } from "../components/states";
 import { useDebouncedValue } from "../useDebouncedValue";
 import { useProjectEvents } from "../useProjectEvents";
 import OpenInKiCad from "../components/OpenInKiCad";
+import { useAutosave } from "../useAutosave";
 
 function componentLcsc(component: Component): string {
   return component.fields.LCSC ?? component.fields["LCSC Part #"] ?? "";
@@ -52,6 +53,8 @@ export default function Schematic() {
   const [importLcsc, setImportLcsc] = useState("");
   const [importValue, setImportValue] = useState("");
   const [adding, setAdding] = useState(false);
+  const schematicWasDirtyRef = useRef(false);
+  const { saveDraft, restoreVersion, restoredDrafts, consumeRestoredDraft } = useAutosave();
 
   useEffect(() => {
     const sharedRef = workspaceSelection.selection.ref;
@@ -63,6 +66,52 @@ export default function Schematic() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceSelection.selection.ref]);
+
+  useEffect(() => {
+    if (!project || restoreVersion === 0) return;
+    const draft = restoredDrafts.schematic;
+    if (!draft) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const graph = await api.getGraph(project);
+        if (cancelled) return;
+        graphRef.current = graph;
+        setSelectedRef(draft.ref);
+        workspaceSelection.selectComponent(draft.ref);
+        populateComponent(draft.ref, graph);
+        setValue(draft.value);
+        setFootprint(draft.footprint);
+        setLcsc(draft.lcsc);
+        setDnp(draft.dnp);
+        setAlternatives(null);
+        setSearchResults(null);
+        consumeRestoredDraft("schematic");
+      } catch {
+        if (!cancelled) setError("Recovery draft could not be read against the current schematic graph.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // The restore effect must run only for an explicit restore version; re-running on every selection change would overwrite the user's edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, restoreVersion]);
+
+  useEffect(() => {
+    if (!project) return;
+    const dirty = Boolean(
+      selectedRef &&
+        (value !== originalValue || footprint !== originalFootprint || lcsc !== originalLcsc || dnp !== originalDnp),
+    );
+    if (dirty) {
+      schematicWasDirtyRef.current = true;
+      saveDraft("schematic", { ref: selectedRef, value, footprint, lcsc, dnp });
+    } else if (schematicWasDirtyRef.current) {
+      schematicWasDirtyRef.current = false;
+      saveDraft("schematic", null);
+    }
+  }, [project, selectedRef, value, footprint, lcsc, dnp, originalValue, originalFootprint, originalLcsc, originalDnp, saveDraft]);
 
   if (!project) return null;
 

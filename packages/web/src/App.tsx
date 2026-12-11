@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Box,
   CircuitBoard,
   ClipboardCheck,
+  FileCheck,
   FileText,
   LayoutDashboard,
   Moon,
@@ -37,6 +38,7 @@ import { Select } from "./ui/controls";
 import { Pill, statusTone } from "./ui/Pill";
 import { useProjectEvents } from "./useProjectEvents";
 import { WorkspaceSelectionContext, type WorkspaceSelection } from "./workspaceSelection";
+import { AutosaveContext, useAutosaveState } from "./useAutosave";
 
 export const ProjectContext = createContext<string | null>(null);
 
@@ -100,6 +102,10 @@ function ProjectLayout() {
   const eventVersion = useProjectEvents(name ?? null);
   const currentProject = projectKeyLoaded === name ? project : null;
   const key = currentProject?.id ?? name ?? "";
+  const autosave = useAutosaveState(key);
+  const flushAutosave = autosave.flush;
+  const [externalChange, setExternalChange] = useState(false);
+  const localMutationAtRef = useRef(0);
 
   useEffect(() => {
     if (!name) return;
@@ -127,6 +133,34 @@ function ProjectLayout() {
   }, [toast]);
 
   useEffect(() => {
+    function onLocalMutation() {
+      localMutationAtRef.current = Date.now();
+    }
+    window.addEventListener("pcbai:local-mutation", onLocalMutation);
+    return () => window.removeEventListener("pcbai:local-mutation", onLocalMutation);
+  }, []);
+
+  useEffect(() => {
+    setExternalChange(false);
+  }, [key]);
+
+  useEffect(() => {
+    if (eventVersion === 0) return;
+    if (Date.now() - localMutationAtRef.current < 5000) return;
+    setExternalChange(true);
+  }, [eventVersion]);
+
+  useEffect(() => {
+    if (!autosave.recovery) return;
+    const params = new URLSearchParams(location.search);
+    if (params.get("restoreRecovery") !== "1") return;
+    autosave.restoreRecovery();
+    params.delete("restoreRecovery");
+    const search = params.toString();
+    navigate(`${location.pathname}${search ? `?${search}` : ""}`, { replace: true });
+  }, [autosave, location.pathname, location.search, navigate]);
+
+  useEffect(() => {
     return desktopBridge()?.onWorkspace?.((workspace) => {
       navigate(`/project/${encodeURIComponent(key)}/${workspace}`);
     });
@@ -137,6 +171,11 @@ function ProjectLayout() {
       return target instanceof HTMLElement && Boolean(target.closest("input, textarea, select, [contenteditable=true]"));
     }
     function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        flushAutosave();
+        return;
+      }
       if (editableTarget(event.target)) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
         event.preventDefault();
@@ -172,7 +211,7 @@ function ProjectLayout() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navigate, key, location.pathname]);
+  }, [navigate, key, location.pathname, flushAutosave]);
 
   useEffect(() => {
     if (!name || !currentProject?.id || currentProject.id === name) return;
@@ -212,6 +251,23 @@ function ProjectLayout() {
     }
   }
 
+  async function runErc() {
+    if (!name) return;
+    setBusy("erc");
+    try {
+      const result = await api.runErc(key);
+      setToast(
+        <span>
+          ERC finished with exit {result.exit_code}. <Link to={`/project/${key}/schematic`}>Open Schematic</Link>.
+        </span>,
+      );
+    } catch (exc) {
+      setToast(exc instanceof Error ? exc.message : "ERC failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function runGate() {
     if (!name) return;
     setBusy("gate");
@@ -229,14 +285,18 @@ function ProjectLayout() {
   const viewerRoute = /\/(schematic|board|3d)(?:\/|$)/.test(location.pathname);
   const selectionState = {
     selection,
-    selectComponent: (ref: string | null) => setSelection((current) => ({ ref, net: ref ? current.net : null })),
-    selectNet: (net: string | null) => setSelection((current) => ({ ref: current.ref, net })),
+    selectComponent: (ref: string | null) => setSelection({ ref, net: null }),
+    selectNet: (net: string | null) => setSelection({ ref: null, net }),
     clearSelection: () => setSelection({ ref: null, net: null }),
   };
+  const recoveryAvailable = autosave.recoveryAvailable;
+  const saveLabel = externalChange ? "External change" : autosave.savePhase === "saving" ? "Saving…" : recoveryAvailable ? "Recovery available" : "Saved";
+  const saveTone = externalChange ? "warning" : autosave.savePhase === "saving" ? "info" : recoveryAvailable ? "warning" : "success";
 
   return (
     <ProjectContext.Provider value={key}>
       <WorkspaceSelectionContext.Provider value={selectionState}>
+        <AutosaveContext.Provider value={autosave}>
         <div className={`app-shell cad-shell${browserOpen ? "" : " browser-collapsed"}`}>
           <aside className="app-rail cad-browser" aria-label="Project browser">
             <NavLink to="/projects" className="rail-brand">
@@ -263,9 +323,17 @@ function ProjectLayout() {
                 <span className="topbar-meta">KiCad {currentProject ? (currentProject.kicad_version ?? "unknown") : "…"}</span>
                 <span className="topbar-meta">{currentProject?.git?.present ? `${currentProject.git.branch ?? "git"} · ${currentProject.git.dirty ? "dirty" : currentProject.git.dirty === false ? "clean" : "unknown"}` : currentProject ? "no git repo" : "git …"}</span>
                 <Pill tone={statusTone(gateStatus)}>{gateStatus ? gateStatus.replace(/_/g, " ") : "checking gate…"}</Pill>
+                <Pill tone={saveTone} data-testid="save-state" title={externalChange ? "Project files changed outside this workspace. PCBai will not overwrite them silently." : undefined}>{saveLabel}</Pill>
               </div>
               <div className="topbar-actions">
+                {recoveryAvailable && (
+                  <>
+                    <Button type="button" size="sm" variant="ghost" onClick={autosave.restoreRecovery}>Restore recovery</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => { if (window.confirm("Discard the stored recovery draft for this project?")) autosave.discardRecovery(); }}>Discard</Button>
+                  </>
+                )}
                 <Button type="button" size="sm" variant="ghost" onClick={undo} disabled={busy !== null || !currentProject}><Undo2 aria-hidden /> Undo</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={runErc} disabled={busy !== null || !currentProject}><FileCheck aria-hidden /> Run ERC</Button>
                 <Button type="button" size="sm" variant="ghost" onClick={runDrc} disabled={busy !== null || !currentProject}><Play aria-hidden /> Run DRC</Button>
                 <Button type="button" size="sm" variant="primary" onClick={runGate} disabled={busy !== null || !currentProject}><ShieldCheck aria-hidden /> Run gate</Button>
                 <ThemeToggle />
@@ -319,6 +387,7 @@ function ProjectLayout() {
           </main>
           {toast && <div role="status" className="toast ui-card">{toast}</div>}
         </div>
+        </AutosaveContext.Provider>
       </WorkspaceSelectionContext.Provider>
     </ProjectContext.Provider>
   );

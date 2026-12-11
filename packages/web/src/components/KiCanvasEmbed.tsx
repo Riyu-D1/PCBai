@@ -12,7 +12,9 @@ interface Props {
   src: string;
   filesSrc?: string;
   selectedRef?: string | null;
+  selectedNet?: string | null;
   onSelectRef?: (ref: string | null) => void;
+  onSelectNet?: (net: string | null) => void;
 }
 
 interface BBoxLike {
@@ -27,6 +29,7 @@ interface ViewerLike {
   viewport?: { camera: { bbox: BBoxLike } };
   layers?: { by_name(name: string): { bbox?: BBoxLike } | undefined };
   select(item: string | null): void;
+  highlight_net?(net: number | string | null): void;
   draw(): void;
   zoom_to_board?: () => void;
   addEventListener(type: string, listener: EventListener, options?: AddEventListenerOptions): void;
@@ -80,6 +83,18 @@ function selectionRef(item: unknown): string | null {
   return typeof reference === "string" && reference && reference !== "?" ? reference : null;
 }
 
+function selectionNet(item: unknown): string | null {
+  if (!item || typeof item !== "object") return null;
+  const candidate = item as { netname?: unknown; net?: unknown };
+  if (typeof candidate.netname === "string" && candidate.netname) return candidate.netname;
+  if (typeof candidate.net === "string" && candidate.net) return candidate.net;
+  if (candidate.net && typeof candidate.net === "object") {
+    const name = (candidate.net as { name?: unknown }).name;
+    if (typeof name === "string" && name) return name;
+  }
+  return null;
+}
+
 function fitViewerToObjects(viewer: ViewerLike, kind: "schematic" | "board") {
   if (!viewer.viewport?.camera) return;
   const fitInteractive = () => {
@@ -109,12 +124,15 @@ function viewerFromEmbed(embed: HTMLElement, kind: "schematic" | "board"): Viewe
   }
 }
 
-export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSelectRef }: Props) {
+export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, selectedNet, onSelectRef, onSelectNet }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onSelectRefCallback = useRef(onSelectRef);
+  const onSelectNetCallback = useRef(onSelectNet);
   const programmaticSelectRef = useRef(false);
   onSelectRefCallback.current = onSelectRef;
+  onSelectNetCallback.current = onSelectNet;
   const [viewer, setViewer] = useState<ViewerLike | null>(null);
+  const [viewerLoadVersion, setViewerLoadVersion] = useState(0);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">(
     "loading",
   );
@@ -123,6 +141,9 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
     let cancelled = false;
     let retry = 0;
     let detach: (() => void) | null = null;
+    const host = hostRef.current;
+    host?.removeAttribute("data-kicanvas-loaded");
+    setViewerLoadVersion(0);
     (async () => {
       try {
         await loadScript(KICANVAS_SCRIPT);
@@ -184,7 +205,18 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
           }
           const selectListener = (event: Event) => {
             if (programmaticSelectRef.current) return;
-            onSelectRefCallback.current?.(selectionRef((event as CustomEvent).detail?.item));
+            const item = (event as CustomEvent).detail?.item;
+            const ref = selectionRef(item);
+            if (ref) {
+              onSelectRefCallback.current?.(ref);
+            } else {
+              const net = selectionNet(item);
+              if (net) {
+                onSelectNetCallback.current?.(net);
+              } else {
+                onSelectRefCallback.current?.(null);
+              }
+            }
           };
           nextViewer.addEventListener("kicanvas:select", selectListener);
           const zoomWhenObjectsExist = (attempt = 0) => {
@@ -203,7 +235,11 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
               zoomWhenObjectsExist();
             }
           };
-          const loadListener = () => window.setTimeout(initialZoom, 0);
+          const loadListener = () => {
+            host?.setAttribute("data-kicanvas-loaded", "true");
+            setViewerLoadVersion((version) => version + 1);
+            window.setTimeout(initialZoom, 0);
+          };
           nextViewer.addEventListener("kicanvas:load", loadListener);
           const loaded = nextViewer.loaded;
           if (loaded?.isOpen) {
@@ -229,21 +265,45 @@ export default function KiCanvasEmbed({ kind, src, filesSrc, selectedRef, onSele
       cancelled = true;
       window.clearTimeout(retry);
       detach?.();
+      host?.removeAttribute("data-kicanvas-loaded");
       setViewer(null);
     };
   }, [kind, src, filesSrc]);
 
   useEffect(() => {
-    if (!viewer || selectedRef === undefined) return;
+    if (!viewer || viewerLoadVersion === 0 || selectedRef === undefined) return;
     programmaticSelectRef.current = true;
+    let highlightTimeout: number | undefined;
     try {
-      viewer.select(selectedRef);
+      if (kind === "board" && selectedNet !== undefined) {
+        if (selectedNet && !selectedRef) {
+          viewer.select(null);
+          // KiCanvas uses one overlay for footprint selection and net highlight.
+          // Its selection repaint is deferred, so the net repaint must be queued
+          // after that clear instead of being erased by it.
+          highlightTimeout = window.setTimeout(() => {
+            try {
+              viewer.highlight_net?.(selectedNet);
+            } catch {
+              // A net can disappear while an edit is being reloaded; the inspector remains authoritative.
+            }
+          }, 0);
+        } else {
+          viewer.highlight_net?.(null);
+          viewer.select(selectedRef);
+        }
+      } else {
+        viewer.select(selectedRef);
+      }
     } catch {
       // A ref can disappear while an edit is being reloaded; the inspector remains authoritative.
     } finally {
       programmaticSelectRef.current = false;
     }
-  }, [viewer, selectedRef]);
+    return () => {
+      if (highlightTimeout !== undefined) window.clearTimeout(highlightTimeout);
+    };
+  }, [viewer, viewerLoadVersion, kind, selectedRef, selectedNet]);
 
   if (status === "unavailable") {
     return (

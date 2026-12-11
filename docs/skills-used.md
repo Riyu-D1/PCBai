@@ -66,3 +66,22 @@ No additional external skill was installed for licensing/product groundwork. The
 ## Run 3 schematic/PCB synchronization
 
 `python-pro` and `test-driven-development` were invoked for the file-based synchronization work. Applied guidance: preserve KiCad's file format exactly, add regression tests before behavior changes, model undo as full file restoration where one command can rewrite several artifact classes, and keep external KiCad behavior behind subprocess/file boundaries rather than linking GPL code. `code-review-checklist` guided the self-review for atomic failure behavior, legacy format preservation, cross-platform library lookup, and honest user-facing limitations.
+
+
+## Run 3 desktop end-to-end validation
+
+`test-driven-development` and `playwright-skill` guidance were applied to the desktop E2E repair: expose the failure through the real Electron webview, identify the behavioral cause rather than masking selectors/timeouts, add focused API/web regressions for ERC/release validation and the 3D missing-artifact reload, then validate the complete user flow end-to-end. The desktop script uses the repository-pinned Playwright dependency rather than the standalone helper so local and future CI behavior stay aligned.
+
+
+## Run 3 desktop performance validation
+
+`test-driven-development` and `playwright-skill` guidance were applied to the large-board responsiveness evidence: build a deterministic fixture, drive the real Electron webview rather than inferring responsiveness from file parsing, wait for KiCanvas's real load completion signal, record frame timing and graph/API latency, and preserve screenshot plus JSON evidence outside the application workspace.
+
+## Run 3 installed-artifact smoke validation
+
+- `test-driven-development` guided the regression posture, but the installer-smoke work was characterization/integration validation rather than pure test-first development: the first real Linux run exposed the relative AppImage path failure, the workflow was corrected to pass an absolute path, and the same real installed-artifact flow was rerun green. No unit test was manufactured for Electron/OS package installation because the meaningful boundary is the real installer/application process.
+- `playwright-skill` guidance was applied to the desktop-webview smoke flow: drive the real installed executable, wait for semantic UI/application states, and assert durable project/API evidence rather than screenshots alone.
+
+## Run 3 KiCad 10 net highlighting
+
+`test-driven-development` guidance was applied by first using the testing agent's real-browser failure as the behavioral regression: the inspector selected GND while the canvas changed by zero pixels. The fix was then validated at the parser/identity layer rather than with a board-specific overlay. `playwright-skill` guidance shaped the durable browser regression in `packages/web/scripts/validate-viewer-interactions.mjs`: drive the real viewer, use pixel evidence for the canvas-only behavior, verify clearing as an exact return to baseline, and preserve screenshots in `docs/screenshots/`.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import posixpath
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -109,7 +110,45 @@ def _graph_at_revision(project_root: Path, revision: str) -> tuple[DesignGraph, 
         return build_design_graph(revision_project), schematic_netlist_pinsets(revision_project.sch_path)
 
 
-def schematic_netlist_pinsets(schematic: str | Path) -> dict[str, set[tuple[str, str]]]:
+@dataclass(frozen=True)
+class SchematicNetlistData:
+    pinsets: dict[str, set[tuple[str, str]]]
+    reference_links: dict[str, tuple[str, str, str]]
+
+
+def _netlist_property(component: list[Any], name: str) -> str:
+    for prop in children(component, "property"):
+        if child_value(prop, "name") == name:
+            return child_value(prop, "value")
+    return ""
+
+
+def _netlist_component_links(root: list[Any], schematic_path: Path) -> dict[str, tuple[str, str, str]]:
+    components_node = first_child(root, "components")
+    reference_links: dict[str, tuple[str, str, str]] = {}
+    if components_node is None:
+        return reference_links
+    for component in children(components_node, "comp"):
+        ref = child_value(component, "ref")
+        tstamps = first_child(component, "tstamps")
+        uuids = [str(item) for item in tstamps[1:] if isinstance(item, str)] if tstamps is not None else []
+        if not ref or not uuids:
+            continue
+        symbol_uuid = uuids[-1]
+        sheetpath = first_child(component, "sheetpath")
+        sheet_uuid_path = child_value(sheetpath, "tstamps", "/") if sheetpath is not None else "/"
+        if not sheet_uuid_path.startswith("/"):
+            sheet_uuid_path = "/" + sheet_uuid_path
+        if not sheet_uuid_path.endswith("/"):
+            sheet_uuid_path += "/"
+        sheetname = child_value(sheetpath, "names", "/") if sheetpath is not None else "/"
+        sheetfile = _netlist_property(component, "Sheetfile") or schematic_path.name
+        link = (sheet_uuid_path + symbol_uuid, sheetfile, sheetname or "/")
+        reference_links.setdefault(ref, link)
+    return reference_links
+
+
+def schematic_netlist_data(schematic: str | Path) -> SchematicNetlistData:
     """Export and parse KiCad's authoritative flat schematic netlist."""
     schematic_path = Path(schematic)
     with tempfile.TemporaryDirectory(prefix="pcbai-netlist-") as tmp:
@@ -120,22 +159,27 @@ def schematic_netlist_pinsets(schematic: str | Path) -> dict[str, set[tuple[str,
             raise DiffError(f"could not export schematic netlist: {exc}") from exc
         roots = parse_file(output)
     root = roots[0] if len(roots) == 1 and isinstance(roots[0], list) else roots
-    nets_node = first_child(root, "nets")
+    reference_links = _netlist_component_links(root, schematic_path) if isinstance(root, list) else {}
+    nets_node = first_child(root, "nets") if isinstance(root, list) else None
     result: dict[str, set[tuple[str, str]]] = {}
-    if nets_node is None:
-        return result
-    for net_node in children(nets_node, "net"):
-        name = child_value(net_node, "name")
-        if not name:
-            continue
-        pins: set[tuple[str, str]] = set()
-        for node in children(net_node, "node"):
-            ref = child_value(node, "ref")
-            pin = child_value(node, "pin")
-            if ref and pin:
-                pins.add((ref, pin))
-        result[name] = pins
-    return result
+    if nets_node is not None:
+        for net_node in children(nets_node, "net"):
+            name = child_value(net_node, "name")
+            if not name:
+                continue
+            pins: set[tuple[str, str]] = set()
+            for node in children(net_node, "node"):
+                ref = child_value(node, "ref")
+                pin = child_value(node, "pin")
+                if ref and pin:
+                    pins.add((ref, pin))
+            result[name] = pins
+    return SchematicNetlistData(pinsets=result, reference_links=reference_links)
+
+
+def schematic_netlist_pinsets(schematic: str | Path) -> dict[str, set[tuple[str, str]]]:
+    """Export and parse KiCad's authoritative flat schematic netlist connectivity."""
+    return schematic_netlist_data(schematic).pinsets
 
 
 def _diff_pinsets(

@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import shutil
+from datetime import datetime
 from pathlib import Path
 
 import yaml
@@ -35,6 +36,35 @@ def make_snapshot_db(path: Path, rows: int = 10_000) -> None:
     helpers = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helpers)
     helpers.make_snapshot_db(path, rows)
+
+
+def write_minimal_gate_report(project: Path) -> Path:
+    gate_dir = project / "build" / "pcbai" / "gate"
+    order_dir = project / "build" / "pcbai" / "order"
+    gate_dir.mkdir(parents=True, exist_ok=True)
+    order_dir.mkdir(parents=True, exist_ok=True)
+    bom = order_dir / "jlc-bom.csv"
+    bom.write_text("Comment,Designator,Footprint,LCSC Part #\n", encoding="utf-8")
+    report = {
+        "project": str(project),
+        "generated_at": "2026-01-01T00:00:00Z",
+        "kicad_version": "10",
+        "erc": {"errors": 0, "warnings": 0, "infos": 0, "findings": []},
+        "drc": {"errors": 0, "warnings": 0, "infos": 0, "findings": []},
+        "parity": {"errors": 0, "warnings": 0, "infos": 0, "findings": []},
+        "dfm": [],
+        "bom": [],
+        "unfitted": [],
+        "stock_ok": True,
+        "extended_part_count": 0,
+        "estimated_parts_cost": None,
+        "artifacts": {"gerbers_zip": None, "bom_csv": str(bom), "cpl_csv": None, "manifest": None},
+        "blocking": [],
+        "status": "ready_for_signoff",
+    }
+    path = gate_dir / "gate-report.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    return path
 
 
 def auth() -> dict[str, str]:
@@ -263,6 +293,9 @@ def test_gate_signoff_requires_human_name_and_artifact_uses_authorization(tmp_pa
     assert invalidated.status_code == 200
     assert invalidated.json()["data"]["signed_off"] is False
     assert invalidated.json()["data"]["invalidated_by"] == "source files changed after signoff"
+    listed = client.get("/projects", headers=auth())
+    assert listed.status_code == 200
+    assert listed.json()["data"][0]["gate_status"] == "ready_for_signoff"
 
 
 def test_visual_check_persists_to_project_yaml(tmp_path: Path, monkeypatch) -> None:
@@ -665,6 +698,46 @@ def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monk
     response = client.get(f"/projects/{key}/validation", headers=auth())
     findings = response.json()["data"]["findings"]
     assert not any(item["source"] == "kicad_drc" for item in findings)
+
+
+def test_validation_includes_only_fresh_erc_report_findings(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    report_path = project / "build" / "pcbai" / "reports" / "erc-demo.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({
+        "source": "demo.kicad_sch",
+        "sheets": [{
+            "path": "/",
+            "violations": [{
+                "severity": "error",
+                "type": "pin_not_connected",
+                "description": "Pin not connected",
+                "items": [{"reference": "U1", "pos": {"x": 1, "y": 2}}],
+            }],
+        }],
+    }), encoding="utf-8")
+
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+    assert response.status_code == 200, response.text
+    findings = response.json()["data"]["findings"]
+    assert any(item["source"] == "kicad_erc" and item["rule"] == "pin_not_connected" and item["location"]["ref"] == "U1" for item in findings)
+
+    pro_path = project / "demo.kicad_pro"
+    newer = report_path.stat().st_mtime_ns + 10
+    os.utime(pro_path, ns=(newer, newer))
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+    findings = response.json()["data"]["findings"]
+    assert not any(item["source"] == "kicad_erc" for item in findings)
+
+    schematic_path = project / "demo.kicad_sch"
+    newer = report_path.stat().st_mtime_ns + 10
+    os.utime(schematic_path, ns=(newer, newer))
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+    findings = response.json()["data"]["findings"]
+    assert not any(item["source"] == "kicad_erc" for item in findings)
 
 
 def test_schematic_files_endpoint_does_not_disclose_outside_sheet_paths(tmp_path: Path, monkeypatch) -> None:
@@ -1322,3 +1395,155 @@ def test_commands_endpoint_router_preflight_prevents_partial_add_sync_batch(tmp_
 
     assert response.status_code != 200
     assert '"R90"' not in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_environment_reports_local_capabilities(tmp_path: Path, monkeypatch) -> None:
+    for name in ("JLC_OPEN_APP_ID", "JLCPCB_APP_ID", "JLC_OPEN_ACCESS_KEY", "JLCPCB_ACCESS_KEY", "JLC_OPEN_SECRET_KEY", "JLCPCB_SECRET_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    client = make_client(tmp_path, monkeypatch)
+
+    response = client.get("/environment", headers=auth())
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert set(data) == {"kicad", "parts_snapshot", "mcp", "jlc_open_api"}
+    assert isinstance(data["kicad"]["available"], bool)
+    assert isinstance(data["parts_snapshot"]["available"], bool)
+    assert isinstance(data["mcp"]["available"], bool)
+    assert data["jlc_open_api"]["configured"] is False
+
+
+def test_environment_rejects_unsupported_kicad_major_version(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+
+    class FakeKiCadCli:
+        executable = Path("/opt/kicad/bin/kicad-cli")
+
+        def version(self) -> str:
+            return "7.0.11"
+
+    monkeypatch.setattr("pcbai_api.app.KiCadCli.discover", lambda: FakeKiCadCli())
+
+    data = client.get("/environment", headers=auth()).json()["data"]
+
+    assert data["kicad"]["available"] is False
+    assert data["kicad"]["version"] == "7.0.11"
+    assert "KiCad 8-10" in data["kicad"]["message"]
+
+
+def test_environment_reports_degraded_mcp_and_configured_jlc(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    monkeypatch.setattr("pcbai_api.app.shutil.which", lambda name: None)
+    monkeypatch.setenv("JLCPCB_APP_ID", "app")
+    monkeypatch.setenv("JLCPCB_ACCESS_KEY", "access")
+    monkeypatch.setenv("JLCPCB_SECRET_KEY", "secret")
+
+    data = client.get("/environment", headers=auth()).json()["data"]
+
+    assert data["mcp"]["available"] is False
+    assert "pcbai CLI is not on PATH" in data["mcp"]["message"]
+    assert data["jlc_open_api"]["configured"] is True
+
+
+def test_project_list_survives_malformed_gate_report(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    report = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report.parent.mkdir(parents=True)
+    for content in (
+        json.dumps(["blocked"]).encode("utf-8"),
+        b"\xff\xfe\x00",
+        json.dumps({"project": "bad\0path", "status": "blocked"}).encode("utf-8"),
+    ):
+        report.write_bytes(content)
+
+        response = client.get("/projects", headers=auth())
+
+        assert response.status_code == 200, response.text
+        item = response.json()["data"][0]
+        assert item["name"] == "demo"
+        assert item["gate_status"] == "invalid"
+
+
+def test_copied_cli_signed_project_does_not_inherit_original_approval(tmp_path: Path, monkeypatch) -> None:
+    from pcbai_core.fab.gate import apply_signoff
+
+    client = make_client(tmp_path, monkeypatch)
+    source = tmp_path / "source"
+    assert client.post("/projects", params={"path": str(source), "name": "source"}, headers=auth()).status_code == 200
+    report_path = write_minimal_gate_report(source)
+    apply_signoff(report_path, "Riyu")
+
+    copied = tmp_path / "copied"
+    shutil.copytree(source, copied)
+    assert client.post("/projects/open", params={"path": str(copied)}, headers=auth()).status_code == 200
+    schematic = copied / "copied.kicad_sch"
+    if not schematic.exists():
+        schematic = next(copied.glob("*.kicad_sch"))
+    schematic.write_text(schematic.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+    projects = client.get("/projects", headers=auth()).json()["data"]
+    item = next(project for project in projects if project["path"] == str(copied) or project.get("root") == str(copied))
+    status = client.get(f"/projects/{item['id']}/gate/status", headers=auth())
+
+    assert status.status_code == 200, status.text
+    assert status.json()["data"]["status"] == "invalid"
+    assert status.json()["data"]["signed_off"] is False
+
+
+def test_imported_symlinked_report_does_not_rewrite_victim_report(tmp_path: Path, monkeypatch) -> None:
+    from pcbai_core.fab.gate import apply_signoff
+
+    client = make_client(tmp_path, monkeypatch)
+    victim = tmp_path / "victim"
+    assert client.post("/projects", params={"path": str(victim), "name": "victim"}, headers=auth()).status_code == 200
+    victim_report = write_minimal_gate_report(victim)
+    apply_signoff(victim_report, "Riyu")
+    before = victim_report.read_bytes()
+
+    imported = tmp_path / "imported"
+    assert client.post("/projects", params={"path": str(imported), "name": "imported"}, headers=auth()).status_code == 200
+    malicious_gate = imported / "build" / "pcbai" / "gate"
+    malicious_gate.mkdir(parents=True)
+    (malicious_gate / "gate-report.json").symlink_to(victim_report)
+
+    response = client.get("/projects", headers=auth())
+
+    assert response.status_code == 200, response.text
+    assert victim_report.read_bytes() == before
+
+
+def test_environment_validates_snapshot_rows_and_date(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    cache = tmp_path / "home" / ".cache" / "pcbai"
+    cache.mkdir(parents=True)
+    snapshot = cache / "current-parts-fts5.db"
+    make_snapshot_db(snapshot, 10_000)
+    (cache / "snapshot-provenance.json").write_text(
+        json.dumps({"path": str(snapshot), "published_at": "2026-12-10T00:00:00+00:00"}),
+        encoding="utf-8",
+    )
+
+    data = client.get("/environment", headers=auth()).json()["data"]
+
+    assert data["parts_snapshot"]["available"] is True
+    assert data["parts_snapshot"]["row_count"] == 10_000
+    assert data["parts_snapshot"]["snapshot_date"] == "2026-12-10"
+
+
+def test_project_list_includes_modified_time_and_gate_state(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    report = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report.parent.mkdir(parents=True)
+    report.write_text(json.dumps({"project": str(project), "status": "blocked", "generated_at": "2026-12-11T00:00:00+00:00"}), encoding="utf-8")
+
+    response = client.get("/projects", headers=auth())
+
+    assert response.status_code == 200, response.text
+    item = response.json()["data"][0]
+    assert item["gate_status"] == "blocked"
+    assert item["gate_generated_at"] == "2026-12-11T00:00:00+00:00"
+    assert datetime.fromisoformat(item["modified_at"].replace("Z", "+00:00")).tzinfo is not None

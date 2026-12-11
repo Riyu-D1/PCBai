@@ -15,7 +15,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .diff import schematic_netlist_pinsets
+from .diff import schematic_netlist_data, schematic_netlist_pinsets
 from .gen.freerouting import find_freerouting, run_freerouting
 from .gen.pcb import Placement, embed_footprint
 from .gen.router_bridge import bridge_available
@@ -27,7 +27,15 @@ from .gen.symbols import (
     rotate_kicad_point,
 )
 from .graph.build import build_design_graph, pad_position, schematic_component_map
-from .kicad.project import footprint_name, footprint_reference, position
+from .kicad.project import (
+    footprint_name,
+    footprint_path_for_symbol,
+    footprint_reference,
+    position,
+    schematic_hierarchy_sheet_infos,
+    symbol_instance_references,
+    symbol_reference,
+)
 from .kicad.sexpr import (
     Node,
     SAtom,
@@ -60,6 +68,7 @@ class PcbSyncResult:
     replaced: list[str] = field(default_factory=list)
     updated_pads: int = 0
     updated_properties: int = 0
+    updated_links: int = 0
     assigned_pads: int = 0
     renamed_nets: dict[str, str] = field(default_factory=dict)
     skipped_no_footprint: list[str] = field(default_factory=list)
@@ -79,7 +88,11 @@ def pin_net_assignments(schematic_nets: dict[str, set[tuple[str, str]]]) -> dict
 
 
 
-def resolve_pcb_assignments(schematic_nets: dict[str, set[tuple[str, str]]], graph: DesignGraph) -> dict[tuple[str, str], str]:
+def resolve_pcb_assignments(
+    schematic_nets: dict[str, set[tuple[str, str]]],
+    graph: DesignGraph,
+    reference_renames: dict[str, str] | None = None,
+) -> dict[tuple[str, str], str]:
     """Map schematic connectivity onto stable existing PCB net names.
 
     KiCad auto-names anonymous schematic nets as ``Net-(Ref-Pin)``. Generated
@@ -89,9 +102,10 @@ def resolve_pcb_assignments(schematic_nets: dict[str, set[tuple[str, str]]], gra
     board nets are reused only once so a split net cannot be merged back
     together by name.
     """
+    renames_for_pins = reference_renames or {}
     board_pinsets: dict[str, set[tuple[str, str]]] = {}
     for name, net in graph.nets.items():
-        board_pinsets[name] = {(pin.component_ref, pin.number) for pin in net.pins}
+        board_pinsets[name] = {(renames_for_pins.get(pin.component_ref, pin.component_ref), pin.number) for pin in net.pins}
     result: dict[tuple[str, str], str] = {}
     claimed: set[str] = set()
     unresolved: list[tuple[str, set[tuple[str, str]], str, int]] = []
@@ -202,7 +216,13 @@ def _top_level_net_nodes(root_node: list[Node], numbers: dict[str, int]) -> None
 
 
 
-def compute_safe_net_renames(graph: DesignGraph, assignments: dict[tuple[str, str], str]) -> dict[str, str]:
+def compute_safe_net_renames(
+    graph: DesignGraph,
+    assignments: dict[tuple[str, str], str],
+    reference_renames: dict[str, str] | None = None,
+    *,
+    board_net_names: set[str] | None = None,
+) -> dict[str, str]:
     """Conservative old-board-net to authoritative-net rename map.
 
     A rename is applied to copper only when the whole existing board net moves
@@ -213,14 +233,15 @@ def compute_safe_net_renames(graph: DesignGraph, assignments: dict[tuple[str, st
     for pin, new_name in assignments.items():
         pins_by_new.setdefault(new_name, set()).add(pin)
     candidates: dict[str, str] = {}
+    renames_for_pins = reference_renames or {}
     for old_name, net in graph.nets.items():
-        old_pins = {(pin.component_ref, pin.number) for pin in net.pins}
+        old_pins = {(renames_for_pins.get(pin.component_ref, pin.component_ref), pin.number) for pin in net.pins}
         targets = {assignments.get(pin) for pin in old_pins}
         targets.discard(None)
         if len(targets) != 1:
             continue
         target_name = next(iter(targets))
-        if target_name is None or target_name == old_name or target_name in graph.nets:
+        if target_name is None or target_name == old_name:
             continue
         if old_pins and old_pins <= pins_by_new.get(target_name, set()):
             candidates[old_name] = target_name
@@ -229,7 +250,24 @@ def compute_safe_net_renames(graph: DesignGraph, assignments: dict[tuple[str, st
         target_counts[target_name] = target_counts.get(target_name, 0) + 1
     # Merging two existing copper nets needs a real net-table merge, not two
     # independent renames to the same name. Leave that case for DRC/user review.
-    return {old_name: target_name for old_name, target_name in candidates.items() if target_counts[target_name] == 1}
+    candidates = {old_name: target_name for old_name, target_name in candidates.items() if target_counts[target_name] == 1}
+    existing_names = set(graph.nets) | (board_net_names or set())
+
+    def reaches_safe_target(start: str) -> bool:
+        seen = {start}
+        current = start
+        while True:
+            target = candidates.get(current)
+            if target is None:
+                return False
+            if target not in existing_names:
+                return True
+            if target in seen:
+                return True
+            seen.add(target)
+            current = target
+
+    return {old_name: target_name for old_name, target_name in candidates.items() if reaches_safe_target(old_name)}
 
 
 def _rename_net_nodes(node: list[Node], renames: dict[str, str], numbers: dict[str, int] | None = None) -> int:
@@ -256,6 +294,32 @@ def _rename_net_nodes(node: list[Node], renames: dict[str, str], numbers: dict[s
         if isinstance(child, list):
             changed += _rename_net_nodes(child, renames, numbers)
     return changed
+
+
+def _board_net_names(root_node: list[Node]) -> set[str]:
+    names: set[str] = set()
+
+    def collect(node: list[Node]) -> None:
+        if len(node) >= 2 and node[0] == "net":
+            if len(node) >= 3:
+                names.add(str(node[2]))
+            elif not str(node[1]).isdigit():
+                names.add(str(node[1]))
+        for child in node:
+            if isinstance(child, list):
+                collect(child)
+
+    collect(root_node)
+    return names
+
+
+def _apply_net_number_renames(numbers: dict[str, int], renames: dict[str, str]) -> None:
+    original = dict(numbers)
+    for old_name in renames:
+        numbers.pop(old_name, None)
+    for old_name, new_name in renames.items():
+        if old_name in original:
+            numbers[new_name] = original[old_name]
 
 
 def normalize_legacy_copper_net_nodes(root_node: list[Node], numbers: dict[str, int]) -> None:
@@ -683,16 +747,130 @@ def _set_footprint_dnp(fp: list[Node], dnp: bool) -> bool:
             fp.remove(attr)
     return True
 
-def _root_sheet_path(project: Project) -> str:
-    try:
-        parsed = parse_file(project.sch_path)
-    except Exception:
-        return "/"
-    if parsed and isinstance(parsed[0], list):
-        uuid_node = first_child(parsed[0], "uuid")
-        if uuid_node is not None and len(uuid_node) > 1:
-            return "/" + str(uuid_node[1])
-    return "/"
+def _schematic_reference_sheet_links(project: Project) -> dict[str, tuple[str, str, str]]:
+    """Map active schematic references to board link metadata."""
+    reference_links: dict[str, tuple[str, str, str]] = {}
+    for path, instance_path, sheetname_path in schematic_hierarchy_sheet_infos(project.sch_path):
+        try:
+            parsed = parse_file(path)
+        except Exception:
+            continue
+        if not parsed or not isinstance(parsed[0], list):
+            continue
+        for symbol in children(parsed[0], "symbol"):
+            uuid_node = first_child(symbol, "uuid")
+            if uuid_node is None or len(uuid_node) < 2:
+                continue
+            symbol_uuid = str(uuid_node[1])
+            refs = symbol_instance_references(symbol, project.name, {instance_path})
+            if not refs and first_child(symbol, "instances") is None:
+                ref = symbol_reference(symbol)
+                refs = {ref} if ref else set()
+            link = (footprint_path_for_symbol(instance_path, symbol_uuid), path.name, sheetname_path)
+            for ref in refs:
+                reference_links.setdefault(ref, link)
+    return reference_links
+
+
+def _set_quoted_child_value(node: list[Node], name: str, value: str) -> bool:
+    child = first_child(node, name)
+    if child is None:
+        node.append([name, SAtom(value, quoted=True)])
+        return True
+    if len(child) > 1 and str(child[1]) == value:
+        return False
+    if len(child) > 1:
+        child[1] = SAtom(value, quoted=True)
+    else:
+        child.append(SAtom(value, quoted=True))
+    return True
+
+def _exact_reference_link_for_footprint(
+    fp: list[Node],
+    reference_links: dict[str, tuple[str, str, str]],
+) -> tuple[str, tuple[str, str, str]] | None:
+    existing_path = child_value(fp, "path")
+    for ref, link in reference_links.items():
+        if link[0] == existing_path:
+            return ref, link
+    return None
+
+
+def _sheet_link_for_footprint(
+    fp: list[Node],
+    reference_links: dict[str, tuple[str, str, str]],
+) -> tuple[str, str, str] | None:
+    exact = _exact_reference_link_for_footprint(fp, reference_links)
+    if exact is not None:
+        return exact[1]
+    return reference_links.get(footprint_reference(fp))
+
+
+def _reference_renames_for_footprints(
+    footprints: list[list[Node]],
+    reference_links: dict[str, tuple[str, str, str]],
+) -> dict[str, str]:
+    renames: dict[str, str] = {}
+    for fp in footprints:
+        exact = _exact_reference_link_for_footprint(fp, reference_links)
+        board_ref = footprint_reference(fp)
+        if exact is not None and board_ref and exact[0] != board_ref:
+            renames[board_ref] = exact[0]
+    return renames
+
+
+def _update_existing_footprint_links(
+    footprints: list[list[Node]],
+    reference_links: dict[str, tuple[str, str, str]],
+    result: PcbSyncResult,
+) -> set[int]:
+    claimed_refs = set()
+    for fp in footprints:
+        exact = _exact_reference_link_for_footprint(fp, reference_links)
+        if exact is not None:
+            claimed_refs.add(exact[0])
+
+    stale_footprints: set[int] = set()
+    for fp in footprints:
+        exact = _exact_reference_link_for_footprint(fp, reference_links)
+        sheet_link: tuple[str, str, str] | None
+        if exact is not None:
+            schematic_ref, sheet_link = exact
+            if schematic_ref != footprint_reference(fp) and _set_footprint_property(fp, "Reference", schematic_ref):
+                result.updated_properties += 1
+        else:
+            board_ref = footprint_reference(fp)
+            sheet_link = reference_links.get(board_ref) if board_ref not in claimed_refs else None
+            if sheet_link is None:
+                existing_path = child_value(fp, "path")
+                if existing_path and existing_path != "/":
+                    stale_footprints.add(id(fp))
+        if sheet_link is None:
+            continue
+        changed_link = False
+        for node_name, value in (("path", sheet_link[0]), ("sheetfile", sheet_link[1]), ("sheetname", sheet_link[2])):
+            changed_link = _set_quoted_child_value(fp, node_name, value) or changed_link
+        if changed_link:
+            result.updated_links += 1
+    return stale_footprints
+
+
+def _find_existing_footprint(
+    footprints: list[list[Node]],
+    ref: str,
+    reference_links: dict[str, tuple[str, str, str]],
+    stale_footprints: set[int],
+) -> list[Node] | None:
+    link = reference_links.get(ref)
+    if link is not None:
+        for fp in footprints:
+            if id(fp) not in stale_footprints and child_value(fp, "path") == link[0]:
+                return fp
+    for fp in footprints:
+        if id(fp) not in stale_footprints and footprint_reference(fp) == ref:
+            return fp
+    return None
+
 
 def sync_project_pcb(
     project: Project,
@@ -701,37 +879,49 @@ def sync_project_pcb(
     allow_copper_overlap: bool = False,
 ) -> PcbSyncResult:
     """Apply schematic connectivity and add missing footprints to the PCB."""
+    netlist_data = None
     if schematic_nets is None:
-        schematic_nets = schematic_netlist_pinsets(project.sch_path)
+        netlist_data = schematic_netlist_data(project.sch_path)
+        schematic_nets = netlist_data.pinsets
+    if netlist_data is None:
+        try:
+            netlist_data = schematic_netlist_data(project.sch_path)
+        except Exception:
+            netlist_data = None
+    if netlist_data is not None and netlist_data.reference_links:
+        reference_links = netlist_data.reference_links
+    else:
+        reference_links = _schematic_reference_sheet_links(project)
     graph = build_design_graph(project)
     schematic_components = schematic_component_map(project)
-    assignments = resolved_assignments or resolve_pcb_assignments(schematic_nets, graph)
-    renames = compute_safe_net_renames(graph, assignments)
     source_bytes = project.pcb_path.read_bytes()
     parsed = parse(source_bytes.decode("utf-8"))
     if not parsed or not isinstance(parsed[0], list):
         raise PcbSyncError(f"cannot parse PCB: {project.pcb_path}")
     root_node = parsed[0]
+    existing_nodes = pcb_footprints_from_root(root_node)
+    reference_renames = _reference_renames_for_footprints(existing_nodes, reference_links)
+    assignments = resolved_assignments or resolve_pcb_assignments(schematic_nets, graph, reference_renames)
+    default_sheet_link = ("/", project.sch_path.name, "/")
+    renames = compute_safe_net_renames(graph, assignments, reference_renames, board_net_names=_board_net_names(root_node))
     legacy = _board_version(root_node) < 20260206
     net_numbers = _legacy_net_numbers(root_node) if legacy else {}
     if renames:
         _rename_net_nodes(root_node, renames, net_numbers)
-        for old_name, new_name in renames.items():
-            if old_name in net_numbers:
-                net_numbers[new_name] = net_numbers.pop(old_name)
+        _apply_net_number_renames(net_numbers, renames)
     result = PcbSyncResult(renamed_nets=dict(renames), input_bytes=source_bytes)
 
     # Validate insertions before mutating the file so an unsupported library
     # cannot leave a partially synchronized board behind.
-    existing_nodes = pcb_footprints_from_root(root_node)
-    existing_refs = {footprint_reference(fp) for fp in existing_nodes}
+    stale_footprints = _update_existing_footprint_links(existing_nodes, reference_links, result)
+    existing_refs = {footprint_reference(fp) for fp in existing_nodes if id(fp) not in stale_footprints}
     missing: list[tuple[str, str, str, dict[str, str], bool, FootprintInfo]] = []
     replacements: list[tuple[list[Node], str, str, str, dict[str, str], bool, FootprintInfo, float, float, float, str]] = []
     for ref, comp in sorted(schematic_components.items()):
         if ref.startswith("#") or not comp.in_pos:
             continue
         footprint_name_value = comp.schematic_footprint or comp.footprint
-        existing_fp = next((fp for fp in existing_nodes if footprint_reference(fp) == ref), None)
+        existing_fp = _find_existing_footprint(existing_nodes, ref, reference_links, stale_footprints)
         if existing_fp is not None and footprint_name_value and footprint_name(existing_fp) != footprint_name_value:
             info = load_project_footprint(project, footprint_name_value)
             center_x, center_y, rotation, side = _existing_footprint_center(existing_fp)
@@ -753,7 +943,7 @@ def sync_project_pcb(
     replacement_refs = {item[1] for item in replacements}
     for fp in pcb_footprints_from_root(root_node):
         ref = footprint_reference(fp)
-        if not ref or ref in replacement_refs:
+        if not ref or ref in replacement_refs or id(fp) in stale_footprints:
             continue
         existing_comp = schematic_components.get(ref)
         if existing_comp is None:
@@ -785,8 +975,9 @@ def sync_project_pcb(
             footprint_name_value,
             Placement(ref=ref, x=center_x, y=center_y, rotation=rotation, side=side),
             pad_nets,
-            sheet_path=_root_sheet_path(project),
-            sheetfile=project.sch_path.name,
+            sheet_path=reference_links.get(ref, default_sheet_link)[0],
+            sheetfile=reference_links.get(ref, default_sheet_link)[1],
+            sheetname=reference_links.get(ref, default_sheet_link)[2],
             fields=fields,
             dnp=dnp,
             footprint_info=info,
@@ -812,8 +1003,9 @@ def sync_project_pcb(
                 footprint_name_value,
                 placement,
                 pad_nets,
-                sheet_path=_root_sheet_path(project),
-                sheetfile=project.sch_path.name,
+                sheet_path=reference_links.get(ref, default_sheet_link)[0],
+                sheetfile=reference_links.get(ref, default_sheet_link)[1],
+                sheetname=reference_links.get(ref, default_sheet_link)[2],
                 fields=fields,
                 dnp=dnp,
                 footprint_info=info,
@@ -1031,9 +1223,8 @@ def _route_synchronized_project(project: Project, timeout_s: int = 300, router: 
     bridge_ok, _bridge_reason = bridge_available()
 
     schematic_nets = schematic_netlist_pinsets(project.sch_path)
-    initial_graph = build_design_graph(project)
-    assignments = resolve_pcb_assignments(schematic_nets, initial_graph)
-    sync_result = sync_project_pcb(project, schematic_nets, assignments, allow_copper_overlap=True)
+    sync_result = sync_project_pcb(project, schematic_nets, allow_copper_overlap=True)
+    assignments = resolve_pcb_assignments(schematic_nets, build_design_graph(project))
     last_good_bytes = sync_result.output_bytes
     try:
         parsed = parse_file(project.pcb_path)

@@ -34,10 +34,21 @@ def test_watch_signature_tracks_gate_and_kicad_reports(tmp_path: Path) -> None:
         path=project,
         sch_path=project / "demo.kicad_sch",
         pcb_path=project / "demo.kicad_pcb",
+        pro_path=project / "demo.kicad_pro",
     )
     before = _watch_signature(p)
     report = project / "build" / "pcbai" / "gate" / "gate-report.json"
     report.parent.mkdir(parents=True)
     report.write_text("{}", encoding="utf-8")
 
+    assert _watch_signature(p) != before
+
+    before = _watch_signature(p)
+    erc = project / "build" / "pcbai" / "reports" / "erc-demo.json"
+    erc.parent.mkdir(parents=True, exist_ok=True)
+    erc.write_text("{}", encoding="utf-8")
+    assert _watch_signature(p) != before
+
+    before = _watch_signature(p)
+    (project / "demo.kicad_pro").write_text("{}", encoding="utf-8")
     assert _watch_signature(p) != before

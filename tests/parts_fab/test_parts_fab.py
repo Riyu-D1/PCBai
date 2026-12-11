@@ -524,6 +524,164 @@ def test_fab_review_parser_and_reply_are_deterministic():
     assert "reviewed by a human" in reply
 
 
+def test_dfm_does_not_require_annular_ring_on_npth():
+    from pcbai_core.validators.dfm import check_dfm
+
+    pcb = Path(__file__).parents[2] / "examples/fast-test/fast-test.kicad_pcb"
+    findings = check_dfm(pcb)
+    assert not any(finding.rule == "dfm_small_annular_ring" for finding in findings)
+
+
+def test_fab_review_board_evidence_is_limited_to_cited_refs(tmp_path):
+    source = Path(__file__).parents[2] / "examples/fast-test/fast-test.kicad_pcb"
+    pcb = tmp_path / "board.kicad_pcb"
+    pcb.write_text(source.read_text(encoding="utf-8").replace("np_thru_hole", "thru_hole", 1), encoding="utf-8")
+    findings = parse_fab_review("The annular ring at U1 is too small.", pcb_path=pcb)
+    assert findings[0].refs == ["U1"]
+    assert not any(evidence.kind == "board-dfm" for evidence in findings[0].evidence)
+
+
+def test_fab_review_assigns_refs_to_nearest_independent_issue():
+    findings = parse_fab_review("Annular ring at R1 is too small and drill at U1 is below minimum.")
+    annular = next(finding for finding in findings if finding.rule == "annular-ring")
+    drill = next(finding for finding in findings if finding.rule == "drill-hole")
+    assert annular.refs == ["R1"]
+    assert drill.refs == ["U1"]
+
+
+def test_fab_review_keeps_adjacent_refs_for_one_spacing_issue():
+    findings = parse_fab_review("Clearance between R1 and R2 is too small.")
+    spacing = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    assert spacing.refs == ["R1", "R2"]
+
+
+def test_trace_compensation_offer_is_not_reported_as_width_violation():
+    findings = parse_fab_review("If the gerber is original file, we will add +0.015mm trace width when making production file.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+
+
+def test_explicit_trace_width_violations_are_found():
+    findings = parse_fab_review("The trace width is 0.08 mm, below our 0.10 mm minimum.")
+    assert "minimum-trace" in [finding.rule for finding in findings]
+
+    findings = parse_fab_review("Trace width at U1 is below the process limit.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    assert trace.refs == ["U1"]
+
+
+def test_clearance_between_numbered_pads_keeps_both_endpoint_refs():
+    findings = parse_fab_review("Clearance between U1 pad 14 and R2 pad 1 is too small.")
+    spacing = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    assert spacing.refs == ["U1", "R2"]
+
+
+def test_repeated_defects_keep_later_component_refs():
+    findings = parse_fab_review("The annular ring at R1 is too small, and the annular ring at U1 is also too small.")
+    annular = [finding for finding in findings if finding.rule == "annular-ring"]
+    assert [finding.refs for finding in annular] == [["R1"], ["U1"]]
+
+
+def test_reference_ranges_do_not_truncate_multidigit_refs():
+    findings = parse_fab_review("Annular ring at R123 is too small and clearance at U1 is too small.")
+    annular = next(finding for finding in findings if finding.rule == "annular-ring")
+    spacing = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    assert annular.refs == ["R123"]
+    assert spacing.refs == ["U1"]
+
+
+def test_compliant_trace_widths_are_not_violations():
+    assert "minimum-trace" not in [finding.rule for finding in parse_fab_review("The trace width is above the minimum.")]
+    findings = parse_fab_review("Trace width is 0.2 mm, and clearance is below the process limit.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+    assert "spacing-clearance" in [finding.rule for finding in findings]
+
+
+def test_repeated_same_component_defects_are_not_deduplicated():
+    findings = parse_fab_review(
+        "Clearance at U1 pad 14 is too small. Clearance at U1 pad 15 is too small."
+    )
+    spacing = [finding for finding in findings if finding.rule == "spacing-clearance"]
+    assert len(spacing) == 2
+    assert all(finding.refs == ["U1"] for finding in spacing)
+
+
+def test_explicit_trace_width_defect_phrases_are_found():
+    findings = parse_fab_review("Trace width at U1 pad 14 is too small.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    assert trace.refs == ["U1"]
+
+    findings = parse_fab_review("Trace width is 0.08 mm, which is below our process limit.")
+    assert "minimum-trace" in [finding.rule for finding in findings]
+
+
+def test_minimum_trace_width_statement_is_a_trace_finding():
+    findings = parse_fab_review("Minimum trace width at U1 is 0.08 mm.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    assert trace.refs == ["U1"]
+
+
+def test_negated_or_navigational_below_is_not_a_trace_violation():
+    assert "minimum-trace" not in [finding.rule for finding in parse_fab_review("Trace width is not below the limit.")]
+    assert "minimum-trace" not in [finding.rule for finding in parse_fab_review("For trace width, see notes below.")]
+
+
+def test_trace_width_limit_specification_does_not_hide_defect():
+    findings = parse_fab_review("Minimum trace width is 0.10 mm. Trace width is below minimum.")
+    trace = [finding for finding in findings if finding.rule == "minimum-trace"]
+    assert len(trace) == 1
+    assert "below minimum" in trace[0].message
+
+
+def test_bare_minimum_trace_width_specification_is_not_an_error():
+    findings = parse_fab_review("Minimum trace width is 0.10 mm.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+
+
+def test_explicit_minimum_width_violation_is_found():
+    findings = parse_fab_review("Minimum trace width violation: 0.08 mm.")
+    assert "minimum-trace" in [finding.rule for finding in findings]
+
+
+def test_requirement_not_to_fall_below_minimum_is_not_an_error():
+    findings = parse_fab_review("Trace width must not fall below minimum.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+
+
+def test_not_much_below_minimum_is_still_a_trace_violation():
+    findings = parse_fab_review("Trace width is not much below the minimum.")
+    assert "minimum-trace" in [finding.rule for finding in findings]
+
+
+def test_unrelated_or_avoidance_violation_is_not_a_trace_error():
+    assert "minimum-trace" not in [finding.rule for finding in parse_fab_review("Trace width is compliant, but clearance violation was found.")]
+    assert "minimum-trace" not in [finding.rule for finding in parse_fab_review("Keep trace width above minimum to avoid violation.")]
+
+
+def test_quoted_trace_width_denial_is_not_a_violation():
+    findings = parse_fab_review("Trace width is not “below the minimum”.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+
+
+def test_real_public_fab_review_cases_parse_expected_rules():
+    fixture = json.loads(
+        (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")
+    )
+    assert len(fixture["cases"]) >= 4
+    for case in fixture["cases"]:
+        rules = [finding.rule for finding in parse_fab_review(case["text"])]
+        for expected in case["expected_rules"]:
+            assert expected in rules, (case["id"], rules)
+
+
+def test_fab_review_attaches_relevant_board_dfm_evidence(tmp_path):
+    source = Path(__file__).parents[2] / "examples/fast-test/fast-test.kicad_pcb"
+    pcb = tmp_path / "board.kicad_pcb"
+    pcb.write_text(source.read_text(encoding="utf-8").replace("np_thru_hole", "thru_hole", 1), encoding="utf-8")
+    findings = parse_fab_review("The annular ring is too small.", pcb_path=pcb)
+    assert findings[0].rule == "annular-ring"
+    assert any(evidence.kind == "board-dfm" and "dfm_small_annular_ring" in evidence.uri_or_text for evidence in findings[0].evidence)
+
+
 @pytest.mark.integration
 def test_export_orchestration_real_kicad_cli_blank_pcb(tmp_path):
     import shutil

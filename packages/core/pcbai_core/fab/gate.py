@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -39,10 +41,29 @@ def evaluate_gate(report: GateReport) -> GateReport:
     return report
 
 
+def _atomic_write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temporary = Path(handle.name)
+            handle.write(content)
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def write_gate_report(report: GateReport, output: str | Path) -> Path:
     out = Path(output)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    _atomic_write_text(out, report.model_dump_json(indent=2))
     return out
 
 
@@ -68,6 +89,12 @@ def _artifact_hashes(report: dict[str, Any], report_path: Path) -> dict[str, str
             hashes[str(path)] = "missing"
     return hashes
 
+
+
+def _require_artifacts_present(report: dict[str, Any], report_path: Path) -> None:
+    missing = [path for path, digest in _artifact_hashes(report, report_path).items() if digest == "missing"]
+    if missing:
+        raise ValueError("fabrication artifact is missing: " + ", ".join(sorted(missing)))
 
 
 def _source_file_hashes(report: dict[str, Any]) -> dict[str, str]:
@@ -104,6 +131,7 @@ def _require_source_files_current(report: dict[str, Any]) -> None:
 def _write_signoff(report_path: Path, signer: str, output: Path) -> Path:
     report = json.loads(report_path.read_text(encoding="utf-8"))
     _require_source_files_current(report)
+    _require_artifacts_present(report, report_path)
     payload = {
         "signer": signer,
         "signed_at": datetime.now(timezone.utc).isoformat(),
@@ -112,7 +140,7 @@ def _write_signoff(report_path: Path, signer: str, output: Path) -> Path:
         "artifact_sha256": _artifact_hashes(report, report_path),
         "source_file_sha256": _source_file_hashes(report),
     }
-    output.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    _atomic_write_text(output, json.dumps(payload, indent=2, sort_keys=True))
     return output
 
 
@@ -129,13 +157,24 @@ def signoff_gate(
 
 
 def apply_signoff(report_path: str | Path, signer: str) -> GateReport:
-    report = GateReport.model_validate_json(Path(report_path).read_text(encoding="utf-8"))
-    if report.status != GateStatus.ready_for_signoff:
+    rp = Path(report_path)
+    report = GateReport.model_validate_json(rp.read_text(encoding="utf-8"))
+    data = report.model_dump(mode="json")
+    stale_signed = report.status == GateStatus.signed_off and not validate_signoff(rp)
+    if stale_signed:
+        try:
+            _require_source_files_current(data)
+            _require_artifacts_present(data, rp)
+        except ValueError as exc:
+            raise ValueError(f"stale signoff cannot be renewed: {exc}") from exc
+        if report.blocking or report.unfitted:
+            raise ValueError("stale signoff cannot be renewed: gate is blocked")
+    elif report.status != GateStatus.ready_for_signoff:
         raise ValueError("gate is not ready for signoff")
-    _require_source_files_current(report.model_dump(mode="json"))
+    _require_source_files_current(data)
+    _require_artifacts_present(data, rp)
     report.status = GateStatus.signed_off
     write_gate_report(report, report_path)
-    rp = Path(report_path)
     _write_signoff(rp, signer, rp.with_suffix(".signoff.json"))
     return report
 
@@ -471,18 +510,24 @@ def run_gate(
 
 
 def gate_status(report_path: str | Path) -> dict[str, Any]:
+    """Inspect a gate report without mutating it.
+
+    Status reads happen when importing or listing untrusted local projects, so
+    they must never rewrite a report through a filesystem link. Explicit
+    invalidation remains available through ``invalidate_signoff``.
+    """
     rp = Path(report_path)
     if not rp.exists():
         return {"status": "missing", "signed_off": False, "invalidated_by": "no gate report"}
-    if not validate_signoff(rp):
-        report = invalidate_signoff(rp)
-        invalidated = "report or artifacts changed" if report.status != GateStatus.signed_off else None
-    else:
-        report = GateReport.model_validate_json(rp.read_text(encoding="utf-8"))
-        invalidated = None
+    report = GateReport.model_validate_json(rp.read_text(encoding="utf-8"))
+    invalidated = None
+    status = report.status
+    if report.status == GateStatus.signed_off and not validate_signoff(rp):
+        invalidated = "report or artifacts changed"
+        status = GateStatus.ready_for_signoff if not report.blocking and not report.unfitted else GateStatus.blocked
     return {
-        "status": report.status.value,
-        "signed_off": report.status == GateStatus.signed_off,
+        "status": status.value,
+        "signed_off": report.status == GateStatus.signed_off and invalidated is None,
         "invalidated_by": invalidated,
         "report": str(rp),
     }

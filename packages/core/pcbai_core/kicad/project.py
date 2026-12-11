@@ -299,6 +299,57 @@ def schematic_hierarchy_instances(sch_path: Path) -> list[tuple[Path, str]]:
     return out
 
 
+def schematic_hierarchy_sheet_infos(sch_path: Path) -> list[tuple[Path, str, str]]:
+    """Return readable sheets with instance UUID path and display sheet-name path."""
+    out: list[tuple[Path, str, str]] = []
+    seen: set[tuple[Path, str]] = set()
+    visiting: set[Path] = set()
+
+    def visit(path: Path, instance_path: str, sheetname_path: str) -> None:
+        resolved = path.resolve()
+        key = (resolved, instance_path)
+        if key in seen or resolved in visiting or not resolved.exists():
+            return
+        try:
+            root = root_node(resolved)
+        except Exception:
+            return
+        seen.add(key)
+        out.append((resolved, instance_path, sheetname_path))
+        visiting.add(resolved)
+        for sheet in children(root, "sheet"):
+            filename = property_value(sheet, "Sheetfile")
+            uuid_node = first_child(sheet, "uuid")
+            if not filename or uuid_node is None or len(uuid_node) < 2:
+                continue
+            child_path = f"{instance_path}/{uuid_node[1]}"
+            sheet_name = property_value(sheet, "Sheetname") or Path(filename).stem
+            child_sheetname_path = f"{sheetname_path}{sheet_name}/" if sheetname_path.endswith("/") else f"{sheetname_path}/{sheet_name}/"
+            visit((resolved.parent / filename).resolve(), child_path, child_sheetname_path)
+        visiting.remove(resolved)
+
+    try:
+        root = root_node(Path(sch_path))
+    except Exception:
+        return out
+    root_uuid_node = first_child(root, "uuid")
+    root_path = f"/{root_uuid_node[1]}" if root_uuid_node is not None and len(root_uuid_node) > 1 else "/"
+    visit(Path(sch_path), root_path, "/")
+    return out
+
+
+def footprint_path_for_symbol(sheet_instance_path: str, symbol_uuid: str) -> str:
+    """Return KiCad's board-side path for a schematic symbol instance.
+
+    Schematic instance paths lead with the root sheet UUID. KiCad board paths
+    omit that root UUID and end with the symbol UUID: ``/sheet/symbol`` for a
+    child sheet and ``/symbol`` for the root sheet.
+    """
+    segments = [segment for segment in sheet_instance_path.split("/") if segment]
+    board_segments = [*segments[1:], symbol_uuid]
+    return "/" + "/".join(board_segments)
+
+
 def symbol_instance_references(symbol: list[Any], project_name: str, sheet_paths: set[str]) -> set[str]:
     """Return active instance annotations for a symbol on selected sheet paths."""
     references: set[str] = set()

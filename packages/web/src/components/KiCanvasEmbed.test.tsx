@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import KiCanvasEmbed from "./KiCanvasEmbed";
 
@@ -64,7 +64,9 @@ beforeEach(() => {
 
 async function emitViewerLoad(kind: "board" | "schematic") {
   await waitFor(() => expect(fakeViewers[kind].listeners["kicanvas:load"]).toBeTruthy(), { timeout: 1000 });
-  fakeViewers[kind].listeners["kicanvas:load"]?.({ type: "kicanvas:load" } as Event);
+  await act(async () => {
+    fakeViewers[kind].listeners["kicanvas:load"]?.({ type: "kicanvas:load" } as Event);
+  });
 }
 
 describe("KiCanvasEmbed viewer bridge", () => {
@@ -79,6 +81,38 @@ describe("KiCanvasEmbed viewer bridge", () => {
 
     fakeViewers.board.listeners["kicanvas:select"]?.({ detail: { item: { reference: "U1" } } } as CustomEvent);
     expect(onSelectRef).toHaveBeenCalledWith("U1");
+  });
+
+  it("forwards clicked copper net selections to the workspace", async () => {
+    const onSelectNet = vi.fn();
+    render(<KiCanvasEmbed kind="board" src="/board" selectedRef={null} selectedNet={null} onSelectNet={onSelectNet} />);
+    await emitViewerLoad("board");
+
+    fakeViewers.board.listeners["kicanvas:select"]?.({ detail: { item: { net: "+3V3" } } } as CustomEvent);
+
+    expect(onSelectNet).toHaveBeenCalledWith("+3V3");
+  });
+
+  it("highlights a selected board net by name and clears it", async () => {
+    fakeViewers.board.highlight_net = vi.fn();
+    fakeViewers.board.loaded = { isOpen: false };
+    const view = render(<KiCanvasEmbed kind="board" src="/board" selectedRef={null} selectedNet="GND" />);
+    await waitFor(() => expect(fakeViewers.board.listeners["kicanvas:load"]).toBeTruthy(), { timeout: 1000 });
+    expect(fakeViewers.board.highlight_net).not.toHaveBeenCalled();
+    await emitViewerLoad("board");
+
+    await waitFor(() => expect(fakeViewers.board.highlight_net).toHaveBeenCalledWith("GND"));
+
+    view.rerender(<KiCanvasEmbed kind="board" src="/board" selectedRef={null} selectedNet={null} />);
+
+    await waitFor(() => expect(fakeViewers.board.highlight_net).toHaveBeenCalledWith(null));
+  });
+
+  it("marks the host when KiCanvas finishes loading", async () => {
+    const view = render(<KiCanvasEmbed kind="board" src="/board" />);
+    await emitViewerLoad("board");
+
+    await waitFor(() => expect(view.container.querySelector('[data-testid="board-viewer"]')).toHaveAttribute("data-kicanvas-loaded", "true"));
   });
 
   it("does not clear inspector state for programmatic highlight misses", async () => {
@@ -126,8 +160,10 @@ describe("KiCanvasEmbed viewer bridge", () => {
     expect(fakeViewers.schematic.viewport.camera.bbox).toBeNull();
 
     loaded.isOpen = true;
-    resolveLoaded(true);
-    fakeViewers.schematic.listeners["kicanvas:load"]?.(new Event("kicanvas:load"));
+    await act(async () => {
+      resolveLoaded(true);
+      fakeViewers.schematic.listeners["kicanvas:load"]?.(new Event("kicanvas:load"));
+    });
 
     await waitFor(() => expect(fakeViewers.schematic.viewport.camera.bbox).toEqual({ w: 100, h: 50, amount: 8 }), { timeout: 1000 });
   });

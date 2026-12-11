@@ -964,6 +964,39 @@ def fit_auto_board_size(design: ExpandedDesign) -> tuple[float, float]:
         best = (width, height)
     return best
 
+def generated_copper_layer_names(copper_layers: int) -> list[str]:
+    if copper_layers not in {2, 4}:
+        raise ValueError(f"generated boards support 2 or 4 copper layers, got {copper_layers!r}")
+    names = ["F.Cu"]
+    if copper_layers == 4:
+        names.extend(["In1.Cu", "In2.Cu"])
+    names.append("B.Cu")
+    return names
+
+
+def expand_copper_keepout_layers(footprint_node: list[Node], copper_layer_names: list[str]) -> bool:
+    """Expand outer-layer copper-pour keepouts across generated inner copper."""
+    changed = False
+    for zone in children(footprint_node, "zone"):
+        keepout = first_child(zone, "keepout")
+        layers_node = first_child(zone, "layers")
+        if not keepout or not layers_node or not copper_layer_names:
+            continue
+        copperpour_blocked = any(
+            isinstance(item, list) and len(item) >= 2 and str(item[0]) == "copperpour" and str(item[1]) == "not_allowed"
+            for item in keepout[1:]
+        )
+        existing_layers = [str(layer) for layer in layers_node[1:]]
+        if not copperpour_blocked or not {"F.Cu", "B.Cu"} <= set(existing_layers):
+            continue
+        for layer in copper_layer_names:
+            if layer not in existing_layers:
+                layers_node.append(Q(layer))
+                existing_layers.append(layer)
+                changed = True
+    return changed
+
+
 def embed_footprint(
     comp_ref: str,
     value: str,
@@ -976,6 +1009,8 @@ def embed_footprint(
     reference_label: ReferenceLabel | None = None,
     dnp: bool = False,
     footprint_info: FootprintInfo | None = None,
+    copper_layer_names: list[str] | None = None,
+    sheetname: str = "/",
 ) -> list[Node]:
     fp = footprint_info or load_footprint(footprint_name.split(":")[-1])
     node = deepcopy(fp.node)
@@ -999,6 +1034,8 @@ def embed_footprint(
             rotation=top_rotation,
             side="Top",
         )
+
+    expand_copper_keepout_layers(node, copper_layer_names or [])
 
     # `placement` is the desired centre of the footprint bounding box. KiCad's
     # `at` is the footprint origin, which is pin 1 for many connectors.
@@ -1132,7 +1169,7 @@ def embed_footprint(
             ])
 
     out.append(["path", Q(sheet_path)])
-    out.append(["sheetname", Q("/")])
+    out.append(["sheetname", Q(sheetname)])
     out.append(["sheetfile", Q(sheetfile)])
     out.append(["embedded_fonts", B("no")])
     if requested_side != "Top":
@@ -1148,8 +1185,19 @@ def build_pcb(
     project: str = "pcbai",
     sheetfile: str = "pcbai.kicad_sch",
     sheet_uuid: str = "",
+    copper_layers: int = 2,
+    sheet_instances: dict[str, tuple[str, str, str]] | None = None,
 ) -> tuple[list[Node], dict[str, Placement]]:
     placements = plan_placement(design, width, height)
+    copper_layer_names = generated_copper_layer_names(copper_layers)
+
+    copper_layer_nodes: list[Node] = [["0", Q("F.Cu"), B("signal")]]
+    if copper_layers == 4:
+        copper_layer_nodes.extend([
+            ["4", Q("In1.Cu"), B("signal")],
+            ["6", Q("In2.Cu"), B("signal")],
+        ])
+    copper_layer_nodes.append(["2", Q("B.Cu"), B("signal")])
 
     header: list[Node] = [
         ["version", "20260206"],
@@ -1158,8 +1206,7 @@ def build_pcb(
         ["general", ["thickness", "1.6"], ["legacy_teardrops", B("no")]],
         ["paper", Q("A4")],
         ["layers",
-         ["0", Q("F.Cu"), B("signal")],
-         ["2", Q("B.Cu"), B("signal")],
+         *copper_layer_nodes,
          ["13", Q("F.Paste"), B("user")],
          ["15", Q("B.Paste"), B("user")],
          ["5", Q("F.SilkS"), B("user"), Q("F.Silkscreen")],
@@ -1200,6 +1247,9 @@ def build_pcb(
             elif pad.number and pad.pad_type != "np_thru_hole":
                 pin_name = pin_names.get(pad.number, f"Pad{pad.number}").replace(" ", "_")
                 pad_nets[pad.number] = f"unconnected-({ref}-{pin_name}-Pad{pad.number})"
+        component_sheet_path, component_sheetfile, component_sheetname = (sheet_instances or {}).get(
+            ref, (sheet_path, sheetfile, "/")
+        )
         footprints.append(
             embed_footprint(
                 ref,
@@ -1207,11 +1257,13 @@ def build_pcb(
                 f"pcbai:{fp.name}",
                 placement,
                 pad_nets,
-                sheet_path,
-                sheetfile,
+                component_sheet_path,
+                component_sheetfile,
                 {**comp.fields, "PCBAI_BLOCK": comp.block_id},
                 reference_labels[ref],
                 dnp=comp.dnp,
+                copper_layer_names=copper_layer_names,
+                sheetname=component_sheetname,
             )
         )
 
@@ -1234,10 +1286,11 @@ def build_pcb(
     rect: list[Node] = ["gr_rect", start_node, end_node, cast(Node, stroke), ["layer", Q("Edge.Cuts")], ["uuid", Q(_uuid())]]
     outline: list[Node] = [rect]
 
-    # GND zones on both copper layers covering the whole outline
+    # GND zones on every generated copper layer covering the whole outline.
+    # Routing still uses the outer layers; inner copper is plane copper only.
     zones: list[Node] = []
     if "GND" in design.nets:
-        for layer in ("F.Cu", "B.Cu"):
+        for layer in copper_layer_names:
             zones.append([
                 "zone",
                 ["net", Q("GND")],

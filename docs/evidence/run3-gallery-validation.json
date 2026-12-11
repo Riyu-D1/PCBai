@@ -1,0 +1,134 @@
+{
+  "ok": true,
+  "validated": 8,
+  "results": [
+    {
+      "id": "esp32s3-usbc-breakout",
+      "ok": true,
+      "errors": [],
+      "metrics": {
+        "segments": 403,
+        "vias": 55,
+        "track_length_mm": 1903.947,
+        "unrouted": 0
+      },
+      "schematic": {
+        "wires": 131,
+        "labels": 73,
+        "global_labels": 0
+      }
+    },
+    {
+      "id": "rp2040-usbc-breakout",
+      "ok": true,
+      "errors": [],
+      "metrics": {
+        "segments": 303,
+        "vias": 31,
+        "track_length_mm": 731.639,
+        "unrouted": 0
+      },
+      "schematic": {
+        "wires": 112,
+        "labels": 75,
+        "global_labels": 0
+      }
+    },
+    {
+      "id": "stm32g0-sensor-node",
+      "ok": true,
+      "errors": [],
+      "metrics": {
+        "segments": 110,
+        "vias": 13,
+        "track_length_mm": 284.404,
+        "unrouted": 0
+      },
+      "schematic": {
+        "wires": 57,
+        "labels": 38,
+        "global_labels": 0
+      }
+    },
+    {
+      "id": "lipo-3v3-power",
+      "ok": true,
+      "errors": [],
+      "metrics": {
+        "segments": 151,
+        "vias": 10,
+        "track_length_mm": 220.42,
+        "unrouted": 0
+      },
+      "schematic": {
+        "wires": 74,
+        "labels": 24,
+        "global_labels": 0
+      }
+    },
+    {
+      "id": "rs485-can-interface",
+      "ok": true,
+      "errors": [],
+      "metrics": {
+        "segments": 124,
+        "vias": 10,
+        "track_length_mm": 343.003,
+        "unrouted": 0
+      },
+      "schematic": {
+        "wires": 58,
+        "labels": 26,
+        "global_labels": 0
+      }
+    },
+    {
+      "id": "audio-opamp-preamp",
+      "ok": true,
+      "errors": [],
+      "metrics": {
+        "segments": 69,
+        "vias": 7,
+        "track_length_mm": 125.907,
+        "unrouted": 0
+      },
+      "schematic": {
+        "wires": 27,
+        "labels": 21,
+        "global_labels": 0
+      }
+    },
+    {
+      "id": "hbridge-motor-driver",
+      "ok": true,
+      "errors": [],
+      "metrics": {
+        "segments": 35,
+        "vias": 8,
+        "track_length_mm": 128.276,
+        "unrouted": 0
+      },
+      "schematic": {
+        "wires": 18,
+        "labels": 14,
+        "global_labels": 0
+      }
+    },
+    {
+      "id": "relay-io-board",
+      "ok": true,
+      "errors": [],
+      "metrics": {
+        "segments": 63,
+        "vias": 8,
+        "track_length_mm": 263.41,
+        "unrouted": 0
+      },
+      "schematic": {
+        "wires": 56,
+        "labels": 16,
+        "global_labels": 0
+      }
+    }
+  ]
+}

@@ -4,8 +4,16 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import TypedDict
 
 from pcbai_core.models import Evidence, FabReviewFinding, Severity
+
+
+class _MatchGroup(TypedDict):
+    start: int
+    end: int
+    matches: list[tuple[int, int, int, Severity, str, str]]
+
 
 _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
     (
@@ -15,7 +23,12 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
         "Check drill-to-copper annular ring against the quoted process.",
     ),
     (
-        re.compile(r"\bmin(?:imum)?\s+(?:trace|track)\b", re.I),
+        re.compile(
+            r"\bmin(?:imum)?\s+(?:trace|track)(?:\s+width)?\b"
+            r"|\b(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b"
+            r"|\b(?:trace|track)\s+width\b",
+            re.I,
+        ),
         Severity.error,
         "minimum-trace",
         "Measure narrow copper features and compare with the quoted process.",
@@ -31,6 +44,12 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
         Severity.warning,
         "drill-hole",
         "Check drill sizes, plating, and hole-to-copper clearance.",
+    ),
+    (
+        re.compile(r"\bexposed copper\b|\bsolder bridging\b|\bHASL\b|\bENIG\b", re.I),
+        Severity.warning,
+        "surface-finish-bridging",
+        "Review fine-pitch exposed copper, surface finish, and solder-bridging risk before accepting any finish change or surcharge.",
     ),
     (
         re.compile(r"\bsolder ?mask\b", re.I),
@@ -53,42 +72,155 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
 ]
 
 
-def parse_fab_review(text: str) -> list[FabReviewFinding]:
-    """Extract deterministic findings; never infer dimensions not present in text."""
+def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
+    matched = sentence[start:end].lower()
+    matched_minimum = bool(re.match(r"min(?:imum)?\s+", matched))
+    prefix = sentence[max(0, start - 12) : start].lower()
+    prefixed_minimum = bool(re.search(r"\bmin(?:imum)?\s+$", prefix))
+    if (matched_minimum or prefixed_minimum) and (
+        re.search(r"\b[RUCLDJQTPF]\d+[A-Z]?\b", sentence, re.I)
+        or re.search(r"\b(?:found|measured|actual|detected)\b", sentence, re.I)
+    ):
+        return True
+    if re.match(r"(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b", sentence[start:], re.I):
+        return True
+
+    tail = sentence[end:]
+    clause_end = len(tail)
+    for separator in re.finditer(r"[.!?;](?=\s|$)|\s+and\s+|\s+or\s+", tail, re.I):
+        clause_end = min(clause_end, separator.start())
+        break
+    clause = tail[:clause_end].lower()
+    violation = re.compile(
+        r"\btoo\s+small\b"
+        r"|\bbelow\b(?=\s+(?:the\b|our\b|their\b|a\b|an\b|process\b|minimum\b|\d))"
+        r"|\bless\s+than\b"
+        r"|\bsmaller\s+than\b"
+        r"|\bunder\b(?=\s+(?:the\b|our\b|their\b|a\b|an\b|process\b|minimum\b|\d))"
+        r"|\bonly\b(?=\s+(?:about\s+|approximately\s+)?\d)",
+        re.I,
+    )
+    if re.match(r"^\s*(?:(?:is|has)\s+)?(?:a\s+)?violation\b", clause, re.I):
+        return True
+
+    for match in violation.finditer(clause):
+        prefix = clause[max(0, match.start() - 32) : match.start()]
+        if re.search(r"\bnot\s+(?:much|far|significantly)\W*$", prefix):
+            return True
+        if re.search(r"\b(?:not|no)\b[\s\"'“”‘’]*(?:\w+[\s\"'“”‘’]*){0,2}$", prefix):
+            continue
+        return True
+    return False
+
+
+def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabReviewFinding]:
+    """Extract deterministic findings; never infer dimensions not present in text.
+
+    When ``pcb_path`` is supplied, relevant deterministic board DFM observations are
+    attached as evidence. Those observations are measurements/heuristics against
+    public rules, not proof that the fab message is correct.
+    """
     findings: list[FabReviewFinding] = []
+    emitted: set[tuple[str, tuple[str, ...], str, str]] = set()
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
     for sentence in sentences:
-        matched = False
-        for pattern, severity, rule, action in _PATTERNS:
-            if pattern.search(sentence):
+        matches: list[tuple[int, int, int, Severity, str, str]] = []
+        for pattern_index, (pattern, severity, rule, action) in enumerate(_PATTERNS):
+            for match in pattern.finditer(sentence):
+                if rule == "minimum-trace" and not _is_trace_width_concern(sentence, match.start(), match.end()):
+                    continue
+                matches.append((match.start(), match.end(), pattern_index, severity, rule, action))
+        if not matches:
+            if re.search(r"\bR\d+\b|\bC\d+\b|\bU\d+\b", sentence):
                 refs = _extract_refs(sentence)
                 findings.append(
                     FabReviewFinding(
                         ref=refs[0] if refs else None,
                         refs=refs,
+                        severity=Severity.info,
+                        message=sentence,
+                        proposed_action="Inspect the cited reference in the PCB and fabrication files.",
+                    )
+                )
+            continue
+
+        matches.sort(key=lambda item: (item[0], item[2], -(item[1] - item[0])))
+        groups: list[_MatchGroup] = []
+        for match_item in matches:
+            start, end, _pattern_index, _severity, _rule, _action = match_item
+            if groups and start <= groups[-1]["end"] + 2:
+                groups[-1]["end"] = max(groups[-1]["end"], end)
+                groups[-1]["matches"].append(match_item)
+            else:
+                groups.append({"start": start, "end": end, "matches": [match_item]})
+
+        for index, group in enumerate(groups):
+            group_start = group["start"]
+            group_end = group["end"]
+            left = 0
+            right = len(sentence)
+            if index > 0:
+                left = (groups[index - 1]["end"] + group_start) // 2
+            if index + 1 < len(groups):
+                right = (group_end + groups[index + 1]["start"]) // 2
+            refs = _refs_in_range(sentence, left, right)
+
+            group_rules: set[str] = set()
+            for _start, _end, _pattern_index, severity, rule, action in group["matches"]:
+                if rule in group_rules:
+                    continue
+                group_rules.add(rule)
+                key = (rule, tuple(refs), sentence, str(group_start)) if refs else (rule, (), "", "")
+                if key in emitted:
+                    continue
+                emitted.add(key)
+                findings.append(
+                    FabReviewFinding(
+                        ref=refs[0] if refs else None,
+                        refs=refs,
                         severity=severity,
+                        rule=rule,
                         message=sentence,
                         evidence=[Evidence(kind="fab-review-rule", uri_or_text=rule)],
                         proposed_action=action,
                     )
                 )
-                matched = True
-                break
-        if not matched and re.search(r"\bR\d+\b|\bC\d+\b|\bU\d+\b", sentence):
-            findings.append(
-                FabReviewFinding(
-                    ref=(refs := _extract_refs(sentence))[0] if refs else None,
-                    refs=refs,
-                    severity=Severity.info,
-                    message=sentence,
-                    proposed_action="Inspect the cited reference in the PCB and fabrication files.",
-                )
-            )
+    if pcb_path is not None:
+        _attach_board_dfm_evidence(findings, Path(pcb_path))
     return findings
 
 
-def parse_fab_review_file(path: str | Path) -> list[FabReviewFinding]:
-    return parse_fab_review(Path(path).read_text(encoding="utf-8"))
+def _attach_board_dfm_evidence(findings: list[FabReviewFinding], pcb_path: Path) -> None:
+    if not findings or not pcb_path.exists():
+        return
+    from pcbai_core.validators.dfm import check_dfm
+
+    dfm_findings = check_dfm(pcb_path)
+    if not dfm_findings:
+        return
+    relevant = {
+        "annular-ring": {"dfm_small_annular_ring"},
+        "minimum-trace": {"dfm_min_track_width"},
+        "spacing-clearance": {"dfm_min_clearance"},
+        "drill-hole": {"dfm_small_drill"},
+    }
+    for finding in findings:
+        wanted = relevant.get(finding.rule or "")
+        if not wanted:
+            continue
+        for dfm in dfm_findings:
+            if dfm.rule not in wanted:
+                continue
+            measured_ref = dfm.location.ref if dfm.location else None
+            if finding.refs and measured_ref not in finding.refs:
+                continue
+            finding.evidence.append(
+                Evidence(kind="board-dfm", uri_or_text=f"{dfm.rule}: {dfm.message}")
+            )
+
+
+def parse_fab_review_file(path: str | Path, pcb_path: str | Path | None = None) -> list[FabReviewFinding]:
+    return parse_fab_review(Path(path).read_text(encoding="utf-8"), pcb_path=pcb_path)
 
 
 def generate_draft_reply(findings: list[FabReviewFinding]) -> str:
@@ -121,15 +253,26 @@ def write_draft_reply(findings: list[FabReviewFinding], output: str | Path) -> P
     return out
 
 
+def _extract_ref_spans(sentence: str) -> list[tuple[int, int, str]]:
+    return [
+        (match.start(), match.end(), match.group(1).upper())
+        for match in re.finditer(r"\b([RUCLDJQTPF]\d+[A-Z]?)\b", sentence, re.I)
+    ]
+
+
 def _extract_refs(sentence: str) -> list[str]:
     refs: list[str] = []
-    for match in re.finditer(r"\b([RUCLDJQTPF]\d+[A-Z]?)\b", sentence, re.I):
-        ref = match.group(1).upper()
+    for _start, _end, ref in _extract_ref_spans(sentence):
         if ref not in refs:
             refs.append(ref)
     return refs
 
 
-def _extract_ref(sentence: str) -> str | None:
-    refs = _extract_refs(sentence)
-    return refs[0] if refs else None
+def _refs_in_range(sentence: str, left: int, right: int) -> list[str]:
+    refs: list[str] = []
+    for start, end, ref in _extract_ref_spans(sentence):
+        center = (start + end) / 2
+        if left <= center < right and ref not in refs:
+            refs.append(ref)
+    return refs
+
