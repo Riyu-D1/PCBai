@@ -27,7 +27,14 @@ from .gen.symbols import (
     rotate_kicad_point,
 )
 from .graph.build import build_design_graph, pad_position, schematic_component_map
-from .kicad.project import footprint_name, footprint_reference, position
+from .kicad.project import (
+    footprint_name,
+    footprint_reference,
+    position,
+    schematic_hierarchy_instances,
+    symbol_instance_references,
+    symbol_reference,
+)
 from .kicad.sexpr import (
     Node,
     SAtom,
@@ -694,6 +701,26 @@ def _root_sheet_path(project: Project) -> str:
             return "/" + str(uuid_node[1])
     return "/"
 
+
+def _schematic_reference_sheet_links(project: Project) -> dict[str, tuple[str, str]]:
+    """Map active schematic references to their instance path and sheet file."""
+    links: dict[str, tuple[str, str]] = {}
+    for path, instance_path in schematic_hierarchy_instances(project.sch_path):
+        try:
+            parsed = parse_file(path)
+        except Exception:
+            continue
+        if not parsed or not isinstance(parsed[0], list):
+            continue
+        for symbol in children(parsed[0], "symbol"):
+            refs = symbol_instance_references(symbol, project.name, {instance_path})
+            if not refs and first_child(symbol, "instances") is None:
+                ref = symbol_reference(symbol)
+                refs = {ref} if ref else set()
+            for ref in refs:
+                links.setdefault(ref, (instance_path, path.name))
+    return links
+
 def sync_project_pcb(
     project: Project,
     schematic_nets: dict[str, set[tuple[str, str]]] | None = None,
@@ -706,6 +733,8 @@ def sync_project_pcb(
     graph = build_design_graph(project)
     schematic_components = schematic_component_map(project)
     assignments = resolved_assignments or resolve_pcb_assignments(schematic_nets, graph)
+    sheet_links = _schematic_reference_sheet_links(project)
+    default_sheet_link = (_root_sheet_path(project), project.sch_path.name)
     renames = compute_safe_net_renames(graph, assignments)
     source_bytes = project.pcb_path.read_bytes()
     parsed = parse(source_bytes.decode("utf-8"))
@@ -785,8 +814,8 @@ def sync_project_pcb(
             footprint_name_value,
             Placement(ref=ref, x=center_x, y=center_y, rotation=rotation, side=side),
             pad_nets,
-            sheet_path=_root_sheet_path(project),
-            sheetfile=project.sch_path.name,
+            sheet_path=sheet_links.get(ref, default_sheet_link)[0],
+            sheetfile=sheet_links.get(ref, default_sheet_link)[1],
             fields=fields,
             dnp=dnp,
             footprint_info=info,
@@ -812,8 +841,8 @@ def sync_project_pcb(
                 footprint_name_value,
                 placement,
                 pad_nets,
-                sheet_path=_root_sheet_path(project),
-                sheetfile=project.sch_path.name,
+                sheet_path=sheet_links.get(ref, default_sheet_link)[0],
+                sheetfile=sheet_links.get(ref, default_sheet_link)[1],
                 fields=fields,
                 dnp=dnp,
                 footprint_info=info,

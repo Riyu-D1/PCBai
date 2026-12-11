@@ -334,6 +334,22 @@ def fab_rule_source(preset: str) -> Path | None:
     return next((path for path in candidates if path.exists()), None)
 
 
+def schematic_instance_links(schematic_files: dict[str, list[Node]]) -> dict[str, tuple[str, str]]:
+    """Map generated component references to their hierarchical instance path and sheet file."""
+    links: dict[str, tuple[str, str]] = {}
+    for filename, sheet in schematic_files.items():
+        for symbol in children(sheet, "symbol"):
+            instances = first_child(symbol, "instances")
+            if instances is None:
+                continue
+            for project_node in children(instances, "project"):
+                for path_node in children(project_node, "path"):
+                    ref = child_value(path_node, "reference")
+                    if ref and len(path_node) > 1:
+                        links[ref] = (str(path_node[1]), filename)
+    return links
+
+
 def write_design_rules(out: Path, board_name: str, preset: object, overwrite: bool = True) -> Path | None:
     """Copy the selected fabrication house rules as KiCad's board sidecar."""
     if not isinstance(preset, str) or not preset:
@@ -553,6 +569,7 @@ def generate(
         sheetfile=sch_path.name,
         sheet_uuid=sheet_uuid,
         copper_layers=copper_layers,
+        sheet_instances=schematic_instance_links(schematic_files),
     )
 
     raw_spec = yaml.safe_load(spec_text)

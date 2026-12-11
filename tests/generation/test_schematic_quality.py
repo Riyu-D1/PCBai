@@ -12,7 +12,7 @@ import yaml
 from pcbai_core.gen import expand_spec, generate, validate_spec
 from pcbai_core.gen.schematic_quality import analyze_schematic
 from pcbai_core.kicad.project import schematic_hierarchy_files, schematic_symbols
-from pcbai_core.kicad.sexpr import first_child, parse_file
+from pcbai_core.kicad.sexpr import children, first_child, parse_file
 
 KICAD_CLI = shutil.which("kicad-cli")
 integration = pytest.mark.skipif(KICAD_CLI is None, reason="kicad-cli not installed")
@@ -184,6 +184,34 @@ def test_large_design_uses_hierarchical_sheets(tmp_path: Path) -> None:
 
     hierarchy_files = schematic_hierarchy_files(root_path)
     assert len(hierarchy_files) == count + 1
+
+    child_root = parse_file(child_path)[0]
+    j1_instance_path = ""
+    for symbol in children(child_root, "symbol"):
+        reference = next(
+            (prop for prop in children(symbol, "property") if len(prop) > 2 and str(prop[1]) == "Reference" and str(prop[2]) == "J1"),
+            None,
+        )
+        if reference is None:
+            continue
+        instances = first_child(symbol, "instances")
+        project = first_child(instances, "project") if instances is not None else None
+        instance_path = first_child(project, "path") if project is not None else None
+        if instance_path is not None:
+            j1_instance_path = str(instance_path[1])
+    assert j1_instance_path.count("/") == 2
+
+    pcb_root = parse_file(out / "hiergpio.kicad_pcb")[0]
+    j1_footprint = next(
+        footprint
+        for footprint in children(pcb_root, "footprint")
+        if any(len(prop) > 2 and str(prop[1]) == "Reference" and str(prop[2]) == "J1" for prop in children(footprint, "property"))
+    )
+    footprint_path = first_child(j1_footprint, "path")
+    footprint_sheetfile = first_child(j1_footprint, "sheetfile")
+    assert footprint_path is not None and str(footprint_path[1]) == j1_instance_path
+    assert footprint_sheetfile is not None and str(footprint_sheetfile[1]) == child_path.name
+
     refs = {
         str(prop[2])
         for symbol in schematic_symbols(root_path)
