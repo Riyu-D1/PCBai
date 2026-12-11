@@ -667,6 +667,39 @@ def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monk
     assert not any(item["source"] == "kicad_drc" for item in findings)
 
 
+def test_validation_includes_only_fresh_erc_report_findings(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    report_path = project / "build" / "pcbai" / "reports" / "erc-demo.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({
+        "source": "demo.kicad_sch",
+        "sheets": [{
+            "path": "/",
+            "violations": [{
+                "severity": "error",
+                "type": "pin_not_connected",
+                "description": "Pin not connected",
+                "items": [{"reference": "U1", "pos": {"x": 1, "y": 2}}],
+            }],
+        }],
+    }), encoding="utf-8")
+
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+    assert response.status_code == 200, response.text
+    findings = response.json()["data"]["findings"]
+    assert any(item["source"] == "kicad_erc" and item["rule"] == "pin_not_connected" and item["location"]["ref"] == "U1" for item in findings)
+
+    schematic_path = project / "demo.kicad_sch"
+    newer = report_path.stat().st_mtime_ns + 10
+    os.utime(schematic_path, ns=(newer, newer))
+    response = client.get(f"/projects/{key}/validation", headers=auth())
+    findings = response.json()["data"]["findings"]
+    assert not any(item["source"] == "kicad_erc" for item in findings)
+
+
 def test_schematic_files_endpoint_does_not_disclose_outside_sheet_paths(tmp_path: Path, monkeypatch) -> None:
     client = make_client(tmp_path, monkeypatch)
     project = tmp_path / "demo"

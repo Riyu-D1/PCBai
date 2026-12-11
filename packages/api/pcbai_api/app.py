@@ -708,7 +708,7 @@ def get_registered_validation(key: str) -> JSONResponse:
         report_dir = p.path / "build" / "pcbai" / "reports"
         if p.pcb_path.exists():
             from pcbai_core.kicad.cli import read_json_report
-            from pcbai_core.validators.kicad_reports import adapt_drc, drc_metadata_path
+            from pcbai_core.validators.kicad_reports import adapt_drc, adapt_erc, drc_metadata_path
 
             candidates = [report_dir / f"drc-{p.name}.json", report_dir / "drc.json"]
             freshest_time = -1
@@ -738,6 +738,28 @@ def get_registered_validation(key: str) -> JSONResponse:
                     freshest_data = report_data
             if freshest_data is not None:
                 findings.extend(adapt_drc(freshest_data))
+
+            erc_candidates = [report_dir / f"erc-{p.name}.json", report_dir / "erc.json"]
+            freshest_time = -1
+            freshest_erc: dict[str, Any] | None = None
+            for erc_report in erc_candidates:
+                if not erc_report.exists():
+                    continue
+                try:
+                    report_data = read_json_report(erc_report)
+                except (OSError, json.JSONDecodeError):
+                    continue
+                report_time = erc_report.stat().st_mtime_ns
+                belongs_to_schematic = report_data.get("source") == p.sch_path.name
+                fresh_for_sources = all(
+                    source.exists() and report_time >= source.stat().st_mtime_ns
+                    for source in schematic_hierarchy_files(p.sch_path)
+                )
+                if belongs_to_schematic and fresh_for_sources and report_time > freshest_time:
+                    freshest_time = report_time
+                    freshest_erc = report_data
+            if freshest_erc is not None:
+                findings.extend(adapt_erc(freshest_erc))
         return {"project": str(p.path), "generated_at": datetime.now(timezone.utc), "findings": findings}
 
     return respond(work)
