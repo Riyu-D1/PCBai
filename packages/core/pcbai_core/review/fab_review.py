@@ -115,7 +115,9 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
     ):
         return True
     if re.match(
-        r"^\s*(?:(?:at|on|near)\s+\w+(?:\s+pad\s+\d+)?\s+)*(?:is|are|was|were)\s+not\s+acceptable\b",
+        r"^\s*(?:(?:at|on|near)\s+\w+(?:\s+pad\s+\d+)?\s+)*"
+        r"(?:(?:of|measuring|measured\s+at)\s+(?:only\s+)?\d+(?:\.\d+)?\s*mm\s+)?"
+        r"(?:is|are|was|were)\s+not\s+(?:acceptable|accepted)\b",
         clause,
         re.I,
     ):

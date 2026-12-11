@@ -672,6 +672,12 @@ def test_unacceptable_measured_trace_width_is_a_violation():
     findings = parse_fab_review("Trace width is not acceptable at only 0.08 mm.")
     assert "minimum-trace" in [finding.rule for finding in findings]
 
+    findings = parse_fab_review("Trace width of 0.08 mm is not acceptable.")
+    assert "minimum-trace" in [finding.rule for finding in findings]
+
+    findings = parse_fab_review("Trace width is not accepted.")
+    assert "minimum-trace" in [finding.rule for finding in findings]
+
 
 def test_trace_width_instruction_is_not_reported_as_existing_violation():
     findings = parse_fab_review("Ensure trace width is not far below the target width.")
