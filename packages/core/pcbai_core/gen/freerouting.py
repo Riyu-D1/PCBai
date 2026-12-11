@@ -11,11 +11,11 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
 from ..models import RouterResult
+from .kicad_python import pcbnew_python_executable
 
 
 def find_freerouting() -> tuple[str | None, str]:
@@ -39,7 +39,7 @@ def find_freerouting() -> tuple[str | None, str]:
 def _run_pcbnew_script(script: str, args: list[str], timeout_s: int) -> tuple[bool, str]:
     try:
         proc = subprocess.run(
-            [sys.executable, "-c", script, *args],
+            [pcbnew_python_executable(), "-c", script, *args],
             capture_output=True,
             text=True,
             timeout=timeout_s,
