@@ -190,7 +190,7 @@ def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabR
                 if rule in group_rules:
                     continue
                 group_rules.add(rule)
-                key = (rule, tuple(refs), sentence, str(group_start)) if refs else (rule, (), "", "")
+                key = (rule, tuple(refs), sentence, str(group_start))
                 if key in emitted:
                     continue
                 emitted.add(key)

@@ -678,6 +678,13 @@ def test_trace_width_reference_labels_and_comma_lists_are_preserved():
     assert trace.refs == ["U1", "U2"]
 
 
+def test_distinct_unreferenced_trace_width_sentences_are_not_merged():
+    findings = parse_fab_review(
+        "Trace width is below the minimum. Trace width at the inner layer is also below the minimum."
+    )
+    assert len([finding for finding in findings if finding.rule == "minimum-trace"]) == 2
+
+
 def test_unacceptable_measured_trace_width_is_a_violation():
     findings = parse_fab_review("Trace width is not acceptable at only 0.08 mm.")
     assert "minimum-trace" in [finding.rule for finding in findings]
