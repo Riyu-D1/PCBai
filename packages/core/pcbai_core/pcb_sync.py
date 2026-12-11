@@ -220,6 +220,8 @@ def compute_safe_net_renames(
     graph: DesignGraph,
     assignments: dict[tuple[str, str], str],
     reference_renames: dict[str, str] | None = None,
+    *,
+    board_net_names: set[str] | None = None,
 ) -> dict[str, str]:
     """Conservative old-board-net to authoritative-net rename map.
 
@@ -249,6 +251,7 @@ def compute_safe_net_renames(
     # Merging two existing copper nets needs a real net-table merge, not two
     # independent renames to the same name. Leave that case for DRC/user review.
     candidates = {old_name: target_name for old_name, target_name in candidates.items() if target_counts[target_name] == 1}
+    existing_names = set(graph.nets) | (board_net_names or set())
 
     def reaches_safe_target(start: str) -> bool:
         seen = {start}
@@ -257,7 +260,7 @@ def compute_safe_net_renames(
             target = candidates.get(current)
             if target is None:
                 return False
-            if target not in graph.nets:
+            if target not in existing_names:
                 return True
             if target in seen:
                 return True
@@ -291,6 +294,23 @@ def _rename_net_nodes(node: list[Node], renames: dict[str, str], numbers: dict[s
         if isinstance(child, list):
             changed += _rename_net_nodes(child, renames, numbers)
     return changed
+
+
+def _board_net_names(root_node: list[Node]) -> set[str]:
+    names: set[str] = set()
+
+    def collect(node: list[Node]) -> None:
+        if len(node) >= 2 and node[0] == "net":
+            if len(node) >= 3:
+                names.add(str(node[2]))
+            elif not str(node[1]).isdigit():
+                names.add(str(node[1]))
+        for child in node:
+            if isinstance(child, list):
+                collect(child)
+
+    collect(root_node)
+    return names
 
 
 def _apply_net_number_renames(numbers: dict[str, int], renames: dict[str, str]) -> None:
@@ -883,7 +903,7 @@ def sync_project_pcb(
     reference_renames = _reference_renames_for_footprints(existing_nodes, reference_links)
     assignments = resolved_assignments or resolve_pcb_assignments(schematic_nets, graph, reference_renames)
     default_sheet_link = ("/", project.sch_path.name, "/")
-    renames = compute_safe_net_renames(graph, assignments, reference_renames)
+    renames = compute_safe_net_renames(graph, assignments, reference_renames, board_net_names=_board_net_names(root_node))
     legacy = _board_version(root_node) < 20260206
     net_numbers = _legacy_net_numbers(root_node) if legacy else {}
     if renames:

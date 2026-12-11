@@ -86,6 +86,15 @@ def test_compute_net_renames_supports_simultaneous_anonymous_swap() -> None:
     assert renames == {"Net-(R1-1)": "Net-(R2-1)", "Net-(R2-1)": "Net-(R1-1)"}
 
 
+def test_compute_net_renames_rejects_copper_only_target_collision() -> None:
+    graph = DesignGraph(nets={"old_net": Net(name="old_net", pins=[Pin(component_ref="R1", number="1")])})
+    assignments = {("R1", "1"): "COPPER_ONLY"}
+
+    renames = compute_safe_net_renames(graph, assignments, board_net_names={"COPPER_ONLY"})
+
+    assert renames == {}
+
+
 def test_net_number_renames_preserve_ids_during_simultaneous_swap() -> None:
     numbers = {"Net-(R1-1)": 5, "Net-(R2-1)": 6, "GND": 1}
 
@@ -785,6 +794,29 @@ def test_safe_net_rename_updates_existing_copper(project_dir: Path) -> None:
     segment = next(node for node in reparsed if isinstance(node, list) and node and node[0] == "segment")
     net = first_child(segment, "net")
     assert net is not None and str(net[1]) == "USER_RENAME"
+
+
+def test_copper_only_net_blocks_unsafe_copper_rename(project_dir: Path) -> None:
+    pcb_path = open_project(project_dir).pcb_path
+    parsed = parse_file(pcb_path)
+    root_node = parsed[0]
+    root_node.append([
+        "segment",
+        ["start", "3", "3"],
+        ["end", "4", "4"],
+        ["width", "0.25"],
+        ["layer", SAtom("F.Cu", quoted=True)],
+        ["net", SAtom("COPPER_ONLY", quoted=True)],
+    ])
+    write_file(pcb_path, parsed)
+
+    sync_project_pcb(open_project(project_dir), {"COPPER_ONLY": {("R1", "2"), ("C1", "2")}})
+
+    reparsed = parse_file(pcb_path)[0]
+    segments = [node for node in reparsed if isinstance(node, list) and node and node[0] == "segment"]
+    segment_names = [str(first_child(node, "net")[1]) for node in segments if first_child(node, "net") is not None and len(first_child(node, "net")) > 1]
+    assert segment_names.count("COPPER_ONLY") == 1
+    assert '+3V3' in pcb_path.read_text(encoding="utf-8")
 
 
 def test_split_net_is_not_renamed_into_one_new_net(project_dir: Path) -> None:
