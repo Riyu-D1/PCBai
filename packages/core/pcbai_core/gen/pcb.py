@@ -1010,6 +1010,7 @@ def embed_footprint(
     dnp: bool = False,
     footprint_info: FootprintInfo | None = None,
     copper_layer_names: list[str] | None = None,
+    sheetname: str = "/",
 ) -> list[Node]:
     fp = footprint_info or load_footprint(footprint_name.split(":")[-1])
     node = deepcopy(fp.node)
@@ -1168,7 +1169,7 @@ def embed_footprint(
             ])
 
     out.append(["path", Q(sheet_path)])
-    out.append(["sheetname", Q("/")])
+    out.append(["sheetname", Q(sheetname)])
     out.append(["sheetfile", Q(sheetfile)])
     out.append(["embedded_fonts", B("no")])
     if requested_side != "Top":
@@ -1185,7 +1186,7 @@ def build_pcb(
     sheetfile: str = "pcbai.kicad_sch",
     sheet_uuid: str = "",
     copper_layers: int = 2,
-    sheet_instances: dict[str, tuple[str, str]] | None = None,
+    sheet_instances: dict[str, tuple[str, str, str]] | None = None,
 ) -> tuple[list[Node], dict[str, Placement]]:
     placements = plan_placement(design, width, height)
     copper_layer_names = generated_copper_layer_names(copper_layers)
@@ -1246,7 +1247,9 @@ def build_pcb(
             elif pad.number and pad.pad_type != "np_thru_hole":
                 pin_name = pin_names.get(pad.number, f"Pad{pad.number}").replace(" ", "_")
                 pad_nets[pad.number] = f"unconnected-({ref}-{pin_name}-Pad{pad.number})"
-        component_sheet_path, component_sheetfile = (sheet_instances or {}).get(ref, (sheet_path, sheetfile))
+        component_sheet_path, component_sheetfile, component_sheetname = (sheet_instances or {}).get(
+            ref, (sheet_path, sheetfile, "/")
+        )
         footprints.append(
             embed_footprint(
                 ref,
@@ -1260,6 +1263,7 @@ def build_pcb(
                 reference_labels[ref],
                 dnp=comp.dnp,
                 copper_layer_names=copper_layer_names,
+                sheetname=component_sheetname,
             )
         )
 

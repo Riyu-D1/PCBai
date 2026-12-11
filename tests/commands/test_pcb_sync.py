@@ -751,6 +751,31 @@ def test_split_net_is_not_renamed_into_one_new_net(project_dir: Path) -> None:
     assert compute_safe_net_renames(graph, assignments) == {}
 
 
+def test_sync_corrects_existing_flat_board_symbol_links(tmp_path: Path) -> None:
+    project = copy_fast_test(tmp_path)
+    opened = open_project(project)
+    before = footprint_by_ref(project, "R1")
+    assert before is not None
+    before_path = first_child(before, "path")
+    assert before_path is not None and str(before_path[1]).count("/") == 1
+
+    schematic_root = parse_file(opened.sch_path)[0]
+    r1_symbol = next(symbol for symbol in children(schematic_root, "symbol") if any(
+        len(prop) > 2 and str(prop[1]) == "Reference" and str(prop[2]) == "R1" for prop in children(symbol, "property")
+    ))
+    symbol_uuid = first_child(r1_symbol, "uuid")
+    assert symbol_uuid is not None and str(before_path[1]) != "/" + str(symbol_uuid[1])
+
+    result = sync_project_pcb(open_project(project), schematic_netlist_pinsets(opened.sch_path))
+    assert result.updated_links >= 1
+
+    synced = footprint_by_ref(project, "R1")
+    synced_path = first_child(synced, "path") if synced is not None else None
+    synced_sheetname = first_child(synced, "sheetname") if synced is not None else None
+    assert synced_path is not None and str(synced_path[1]) == "/" + str(symbol_uuid[1])
+    assert synced_sheetname is not None and str(synced_sheetname[1]) == "/"
+
+
 def test_missing_hierarchical_footprint_syncs_to_child_sheet_link(tmp_path: Path) -> None:
     count = 41
     spec = {

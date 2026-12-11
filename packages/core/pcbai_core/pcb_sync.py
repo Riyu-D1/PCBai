@@ -29,9 +29,10 @@ from .gen.symbols import (
 from .graph.build import build_design_graph, pad_position, schematic_component_map
 from .kicad.project import (
     footprint_name,
+    footprint_path_for_symbol,
     footprint_reference,
     position,
-    schematic_hierarchy_instances,
+    schematic_hierarchy_sheet_infos,
     symbol_instance_references,
     symbol_reference,
 )
@@ -67,6 +68,7 @@ class PcbSyncResult:
     replaced: list[str] = field(default_factory=list)
     updated_pads: int = 0
     updated_properties: int = 0
+    updated_links: int = 0
     assigned_pads: int = 0
     renamed_nets: dict[str, str] = field(default_factory=dict)
     skipped_no_footprint: list[str] = field(default_factory=list)
@@ -690,22 +692,10 @@ def _set_footprint_dnp(fp: list[Node], dnp: bool) -> bool:
             fp.remove(attr)
     return True
 
-def _root_sheet_path(project: Project) -> str:
-    try:
-        parsed = parse_file(project.sch_path)
-    except Exception:
-        return "/"
-    if parsed and isinstance(parsed[0], list):
-        uuid_node = first_child(parsed[0], "uuid")
-        if uuid_node is not None and len(uuid_node) > 1:
-            return "/" + str(uuid_node[1])
-    return "/"
-
-
-def _schematic_reference_sheet_links(project: Project) -> dict[str, tuple[str, str]]:
-    """Map active schematic references to their instance path and sheet file."""
-    links: dict[str, tuple[str, str]] = {}
-    for path, instance_path in schematic_hierarchy_instances(project.sch_path):
+def _schematic_reference_sheet_links(project: Project) -> dict[str, tuple[str, str, str]]:
+    """Map active schematic references to board symbol path, sheet file, and sheet name."""
+    links: dict[str, tuple[str, str, str]] = {}
+    for path, instance_path, sheetname_path in schematic_hierarchy_sheet_infos(project.sch_path):
         try:
             parsed = parse_file(path)
         except Exception:
@@ -713,13 +703,31 @@ def _schematic_reference_sheet_links(project: Project) -> dict[str, tuple[str, s
         if not parsed or not isinstance(parsed[0], list):
             continue
         for symbol in children(parsed[0], "symbol"):
+            uuid_node = first_child(symbol, "uuid")
+            if uuid_node is None or len(uuid_node) < 2:
+                continue
+            symbol_uuid = str(uuid_node[1])
             refs = symbol_instance_references(symbol, project.name, {instance_path})
             if not refs and first_child(symbol, "instances") is None:
                 ref = symbol_reference(symbol)
                 refs = {ref} if ref else set()
             for ref in refs:
-                links.setdefault(ref, (instance_path, path.name))
+                links.setdefault(ref, (footprint_path_for_symbol(instance_path, symbol_uuid), path.name, sheetname_path))
     return links
+
+
+def _set_quoted_child_value(node: list[Node], name: str, value: str) -> bool:
+    child = first_child(node, name)
+    if child is None:
+        node.append([name, SAtom(value, quoted=True)])
+        return True
+    if len(child) > 1 and str(child[1]) == value:
+        return False
+    if len(child) > 1:
+        child[1] = SAtom(value, quoted=True)
+    else:
+        child.append(SAtom(value, quoted=True))
+    return True
 
 def sync_project_pcb(
     project: Project,
@@ -734,7 +742,7 @@ def sync_project_pcb(
     schematic_components = schematic_component_map(project)
     assignments = resolved_assignments or resolve_pcb_assignments(schematic_nets, graph)
     sheet_links = _schematic_reference_sheet_links(project)
-    default_sheet_link = (_root_sheet_path(project), project.sch_path.name)
+    default_sheet_link = ("/", project.sch_path.name, "/")
     renames = compute_safe_net_renames(graph, assignments)
     source_bytes = project.pcb_path.read_bytes()
     parsed = parse(source_bytes.decode("utf-8"))
@@ -790,6 +798,13 @@ def sync_project_pcb(
             # authoritative schematic pins, so their existing net membership
             # must be preserved rather than disconnected as a side effect.
             continue
+        sheet_link = sheet_links.get(ref)
+        if sheet_link is not None:
+            changed_link = False
+            for node_name, value in (("path", sheet_link[0]), ("sheetfile", sheet_link[1]), ("sheetname", sheet_link[2])):
+                changed_link = _set_quoted_child_value(fp, node_name, value) or changed_link
+            if changed_link:
+                result.updated_links += 1
         if existing_comp.value and _set_footprint_property(fp, "Value", existing_comp.value):
             result.updated_properties += 1
         desired_fields = existing_comp.fields
@@ -816,6 +831,7 @@ def sync_project_pcb(
             pad_nets,
             sheet_path=sheet_links.get(ref, default_sheet_link)[0],
             sheetfile=sheet_links.get(ref, default_sheet_link)[1],
+            sheetname=sheet_links.get(ref, default_sheet_link)[2],
             fields=fields,
             dnp=dnp,
             footprint_info=info,
@@ -843,6 +859,7 @@ def sync_project_pcb(
                 pad_nets,
                 sheet_path=sheet_links.get(ref, default_sheet_link)[0],
                 sheetfile=sheet_links.get(ref, default_sheet_link)[1],
+                sheetname=sheet_links.get(ref, default_sheet_link)[2],
                 fields=fields,
                 dnp=dnp,
                 footprint_info=info,
