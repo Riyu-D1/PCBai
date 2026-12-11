@@ -176,6 +176,19 @@ def test_sync_updates_existing_footprint_value_and_fields(project_dir: Path) -> 
     assert '(property "LCSC" "C99999"' in fp_text
 
 
+def test_sync_preserves_pcb_only_footprint_pad_nets(project_dir: Path) -> None:
+    pcb_path = open_project(project_dir).pcb_path
+    text = pcb_path.read_text(encoding="utf-8")
+    mechanical = '  (footprint "MountingHole:MountingHole_3.2mm_M3_ISO14580"\n    (layer "F.Cu")\n    (uuid "cccccccc-cccc-cccc-cccc-cccccccccccc")\n    (at 40 40 0)\n    (property "Reference" "H1")\n    (property "Value" "MountingHole")\n    (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2) (layers "*.Cu" "*.Mask") (net 1 "GND"))\n  )\n'
+    pcb_path.write_text(text.replace("\n)\n", "\n" + mechanical + ")\n"), encoding="utf-8")
+
+    sync_project_pcb(open_project(project_dir), {})
+
+    fp = footprint_by_ref(project_dir, "H1")
+    assert fp is not None
+    assert pad_net(fp, "") == "GND"
+
+
 def test_sync_inserts_new_custom_field_before_geometry(project_dir: Path) -> None:
     sch = open_project(project_dir).sch_path
     text = sch.read_text(encoding="utf-8").replace('(property "LCSC" "C25804" (at 100 106 0))', '(property "LCSC" "C25804" (at 100 106 0))\n    (property "MPN" "RC0603FR-0710KL" (at 100 108 0))', 1)
