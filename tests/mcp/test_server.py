@@ -458,7 +458,7 @@ def test_bom_groups_do_not_mix_dnp_and_fitted(monkeypatch, mcp_project_dir: Path
             "R2": Component(ref="R2", value="10k", footprint="0603", fields={"LCSC": "C25804"}, sch_uuid="b", dnp=True),
         },
     )
-    monkeypatch.setattr(server_module, "build_design_graph", lambda project: graph)
+    monkeypatch.setattr(server_module, "cached_design_graph", lambda project: graph)
 
     def no_provider(project, auto_download_snapshot=False):
         raise server_module.ToolFailure("backend_unavailable", "test has no parts provider")
@@ -475,7 +475,7 @@ def test_cpl_export_excludes_dnp_and_not_in_position_parts(mcp_project_dir: Path
     import pcbai_mcp.server as server_module
     from pcbai_core.models import Placement
 
-    graph = server_module.build_design_graph(server_module.open_project(mcp_project_dir))
+    graph = server_module.cached_design_graph(server_module.open_project(mcp_project_dir))
     graph.placements["R1"] = Placement(ref="R1", x_mm=1, y_mm=2, rotation_deg=0, side="Top")
     graph.components["R1"] = graph.components["R1"].model_copy(update={"dnp": True})
     assert [p.ref for p in server_module.assembly_placements(graph)] == ["C1"]
@@ -506,7 +506,7 @@ def test_bom_group_stock_must_cover_all_references(monkeypatch, mcp_project_dir:
             "R2": Component(ref="R2", value="10k", footprint="0603", fields={"LCSC": "C25804"}, sch_uuid="b"),
         },
     )
-    monkeypatch.setattr(server_module, "build_design_graph", lambda project: graph)
+    monkeypatch.setattr(server_module, "cached_design_graph", lambda project: graph)
     monkeypatch.setattr(server_module, "provider_for_project", lambda project, auto_download_snapshot=False: OneLeft())
     lines, _ = server_module.bom_lines_for_project(server_module.open_project(mcp_project_dir))
     assert lines[0].qty == 2

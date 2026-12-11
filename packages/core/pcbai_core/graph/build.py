@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import threading
 from pathlib import Path
 
 from ..kicad.project import (
@@ -235,3 +236,70 @@ def load_graph(path: str | Path) -> DesignGraph:
     from ..kicad.project import open_project
 
     return build_design_graph(open_project(path))
+
+# Long-running servers (API, MCP) recompute the same graph for every request
+# while nothing on disk changed; on slower machines a single parse of even a
+# small hierarchy costs hundreds of milliseconds. KiCad files are the source of
+# truth and every mutation path writes through them, so (mtime_ns, size) is a
+# sound invalidation key. The hierarchy file list is cached under the same key
+# discipline: sheet references live inside those files, so the discovered set
+# cannot change while every known file is unchanged.
+_graph_lock = threading.RLock()
+_graph_cache: dict[tuple[str, str], tuple[tuple[tuple[str, int, int], ...], DesignGraph]] = {}
+_hierarchy_cache: dict[str, tuple[tuple[tuple[str, int, int], ...], list[Path]]] = {}
+_GRAPH_CACHE_LIMIT = 32
+
+
+def _file_signature(path: Path) -> tuple[str, int, int]:
+    try:
+        stat = path.stat()
+        return (str(path), stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return (str(path), -1, -1)
+
+
+def _hierarchy_files_cached(sch_path: Path) -> list[Path]:
+    key = str(sch_path)
+    with _graph_lock:
+        entry = _hierarchy_cache.get(key)
+    if entry is not None:
+        signatures, files = entry
+        if tuple(_file_signature(path) for path in files) == signatures:
+            return list(files)
+    files = schematic_hierarchy_files(sch_path)
+    signatures = tuple(_file_signature(path) for path in files)
+    with _graph_lock:
+        _hierarchy_cache[key] = (signatures, files)
+    return files
+
+
+def cached_design_graph(project: Project) -> DesignGraph:
+    """Return a memoized design graph, recomputed only when source files change.
+
+    The returned object is shared; callers must treat it as read-only.
+    Computation happens under the lock: after a file change invalidates an
+    entry, the request wave that arrives together would otherwise all miss and
+    redundantly re-parse the same files (the parse is GIL-bound, so nothing
+    parallelizes anyway).
+    """
+    key = (str(project.sch_path), str(project.pcb_path))
+    with _graph_lock:
+        files = [*_hierarchy_files_cached(project.sch_path), project.pcb_path]
+        signature = tuple(_file_signature(path) for path in files)
+        entry = _graph_cache.get(key)
+        if entry is not None and entry[0] == signature:
+            return entry[1]
+        graph = build_design_graph(project)
+        while len(_graph_cache) >= _GRAPH_CACHE_LIMIT:
+            oldest = next(iter(_graph_cache))
+            del _graph_cache[oldest]
+        _graph_cache[key] = (signature, graph)
+        return graph
+
+
+def invalidate_design_graph_cache() -> None:
+    """Drop all memoized graphs and hierarchy file lists (used by tests)."""
+    with _graph_lock:
+        _graph_cache.clear()
+        _hierarchy_cache.clear()
+
