@@ -581,6 +581,30 @@ def test_repeated_defects_keep_later_component_refs():
     assert [finding.refs for finding in annular] == [["R1"], ["U1"]]
 
 
+def test_reference_ranges_do_not_truncate_multidigit_refs():
+    findings = parse_fab_review("Annular ring at R123 is too small and clearance at U1 is too small.")
+    annular = next(finding for finding in findings if finding.rule == "annular-ring")
+    spacing = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    assert annular.refs == ["R123"]
+    assert spacing.refs == ["U1"]
+
+
+def test_compliant_trace_widths_are_not_violations():
+    assert "minimum-trace" not in [finding.rule for finding in parse_fab_review("The trace width is above the minimum.")]
+    findings = parse_fab_review("Trace width is 0.2 mm, and clearance is below the process limit.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+    assert "spacing-clearance" in [finding.rule for finding in findings]
+
+
+def test_repeated_same_component_defects_are_not_deduplicated():
+    findings = parse_fab_review(
+        "Clearance at U1 pad 14 is too small. Clearance at U1 pad 15 is too small."
+    )
+    spacing = [finding for finding in findings if finding.rule == "spacing-clearance"]
+    assert len(spacing) == 2
+    assert all(finding.refs == ["U1"] for finding in spacing)
+
+
 def test_real_public_fab_review_cases_parse_expected_rules():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")
