@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useProject } from "../App";
 import { api, ApiError, fetchAuthorized } from "../api/client";
 import { Async, EmptyState } from "../components/states";
@@ -75,11 +75,14 @@ export default function OrderGate() {
   const [refreshingSnapshot, setRefreshingSnapshot] = useState(false);
   const [releaseCheck, setReleaseCheck] = useState<ReleaseCheckResult | null>(null);
   const [checkingRelease, setCheckingRelease] = useState(false);
+  const releaseCheckGeneration = useRef(0);
   if (!project) return null;
 
 
   async function runGate() {
     if (!project) return;
+    releaseCheckGeneration.current += 1;
+    setReleaseCheck(null);
     setError(null);
     setMessage(null);
     try {
@@ -106,9 +109,11 @@ export default function OrderGate() {
     if (!project) return;
     setError(null);
     setReleaseCheck(null);
+    const generation = releaseCheckGeneration.current;
     setCheckingRelease(true);
     try {
-      setReleaseCheck(await api.checkRelease(project));
+      const result = await api.checkRelease(project);
+      if (generation === releaseCheckGeneration.current) setReleaseCheck(result);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "release check failed");
     } finally {
