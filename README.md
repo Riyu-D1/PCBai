@@ -74,6 +74,16 @@ pcbai serve
 
 `pcbai serve` prints one local `/app/` URL with the bearer token embedded. Static UI files are unauthenticated; every project/API/file request still requires the token.
 
+For the desktop development shell:
+
+```bash
+pnpm install
+pnpm --filter @pcbai/web build
+pnpm --filter @pcbai/desktop start
+```
+
+The desktop shell spawns the same local FastAPI sidecar and uses the same React frontend. Installable packages are built by `.github/workflows/desktop-release.yml`: macOS `.dmg`, Windows NSIS `.exe`, Linux AppImage and `.deb`. They are unsigned development artifacts for now and must remain draft-release artifacts until OS signing/notarisation and update keys are deliberately configured. KiCad is not bundled; install KiCad 8–10 separately for ERC/DRC/export features.
+
 For the MCP server:
 
 ```bash
@@ -114,6 +124,7 @@ The guided-flow recording is a real Playwright WebM capture of the New board →
 - `packages/mcp` — MCP stdio server
 - `packages/api` — local FastAPI service
 - `packages/web` — local React/TypeScript web app
+- `packages/desktop` — Electron shell, native menus/file integration, Python sidecar packaging, and installer configuration
 - `packages/router-bridge` — Node JSON bridge to autorouting libraries
 - `blocks` — deterministic design block library
 - `rules` — fabrication rules, package aliases, rotation corrections

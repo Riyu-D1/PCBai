@@ -30,7 +30,7 @@ import Agents from "./screens/Agents";
 import Settings from "./screens/Settings";
 import AuthGate from "./components/AuthGate";
 import CommandPalette from "./components/CommandPalette";
-import { api } from "./api/client";
+import { api, desktopBridge } from "./api/client";
 import type { Project } from "./api/types";
 import { Button } from "./ui/Button";
 import { Select } from "./ui/controls";
@@ -93,6 +93,7 @@ function ProjectLayout() {
   const [busy, setBusy] = useState<string | null>(null);
   const eventVersion = useProjectEvents(name ?? null);
   const currentProject = projectKeyLoaded === name ? project : null;
+  const key = currentProject?.id ?? name ?? "";
 
   useEffect(() => {
     if (!name) return;
@@ -120,14 +121,18 @@ function ProjectLayout() {
   }, [toast]);
 
   useEffect(() => {
+    return desktopBridge()?.onWorkspace?.((workspace) => {
+      navigate(`/project/${encodeURIComponent(key)}/${workspace}`);
+    });
+  }, [navigate, key]);
+
+  useEffect(() => {
     if (!name || !currentProject?.id || currentProject.id === name) return;
     const suffix = location.pathname.split("/").slice(3).join("/") || "overview";
     navigate(`/project/${encodeURIComponent(currentProject.id)}/${suffix}${location.search}${location.hash}`, { replace: true });
   }, [currentProject?.id, name, location.pathname, location.search, location.hash, navigate]);
 
   if (!name) return <Navigate to="/projects" replace />;
-
-  const key = currentProject?.id ?? name;
 
   async function undo() {
     setBusy("undo");

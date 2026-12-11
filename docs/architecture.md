@@ -158,6 +158,28 @@ Selection is intentionally thin and inspectable. KiCanvas owns hit testing insid
 
 Viewer fitting is defensive because KiCanvas board and schematic viewers expose different layer behavior. Boards prefer `zoom_to_board` and fall back to the `:Interactive` layer bounding box; schematics use the interactive layer directly. PCBai waits for KiCanvas's viewer load barrier before changing the camera so it does not fit against a zero-sized or uninitialized viewport. If the viewer cannot load, the screen shows a designed unavailable state instead of a misleading substitute render.
 
+## Desktop application shell
+
+Decision date: 2026-12-11. PCBai uses **Electron**, not Tauri 2, for the first downloadable desktop application.
+
+| Criterion | Electron | Tauri 2 | Decision consequence |
+|---|---|---|---|
+| Renderer consistency | Bundles a known Chromium version on every OS | Uses the OS webview: Chromium/WebView2 where available on Windows, WebKitGTK on Linux, WKWebView on macOS | Electron wins because the board canvas/WebGL/3D rendering bug must be tested against one consistent engine. System-webview variation would make the cyan-canvas and GPU matrix harder to diagnose. |
+| Automated UI driving | Chromium/CDP and Playwright/Electron support are mature | tauri-driver/WebdriverIO works but adds a second driver/platform matrix | Electron wins for repeatable desktop E2E flows in CI. |
+| Installer size | Larger because Chromium is bundled | Much smaller shell | Tauri wins size, but size is secondary to rendering correctness for a CAD canvas. |
+| Python sidecar | Spawns a per-launch localhost PyInstaller sidecar with a random bearer token | Has polished sidecar support, but the same Python packaging matrix remains | Neutral: both need PyInstaller or equivalent validation. |
+| KiCad dependency | External `kicad-cli` process discovery, never bundled or linked | Same | Neutral: GPL/process-boundary requirements are identical. |
+| Native shell features | Menus, file associations, drag/drop, OS-backed secret encryption, installers, updater hooks are mature | Strong and lighter, but younger plugin/platform surface | Electron is the lower-risk implementation for this codebase and timeline. |
+| Auto-update | electron-updater/electron-builder signing hooks are established | Tauri updater is well designed and smaller | Neutral enough; neither is enabled before signing keys exist. |
+
+The shell is deliberately thin: it embeds the existing React build, spawns `pcbai_api` as a localhost sidecar, and does not implement a second editing engine. KiCad files remain the source of truth. The sidecar uses an ephemeral localhost port and per-launch random bearer token. Project files remain in user-chosen locations; no hidden cloud/project copy exists.
+
+Python is packaged per OS with PyInstaller as `pcbai-api`. Shared runtime resources (`rules/`, `packages/router-bridge`) are copied as application resources and exposed through `PCBAI_RESOURCE_ROOT`/`PCBAI_ROUTER_BRIDGE_DIR`. Electron itself is exposed to the sidecar as a Node runtime with `ELECTRON_RUN_AS_NODE=1` for the router bridge, avoiding a separate Node installation requirement. KiCad is **not** bundled: the app detects an installed KiCad 8–10 through the existing `kicad-cli` discovery and explains reduced capability when absent.
+
+Optional LLM/JLC credentials must never be written into KiCad projects. Desktop LLM settings use Electron `safeStorage` (OS-backed Keychain/DPAPI/libsecret encryption where available) and are passed only to the localhost sidecar process. Base URL/model metadata is non-secret application settings; the API key is encrypted at rest and never displayed. A future production keychain-specific implementation may replace `safeStorage` without changing the product contract.
+
+Installers are built by `.github/workflows/desktop-release.yml`: macOS `.dmg` for Intel and Apple Silicon, Windows NSIS `.exe`, Linux AppImage and `.deb`. They are unsigned for now. Signing hooks are intentionally present but disabled (`identity: null` on macOS, no certificate configuration on Windows); guardian-owned OS signing certificates and updater keys remain prerequisites for publishing or auto-update. Draft releases only; the workflow must not publish a public release.
+
 ## KiCad integration and IPC detection
 
 PCBai v1 treats KiCad files as the source of truth. It parses/writes the documented S-expression files directly, invokes `kicad-cli` as an external process for ERC/DRC/render/export work, and uses the legacy `pcbnew` Python module only inside a separate helper process for zone refill. The helper is external because KiCad's Python bindings are GPL-licensed; PCBai does not import or link them into package code.

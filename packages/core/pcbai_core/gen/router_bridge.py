@@ -8,17 +8,28 @@ its ratsnest and the unrouted nets are reported honestly.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..models import RouterResult
+from ..resources import resource_root
 from .expand import ExpandedDesign
 from .pcb import Placement
 from .symbols import load_footprint, transform_footprint_local_point
 
-BRIDGE_DIR = Path(__file__).parents[3] / "router-bridge"
+
+def bridge_dir() -> Path:
+    configured = os.environ.get("PCBAI_ROUTER_BRIDGE_DIR")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return resource_root() / "packages" / "router-bridge"
+
+
+def node_executable() -> str | None:
+    return os.environ.get("PCBAI_NODE") or shutil.which("node")
 
 
 @dataclass
@@ -32,13 +43,14 @@ class RouteInput:
 
 
 def bridge_available() -> tuple[bool, str]:
-    node = shutil.which("node")
+    node = node_executable()
     if node is None:
         return False, "node is not installed"
-    if not BRIDGE_DIR.exists():
-        return False, f"router-bridge package not found at {BRIDGE_DIR}"
-    entry = BRIDGE_DIR / "dist" / "index.js"
-    src = BRIDGE_DIR / "index.js"
+    root = bridge_dir()
+    if not root.exists():
+        return False, f"router-bridge package not found at {root}"
+    entry = root / "dist" / "index.js"
+    src = root / "index.js"
     if not entry.exists() and not src.exists():
         return False, "router-bridge entry point missing"
     return True, "ok"
@@ -155,17 +167,18 @@ def run_router(
     ok, reason = bridge_available()
     if not ok:
         return unavailable(f"router unavailable: {reason}; board left as unrouted ratsnest")
-    entry = BRIDGE_DIR / "index.js"
+    entry = bridge_dir() / "index.js"
     payload = build_route_input(design, placements, width, height)
     payload["max_steps"] = max_steps
     try:
         proc = subprocess.run(
-            ["node", str(entry)],
+            [node_executable() or "node", str(entry)],
             input=json.dumps(payload),
             capture_output=True,
             text=True,
             timeout=timeout_s,
             check=False,
+            env={**os.environ, **({"ELECTRON_RUN_AS_NODE": "1"} if os.environ.get("PCBAI_NODE_IS_ELECTRON") == "1" else {})},
         )
     except (subprocess.TimeoutExpired, OSError) as exc:
         return unavailable(f"router invocation failed: {exc}; board left as unrouted ratsnest")

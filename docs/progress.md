@@ -1,12 +1,24 @@
 # PCBai progress
 
-Last updated: 2026-12-10 23:40 UTC
+Last updated: 2026-12-11 01:50 UTC
 
 Legend:
 
 - `[x]` means the stated implementation/evidence exists in the current stacked working tree and was verified by the command or artifact named in the entry. It never means hardware-proven, fab-accepted, or merged into `main`.
 - `[~]` means partial: detection-only, unit/fixture-only, narrower than the requirement, blocked on a documented external decision, or otherwise not safe to treat as complete.
 - `[ ]` means not done.
+
+## Run 3 desktop implementation
+
+- [x] CAD UX research and desktop layout specification exist at `docs/ux-research.md` and `docs/desktop-ux.md`; KiCad evidence includes source-confirmed editor pane structure, not only screenshots/marketing pages. This is a design specification, not proof that the implementation is complete.
+- [x] Electron was chosen over Tauri 2 for the first desktop shell; the comparison and rationale are in `docs/architecture.md`. Main reasons: one bundled Chromium renderer for canvas/WebGL consistency, mature CDP/Playwright automation, and lower-risk native shell integration. Installer size is the accepted tradeoff.
+- [x] Desktop shell implementation exists in `packages/desktop`: Electron main/preload process, per-launch localhost API sidecar token, native File/Workspace menus, `.kicad_pro` file association metadata, open-file routing, drag/drop project open support, OS-backed encrypted LLM key storage through `safeStorage`, and a disabled-until-configured update hook. Unsigned signing environment hooks exist in the release workflow.
+- [x] PyInstaller API sidecar builds and starts on Linux. Local verification on 2026-12-11: `python3 -m PyInstaller ... packages/desktop/packaging/pcbai-api.spec` produced a **28 MB** `/tmp/pcbai-sidecar-dist/pcbai-api`; running it with a smoke token returned HTTP 200 `{"ok":true,"data":{"service":"pcbai-api","version":"0.1.0"}}` from `/health`.
+- [x] Linux Electron packaging was locally verified after implementation: `electron-builder --publish never --linux` produced `packages/desktop/dist/PCBai-0.1.0-x86_64.AppImage` (**about 134 MB**) and `packages/desktop/dist/PCBai-0.1.0-amd64.deb` (**about 101 MB**). These are unsigned local artifacts, not release validation for macOS/Windows.
+- [x] The unpacked Linux desktop app launched under `xvfb-run`; the embedded Python sidecar started on an ephemeral port and the renderer connected through CDP. The Playwright/CDP smoke check observed `file:...#/projects`, populated project examples, `window.pcbaiDesktop.apiBase` set, a token present, and `/projects` returning HTTP 200. This verifies shell/API/render integration on this Linux VM only.
+- [~] Release workflow `.github/workflows/desktop-release.yml` is implemented for macOS `.dmg`, Windows NSIS `.exe`, Linux AppImage/`.deb`, sidecar smoke, artifact upload, and draft-release attachment. It has not yet produced a hosted cross-platform artifact set because repository Actions remain constrained by the account billing/public-visibility problem; do not treat the workflow as green.
+- [ ] Professional CAD workspace layout from `docs/desktop-ux.md` is not yet implemented in the React shell. The current Projects screen is functional but still closer to the run-2 web flow than the final CAD workspace.
+- [ ] Installers have not yet been installed and smoke-tested on clean macOS, Windows, and Linux runners.
 
 ## Run 2 baseline
 

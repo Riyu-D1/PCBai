@@ -1,6 +1,6 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api/client";
+import { api, desktopBridge } from "../api/client";
 import { Async, EmptyState } from "../components/states";
 import { Button } from "../ui/Button";
 import { Card, CardHeader } from "../ui/Card";
@@ -54,16 +54,37 @@ export default function Projects() {
     return () => window.clearTimeout(handle);
   }, [spec]);
 
-  async function openProject(event: FormEvent) {
-    event.preventDefault();
+  async function openProjectPath(target: string) {
     setOpenError(null);
     try {
-      await api.openProject(path.trim());
+      await api.openProject(target.trim());
       setPath("");
       setReloadKey((value) => value + 1);
     } catch (exc) {
       setOpenError(exc instanceof Error ? exc.message : "could not open project");
     }
+  }
+
+  async function openProject(event: FormEvent) {
+    event.preventDefault();
+    await openProjectPath(path);
+  }
+
+  useEffect(() => {
+    const desktop = desktopBridge();
+    return desktop?.onOpenProjectFile?.((target) => void openProjectPath(target));
+  }, []);
+
+  async function chooseProjectFile() {
+    const target = await desktopBridge()?.openProjectDialog?.();
+    if (target) await openProjectPath(target);
+  }
+
+  function dropProjectFile(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    const target = file ? desktopBridge()?.getPathForFile?.(file) : undefined;
+    if (target) void openProjectPath(target);
   }
 
   async function showPrompt() {
@@ -116,7 +137,7 @@ export default function Projects() {
   }
 
   return (
-    <div className="projects-page">
+    <div className="projects-page" onDragOver={(event) => event.preventDefault()} onDrop={dropProjectFile}>
       <div className="workspace-narrow">
         <PageHeader title="PCBai projects" eyebrow="Local KiCad workspace">
           Open a real KiCad project or generate a reviewable draft from a deterministic spec. No accounts, no cloud project copies.
@@ -132,6 +153,7 @@ export default function Projects() {
           <CardHeader title="Open project" />
           <form onSubmit={openProject}>
             <label htmlFor="project-path">KiCad project folder or .kicad_pro file</label>
+            {desktopBridge() && <p className="muted">You can also drag a <code>.kicad_pro</code> file onto this window.</p>}
             <div className="input-row">
               <Input
                 id="project-path"
@@ -140,6 +162,7 @@ export default function Projects() {
                 placeholder="/path/to/board or /path/to/board.kicad_pro"
               />
               <Button type="submit" variant="primary">Open</Button>
+              {desktopBridge()?.openProjectDialog && <Button type="button" onClick={chooseProjectFile}>Browse…</Button>}
             </div>
           </form>
         </Card>

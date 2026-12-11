@@ -1195,3 +1195,17 @@ def test_agent_brief_windows_command_line_quoting() -> None:
     assert _shell_quote_path(Path("C:/boards/demo"), platform="nt") == '"C:/boards/demo"'
     assert _shell_quote_path(Path("C:/boards/Sensor(v2)"), platform="nt") == '"C:/boards/Sensor(v2)"'
     assert not _shell_quote_path(Path("C:/boards/demo board"), platform="nt").startswith("'")
+
+
+def test_desktop_cors_preflight_is_not_blocked_by_bearer_middleware(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    response = client.options(
+        "/projects",
+        headers={
+            "Origin": "null",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers.get("access-control-allow-origin") == "*"
