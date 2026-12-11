@@ -57,3 +57,8 @@ No additional external skill was installed for licensing/product groundwork. The
 ## Run 3 CAD desktop research
 
 `design-taste-frontend` was invoked for the desktop UX work. Its landing-page-specific rules are still not applied literally to a multi-panel CAD workspace, but its applicable constraints are carried into `docs/desktop-ux.md`: one coherent system, real project/UI evidence instead of marketing placeholders, keyboard/focus/contrast discipline, restrained motion, and browser-verified screenshots rather than mock claims. `docs/ux-research.md` is based on primary CAD/EDA documentation and KiCad source, not on copying proprietary product assets or trade dress.
+
+
+## Run 3 CAD workspace implementation
+
+`vercel-react-best-practices` was invoked before the React workspace-shell implementation. Applied guidance: keep the existing screens rather than rewriting them, hoist only shared selection/workspace state, use route-driven workspace switching, avoid duplicate data-fetching where existing screen loaders already own domain data, and validate dense UI behavior in a real browser. `design-taste-frontend` constraints from the research phase were applied through the layout itself: one coherent visual system, real project data in every panel, restrained chrome, keyboard/focus discipline, honest empty states, and light/dark browser screenshots rather than mockups. `playwright` browser validation was performed by the testing agent and recorded in `docs/progress.md`.

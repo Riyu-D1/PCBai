@@ -1209,3 +1209,13 @@ def test_desktop_cors_preflight_is_not_blocked_by_bearer_middleware(tmp_path: Pa
     )
     assert response.status_code == 200, response.text
     assert response.headers.get("access-control-allow-origin") == "*"
+
+
+def test_missing_project_plan_is_an_empty_state_not_console_error(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo board"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    response = client.get(f"/projects/{key}/plan", headers=auth())
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["markdown"] is None

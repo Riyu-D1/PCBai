@@ -80,7 +80,7 @@ export default function Overview() {
               </div>
               <div className="card">
                 <h2>PLAN.md</h2>
-                {plan ? (
+                {plan?.markdown ? (
                   <pre className="plan-markdown">{plan.markdown}</pre>
                 ) : (
                   <EmptyState title="No project plan" hint="Create .pcbai/PLAN.md with the manager role or CLI workflow." />

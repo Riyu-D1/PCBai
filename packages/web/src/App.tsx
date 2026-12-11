@@ -8,12 +8,10 @@ import {
   Moon,
   Package,
   Play,
-  ScrollText,
   Settings as SettingsIcon,
   ShieldCheck,
   Sun,
   Undo2,
-  Users,
 } from "lucide-react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { createContext, useContext } from "react";
@@ -30,12 +28,15 @@ import Agents from "./screens/Agents";
 import Settings from "./screens/Settings";
 import AuthGate from "./components/AuthGate";
 import CommandPalette from "./components/CommandPalette";
+import BrowserPanel from "./components/BrowserPanel";
+import BottomPanel from "./components/BottomPanel";
 import { api, desktopBridge } from "./api/client";
 import type { Project } from "./api/types";
 import { Button } from "./ui/Button";
 import { Select } from "./ui/controls";
 import { Pill, statusTone } from "./ui/Pill";
 import { useProjectEvents } from "./useProjectEvents";
+import { WorkspaceSelectionContext, type WorkspaceSelection } from "./workspaceSelection";
 
 export const ProjectContext = createContext<string | null>(null);
 
@@ -47,15 +48,17 @@ if (typeof document !== "undefined") {
   document.documentElement.dataset.theme = initialTheme();
 }
 
-const NAV = [
+const WORKSPACE_TABS = [
+  { to: "schematic", label: "Schematic", icon: FileText, key: "1" },
+  { to: "board", label: "PCB", icon: CircuitBoard, key: "2" },
+  { to: "3d", label: "3D", icon: Box, key: "3" },
+  { to: "bom", label: "Parts", icon: Package, key: "4" },
+  { to: "gate", label: "Manufacture", icon: ShieldCheck, key: "5" },
+];
+
+const AUX_TABS = [
   { to: "overview", label: "Overview", icon: LayoutDashboard },
-  { to: "schematic", label: "Schematic", icon: FileText },
-  { to: "board", label: "Board", icon: CircuitBoard },
-  { to: "3d", label: "3D", icon: Box },
-  { to: "bom", label: "Parts", icon: Package },
-  { to: "gate", label: "Gate", icon: ShieldCheck },
-  { to: "agents", label: "Agents", icon: Users },
-  { to: "journal", label: "Journal", icon: ScrollText },
+  { to: "fab-review", label: "Fab review", icon: ClipboardCheck },
   { to: "settings", label: "Settings", icon: SettingsIcon },
 ];
 
@@ -91,6 +94,9 @@ function ProjectLayout() {
   const [gateStatus, setGateStatus] = useState<string | null>(null);
   const [toast, setToast] = useState<ReactNode>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [selection, setSelection] = useState<WorkspaceSelection>({ ref: null, net: null });
+  const [browserOpen, setBrowserOpen] = useState(true);
+  const [bottomOpen, setBottomOpen] = useState(false);
   const eventVersion = useProjectEvents(name ?? null);
   const currentProject = projectKeyLoaded === name ? project : null;
   const key = currentProject?.id ?? name ?? "";
@@ -125,6 +131,48 @@ function ProjectLayout() {
       navigate(`/project/${encodeURIComponent(key)}/${workspace}`);
     });
   }, [navigate, key]);
+
+  useEffect(() => {
+    function editableTarget(target: EventTarget | null): boolean {
+      return target instanceof HTMLElement && Boolean(target.closest("input, textarea, select, [contenteditable=true]"));
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (editableTarget(event.target)) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        setBrowserOpen((value) => !value);
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key === "`") {
+        event.preventDefault();
+        setBottomOpen((value) => !value);
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "j") {
+        event.preventDefault();
+        const inspectorControl = document.querySelector<HTMLElement>(".side-panel select, .side-panel input, .side-panel button");
+        inspectorControl?.focus();
+        return;
+      }
+      if (event.key === "Escape") {
+        setSelection({ ref: null, net: null });
+        return;
+      }
+      if ((event.shiftKey && event.key.toLowerCase() === "x") || event.key === "X") {
+        event.preventDefault();
+        const schematic = !location.pathname.includes("/schematic");
+        navigate(`/project/${encodeURIComponent(key)}/${schematic ? "schematic" : "board"}`);
+        return;
+      }
+      const tab = WORKSPACE_TABS.find((item) => item.key === event.key);
+      if (tab && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        navigate(`/project/${encodeURIComponent(key)}/${tab.to}`);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [navigate, key, location.pathname]);
 
   useEffect(() => {
     if (!name || !currentProject?.id || currentProject.id === name) return;
@@ -179,77 +227,99 @@ function ProjectLayout() {
   }
 
   const viewerRoute = /\/(schematic|board|3d)(?:\/|$)/.test(location.pathname);
+  const selectionState = {
+    selection,
+    selectComponent: (ref: string | null) => setSelection((current) => ({ ref, net: ref ? current.net : null })),
+    selectNet: (net: string | null) => setSelection((current) => ({ ref: current.ref, net })),
+    clearSelection: () => setSelection({ ref: null, net: null }),
+  };
+
   return (
     <ProjectContext.Provider value={key}>
-      <div className="app-shell">
-        <aside className="app-rail" aria-label="Project navigation">
-          <NavLink to="/projects" className="rail-brand">
-            <span className="brand-mark">P</span>
-            <span>PCBai</span>
-          </NavLink>
-          <div className="rail-section">
-            <div className="rail-section-label">Project</div>
-            <Select aria-label="Project switcher" value={key} onChange={(event) => navigate(`/project/${encodeURIComponent(event.target.value)}/overview`)}>
-              {!projects.some((item) => (item.id ?? item.name) === key) && <option value={key}>{currentProject?.name ?? name}</option>}
-              {projects.map((item) => {
-                const key = item.id ?? item.name;
-                return <option key={key} value={key}>{item.name}</option>;
-              })}
-            </Select>
-          </div>
-          <CommandPalette project={key} />
-          <nav className="rail-nav">
-            {NAV.map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink key={item.to} to={`/project/${key}/${item.to}`} className="rail-nav-link" aria-label={item.label}>
-                  <Icon aria-hidden />
-                  <span>{item.label}</span>
-                </NavLink>
-              );
-            })}
-            <NavLink to={`/project/${key}/fab-review`} className="rail-nav-link" aria-label="Fab review">
-              <ClipboardCheck aria-hidden />
-              <span>Fab review</span>
+      <WorkspaceSelectionContext.Provider value={selectionState}>
+        <div className={`app-shell cad-shell${browserOpen ? "" : " browser-collapsed"}`}>
+          <aside className="app-rail cad-browser" aria-label="Project browser">
+            <NavLink to="/projects" className="rail-brand">
+              <span className="brand-mark">P</span>
+              <span>PCBai</span>
             </NavLink>
-          </nav>
-          <div className="rail-footer">
-            <span className="small-muted">Local-first · no accounts</span>
-          </div>
-        </aside>
-        <main className="app-main">
-          <div className="app-topbar">
-            <div className="topbar-title">
-              <strong>{currentProject?.name ?? name}</strong>
-              <span className="topbar-meta">KiCad {currentProject ? (currentProject.kicad_version ?? "unknown") : "…"}</span>
-              <span className="topbar-meta">{currentProject?.git?.present ? `${currentProject.git.branch ?? "git"} · ${currentProject.git.dirty ? "dirty" : currentProject.git.dirty === false ? "clean" : "unknown"}` : currentProject ? "no git repo" : "git …"}</span>
-              <Pill tone={statusTone(gateStatus)}>{gateStatus ? gateStatus.replace(/_/g, " ") : "checking gate…"}</Pill>
+            <div className="rail-section">
+              <div className="rail-section-label">Project</div>
+              <Select aria-label="Project switcher" value={key} onChange={(event) => navigate(`/project/${encodeURIComponent(event.target.value)}/overview`)}>
+                {!projects.some((item) => (item.id ?? item.name) === key) && <option value={key}>{currentProject?.name ?? name}</option>}
+                {projects.map((item) => {
+                  const key = item.id ?? item.name;
+                  return <option key={key} value={key}>{item.name}</option>;
+                })}
+              </Select>
             </div>
-            <div className="topbar-actions">
-              <Button type="button" size="sm" variant="ghost" onClick={undo} disabled={busy !== null || !currentProject}><Undo2 aria-hidden /> Undo</Button>
-              <Button type="button" size="sm" variant="ghost" onClick={runDrc} disabled={busy !== null || !currentProject}><Play aria-hidden /> Run DRC</Button>
-              <Button type="button" size="sm" variant="primary" onClick={runGate} disabled={busy !== null || !currentProject}><ShieldCheck aria-hidden /> Run gate</Button>
-              <ThemeToggle />
+            <CommandPalette project={key} />
+            <BrowserPanel projectKey={key} project={currentProject} />
+          </aside>
+          <main className="app-main cad-main">
+            <div className="app-topbar">
+              <div className="topbar-title">
+                <strong>{currentProject?.name ?? name}</strong>
+                <span className="topbar-meta">KiCad {currentProject ? (currentProject.kicad_version ?? "unknown") : "…"}</span>
+                <span className="topbar-meta">{currentProject?.git?.present ? `${currentProject.git.branch ?? "git"} · ${currentProject.git.dirty ? "dirty" : currentProject.git.dirty === false ? "clean" : "unknown"}` : currentProject ? "no git repo" : "git …"}</span>
+                <Pill tone={statusTone(gateStatus)}>{gateStatus ? gateStatus.replace(/_/g, " ") : "checking gate…"}</Pill>
+              </div>
+              <div className="topbar-actions">
+                <Button type="button" size="sm" variant="ghost" onClick={undo} disabled={busy !== null || !currentProject}><Undo2 aria-hidden /> Undo</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={runDrc} disabled={busy !== null || !currentProject}><Play aria-hidden /> Run DRC</Button>
+                <Button type="button" size="sm" variant="primary" onClick={runGate} disabled={busy !== null || !currentProject}><ShieldCheck aria-hidden /> Run gate</Button>
+                <ThemeToggle />
+              </div>
             </div>
-          </div>
-          <div className={`app-workspace${viewerRoute ? " app-workspace--viewer" : ""}`}>
-            <Routes>
-              <Route path="overview" element={<Overview />} />
-              <Route path="schematic" element={<Schematic />} />
-              <Route path="board" element={<Board />} />
-              <Route path="3d" element={<ThreeD />} />
-              <Route path="bom" element={<BomParts />} />
-              <Route path="gate" element={<OrderGate />} />
-              <Route path="fab-review" element={<FabReview />} />
-              <Route path="journal" element={<Journal />} />
-              <Route path="agents" element={<Agents />} />
-              <Route path="settings" element={<Settings />} />
-              <Route path="*" element={<Navigate to="overview" replace />} />
-            </Routes>
-          </div>
-        </main>
-        {toast && <div role="status" className="toast ui-card">{toast}</div>}
-      </div>
+            <nav className="workspace-tabs" aria-label="CAD workspaces">
+              <div className="workspace-primary-tabs">
+                {WORKSPACE_TABS.map((item) => {
+                  const Icon = item.icon;
+                  return <NavLink key={item.to} to={`/project/${key}/${item.to}`} className="workspace-tab"><Icon aria-hidden /><span>{item.label}</span><kbd>{item.key}</kbd></NavLink>;
+                })}
+              </div>
+              <div className="workspace-aux-tabs">
+                {viewerRoute && (
+                  <button
+                    type="button"
+                    className="cross-probe-button"
+                    onClick={() => navigate(`/project/${encodeURIComponent(key)}/${location.pathname.includes("/schematic") ? "board" : "schematic"}`)}
+                    title="Cross-probe the shared selection in the counterpart editor (Shift+X)"
+                  >
+                    Cross-probe ⇄
+                  </button>
+                )}
+                {(selection.ref || selection.net) && (
+                  <button type="button" className="selection-chip" onClick={() => setSelection({ ref: null, net: null })} title="Clear shared selection (Esc)">
+                    {selection.ref ?? selection.net}
+                  </button>
+                )}
+                {AUX_TABS.map((item) => {
+                  const Icon = item.icon;
+                  return <NavLink key={item.to} to={`/project/${key}/${item.to}`} className="workspace-aux-link"><Icon aria-hidden />{item.label}</NavLink>;
+                })}
+              </div>
+            </nav>
+            <div className={`app-workspace${viewerRoute ? " app-workspace--viewer" : ""}`}>
+              <Routes>
+                <Route path="overview" element={<Overview />} />
+                <Route path="schematic" element={<Schematic />} />
+                <Route path="board" element={<Board />} />
+                <Route path="3d" element={<ThreeD />} />
+                <Route path="bom" element={<BomParts />} />
+                <Route path="gate" element={<OrderGate />} />
+                <Route path="fab-review" element={<FabReview />} />
+                <Route path="journal" element={<Journal />} />
+                <Route path="agents" element={<Agents />} />
+                <Route path="settings" element={<Settings />} />
+                <Route path="*" element={<Navigate to="schematic" replace />} />
+              </Routes>
+            </div>
+            <BottomPanel projectKey={key} open={bottomOpen} onToggle={() => setBottomOpen((value) => !value)} />
+          </main>
+          {toast && <div role="status" className="toast ui-card">{toast}</div>}
+        </div>
+      </WorkspaceSelectionContext.Provider>
     </ProjectContext.Provider>
   );
 }

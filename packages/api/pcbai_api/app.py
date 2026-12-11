@@ -1049,7 +1049,7 @@ def get_registered_plan(key: str) -> JSONResponse:
     def work() -> dict[str, Any]:
         path = project_from_key(key).path / ".pcbai" / "PLAN.md"
         if not path.exists():
-            raise FileNotFoundError("no .pcbai/PLAN.md exists for this project")
+            return {"path": path, "markdown": None}
         return {"path": path, "markdown": path.read_text(encoding="utf-8")}
 
     return respond(work)
