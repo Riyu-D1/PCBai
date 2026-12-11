@@ -133,6 +133,16 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
     return False
 
 
+def _is_non_minimum_width_requirement(sentence: str) -> bool:
+    return bool(
+        re.search(
+            r"\b(?:exceeds?|above|over)\s+(?:the\s+)?maximum\b|\btoo\s+wide\b|\bimpedance\b",
+            sentence,
+            re.I,
+        )
+    )
+
+
 def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabReviewFinding]:
     """Extract deterministic findings; never infer dimensions not present in text.
 
@@ -147,9 +157,15 @@ def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabR
         matches: list[tuple[int, int, int, Severity, str, str]] = []
         for pattern_index, (pattern, severity, rule, action) in enumerate(_PATTERNS):
             for match in pattern.finditer(sentence):
-                if rule == "minimum-trace" and not _is_trace_width_concern(sentence, match.start(), match.end()):
-                    continue
-                matches.append((match.start(), match.end(), pattern_index, severity, rule, action))
+                match_rule = rule
+                match_action = action
+                if rule == "minimum-trace":
+                    if not _is_trace_width_concern(sentence, match.start(), match.end()):
+                        continue
+                    if _is_non_minimum_width_requirement(sentence):
+                        match_rule = "trace-width-requirement"
+                        match_action = "Check the quoted trace-width requirement against the design intent and fabrication notes."
+                matches.append((match.start(), match.end(), pattern_index, severity, match_rule, match_action))
         if not matches:
             if re.search(r"\bR\d+\b|\bC\d+\b|\bU\d+\b", sentence):
                 refs = _extract_refs(sentence)

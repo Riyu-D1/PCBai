@@ -724,6 +724,16 @@ def test_width_permission_limit_is_not_reported_as_existing_defect():
     assert "minimum-trace" not in [finding.rule for finding in findings]
 
 
+def test_oversize_or_impedance_width_rejection_is_not_minimum_trace_error():
+    for text in [
+        "Trace width of 0.20 mm is not acceptable because it exceeds the maximum.",
+        "Trace width of 0.20 mm is not acceptable for impedance compliance.",
+    ]:
+        findings = parse_fab_review(text)
+        assert "minimum-trace" not in [finding.rule for finding in findings]
+        assert "trace-width-requirement" in [finding.rule for finding in findings]
+
+
 def test_real_public_fab_review_cases_parse_expected_rules():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")
