@@ -459,19 +459,79 @@ def test_failed_route_rolls_back_synced_board(project_dir: Path, monkeypatch) ->
     from pcbai_core.gen.router_bridge import BridgeOutcome
     from pcbai_core.models import RouterResult
 
-    before = open_project(project_dir).pcb_path.read_bytes()
-
     def fake_invoke(_payload, net_names: list[str], timeout_s: int = 120) -> BridgeOutcome:
         return BridgeOutcome(RouterResult(ok=False, router="tscircuit", unrouted_nets=net_names, message="router failed"), [], [])
 
     monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (True, "ok"))
     monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
 
-    result = pcb_sync.route_synchronized_project(open_project(project_dir), router="tscircuit")
+    x, y, rotation = position(footprint_by_ref(project_dir, "C1"))
+    apply_command(project_dir, MoveFootprintCommand("C1", x + 1, y, rotation=rotation))
+    before_sync = open_project(project_dir).pcb_path.read_bytes()
+    with pytest.raises(Exception, match="synchronization was rolled back"):
+        apply_command(project_dir, SyncPcbCommand(route=True, router="tscircuit"))
 
-    assert result["ok"] is False
-    assert result["sync_rolled_back"] is True
-    assert open_project(project_dir).pcb_path.read_bytes() == before
+    assert open_project(project_dir).pcb_path.read_bytes() == before_sync
+    entry = undo_last(project_dir)
+    assert entry.command.params["undone_type"] == "move_footprint"
+    assert position(footprint_by_ref(project_dir, "C1"))[:2] == pytest.approx((x, y))
+
+
+def test_failed_route_rollback_preserves_save_included_in_sync_input(project_dir: Path, monkeypatch) -> None:
+    import pcbai_core.gen.router_bridge as router_bridge
+    import pcbai_core.pcb_sync as pcb_sync
+    from pcbai_core.gen.router_bridge import BridgeOutcome
+    from pcbai_core.models import RouterResult
+
+    pcb_path = open_project(project_dir).pcb_path
+    before = pcb_path.read_bytes()
+    externally_saved = before + b"\n"
+
+    def fake_component_map(_project):
+        pcb_path.write_bytes(externally_saved)
+        return {}
+
+    def fake_invoke(_payload, net_names: list[str], timeout_s: int = 120) -> BridgeOutcome:
+        return BridgeOutcome(RouterResult(ok=False, router="tscircuit", unrouted_nets=net_names, message="router failed"), [], [])
+
+    monkeypatch.setattr(pcb_sync, "schematic_component_map", fake_component_map)
+    monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (True, "ok"))
+    monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
+
+    with pytest.raises(Exception, match="synchronization was rolled back"):
+        pcb_sync.route_synchronized_project(open_project(project_dir), router="tscircuit")
+
+    assert pcb_path.read_bytes() == externally_saved
+
+
+def test_sync_inverse_uses_actual_input_after_concurrent_save(project_dir: Path, monkeypatch) -> None:
+    import base64
+
+    import pcbai_core.gen.pipeline as pipeline
+    import pcbai_core.gen.router_bridge as router_bridge
+    import pcbai_core.pcb_sync as pcb_sync
+    from pcbai_core.gen.router_bridge import BridgeOutcome
+    from pcbai_core.models import RouterResult
+
+    pcb_path = open_project(project_dir).pcb_path
+    externally_saved = pcb_path.read_bytes() + b"\n"
+
+    def fake_component_map(_project):
+        pcb_path.write_bytes(externally_saved)
+        return {}
+
+    def fake_invoke(_payload, net_names: list[str], timeout_s: int = 120) -> BridgeOutcome:
+        return BridgeOutcome(RouterResult(ok=True, router="tscircuit", routed_nets=net_names), [], [])
+
+    monkeypatch.setattr(pcb_sync, "schematic_component_map", fake_component_map)
+    monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (True, "ok"))
+    monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
+    monkeypatch.setattr(pipeline, "refill_zones", lambda _path: (0, "not tested"))
+
+    entry = apply_command(project_dir, SyncPcbCommand(route=True, router="tscircuit"))
+
+    inverse_bytes = base64.b64decode(entry.command.inverse["pcb_bytes_b64"])
+    assert inverse_bytes == externally_saved
 
 
 def test_freerouting_success_copies_bytes_before_tempdir_is_removed(project_dir: Path, monkeypatch) -> None:

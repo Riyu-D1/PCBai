@@ -119,20 +119,19 @@ export default function Schematic() {
       return response;
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "edit failed");
+      // Command batches are applied in order and are not atomic as a whole;
+      // reload so any successful earlier command is visible after a later failure.
+      setReload((x) => x + 1);
     }
   }
 
 
   async function syncPcb() {
     if (!window.confirm("Sync PCB replaces existing segments and vias with a fresh whole-board autoroute. Continue?")) return;
-    const response = await applyCommands(
+    await applyCommands(
       [{ type: "sync_pcb", params: { route: true, router: "auto" } }],
       "Schematic connectivity synchronized into the PCB; routing result is in the journal.",
     );
-    const result = response?.results?.[0];
-    if (result?.ok === false) {
-      setNotice(`Autorouting is incomplete: ${Array.isArray(result.unrouted_nets) ? result.unrouted_nets.join(", ") : "router failure"}. PCB synchronization was rolled back; existing copper remains unchanged.`);
-    }
   }
 
   async function applyEdit(event: FormEvent) {
@@ -242,12 +241,7 @@ export default function Schematic() {
           { type: "sync_pcb", params: { route: true, router: "auto" } },
         ],
         `${ref} inserted, placed on the PCB, and synchronized. Finish wiring/labels in KiCad, then rerun PCB sync to reroute.`,
-      ).then((response) => {
-        const result = response?.results?.[1];
-        if (result?.ok === false) {
-          setNotice(`${ref} inserted in the schematic, but autorouting is incomplete: ${Array.isArray(result.unrouted_nets) ? result.unrouted_nets.join(", ") : "router failure"}. PCB placement and synchronization were rolled back; existing copper remains unchanged.`);
-        }
-      });
+      );
       selectComponent(ref);
     } finally {
       setAdding(false);
@@ -262,14 +256,12 @@ export default function Schematic() {
     setNotice(null);
     try {
       const result = await api.addLcscComponent(project, { ref: importRef.trim(), lcsc: importLcsc.trim(), value: importValue.trim() || undefined, x: 140, y: 120 });
-      const routingIncomplete = result.router?.ok === false;
-      setNotice(routingIncomplete
-        ? `${result.ref} imported from ${result.lcsc} into the schematic, but autorouting is incomplete: ${Array.isArray(result.router?.unrouted_nets) ? result.router.unrouted_nets.join(", ") : "router failure"}. PCB placement and synchronization were rolled back; existing copper remains unchanged.`
-        : `${result.ref} imported from ${result.lcsc}, placed on the PCB, and synchronized. Finish wiring/labels in KiCad, then rerun PCB sync to reroute.`);
+      setNotice(`${result.ref} imported from ${result.lcsc}, placed on the PCB, and synchronized. Finish wiring/labels in KiCad, then rerun PCB sync to reroute.`);
       setReload((value) => value + 1);
       selectComponent(result.ref);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "LCSC import failed");
+      setReload((value) => value + 1);
     } finally {
       setAdding(false);
     }
