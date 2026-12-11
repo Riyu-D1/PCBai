@@ -291,6 +291,165 @@ def open_existing_project(path: str) -> JSONResponse:
     return respond(lambda: register_project_payload(path))
 
 
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+def _starter_specs() -> list[dict[str, Any]]:
+    names = [
+        "esp32s3-usbc-breakout",
+        "rp2040-usbc-breakout",
+        "stm32g0-sensor-node",
+        "lipo-3v3-power",
+        "rs485-can-interface",
+        "audio-opamp-preamp",
+        "hbridge-motor-driver",
+        "relay-io-board",
+    ]
+    starters: list[dict[str, Any]] = []
+    for name in names:
+        path = _repo_root() / "examples" / name / "spec.yaml"
+        if not path.exists():
+            continue
+        spec_text = path.read_text(encoding="utf-8")
+        data = yaml.safe_load(spec_text) or {}
+        starters.append({
+            "id": name,
+            "title": name.replace("-", " "),
+            "description": f"Starter spec for {name.replace('-', ' ')}; generated example, not hardware-proven.",
+            "spec": spec_text,
+            "blocks": [str(block.get("type")) for block in data.get("blocks", []) if isinstance(block, dict)],
+        })
+    return starters
+
+
+@app.get("/spec/starters")
+def starter_specs() -> JSONResponse:
+    return respond(_starter_specs)
+
+
+@app.get("/spec/blocks")
+def block_documentation() -> JSONResponse:
+    def work() -> list[dict[str, Any]]:
+        from pcbai_core.gen.blocks import GENERATORS, block_ports
+
+        rows: list[dict[str, Any]] = []
+        for path in sorted((_repo_root() / "blocks").glob("*/block.yaml")):
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            btype = str(data.get("block") or path.parent.name)
+            if btype not in GENERATORS:
+                continue
+            rows.append({
+                "type": btype,
+                "description": str(data.get("description") or ""),
+                "ports": sorted(block_ports(btype, {})),
+                "params": data.get("params") or {},
+                "parts": [
+                    {
+                        "role": part.get("role"),
+                        "value": part.get("value"),
+                        "lcsc": part.get("lcsc"),
+                        "mpn": part.get("mpn"),
+                        "library_type": part.get("library_type"),
+                    }
+                    for part in data.get("parts", [])
+                ],
+                "layout_hints": data.get("layout_hints") or [],
+                "warnings": data.get("warnings") or [],
+            })
+        return rows
+
+    return respond(work)
+
+
+@app.post("/spec/prompt")
+def spec_prompt(payload: dict[str, Any] = Body(...)) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.gen.spec import agent_spec_prompt
+
+        intent = str(payload.get("intent") or "")
+        if not intent.strip():
+            raise ValueError("intent is required")
+        return {
+            "prompt": agent_spec_prompt(intent),
+            "llm_enabled": bool(os.environ.get("PCBAI_LLM_BASE_URL") and os.environ.get("PCBAI_LLM_API_KEY")),
+        }
+
+    return respond(work)
+
+
+@app.post("/spec/validate")
+def validate_spec_text_endpoint(payload: dict[str, Any] = Body(...)) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        from pcbai_core.gen.spec import validate_spec_text
+
+        spec_text = str(payload.get("spec") or "")
+        if not spec_text.strip():
+            raise ValueError("spec is required")
+        spec, errors = validate_spec_text(spec_text)
+        return {
+            "valid": spec is not None and not errors,
+            "errors": errors,
+            "summary": None if spec is None else {
+                "board": spec.board.get("name"),
+                "blocks": len(spec.blocks),
+                "connections": len(spec.connections),
+                "rails": len((spec.raw.get("power") or {}).get("rails") or []),
+            },
+        }
+
+    return respond(work)
+
+
+@app.post("/spec/draft")
+def draft_spec_with_user_llm(payload: dict[str, Any] = Body(...)) -> JSONResponse:
+    def work() -> dict[str, Any]:
+        import urllib.error
+        import urllib.request
+
+        base_url = os.environ.get("PCBAI_LLM_BASE_URL", "").rstrip("/")
+        api_key = os.environ.get("PCBAI_LLM_API_KEY", "")
+        if not base_url or not api_key:
+            raise ValueError("BYO LLM is disabled; set PCBAI_LLM_BASE_URL and PCBAI_LLM_API_KEY on the local API server")
+        from urllib.parse import urlparse
+
+        parsed_base = urlparse(base_url)
+        local_http_hosts = {"localhost", "127.0.0.1", "::1"}
+        if parsed_base.scheme != "https" and not (parsed_base.scheme == "http" and parsed_base.hostname in local_http_hosts):
+            raise ValueError("PCBAI_LLM_BASE_URL must use HTTPS; plain HTTP is allowed only for localhost endpoints")
+        intent = str(payload.get("intent") or "")
+        if not intent.strip():
+            raise ValueError("intent is required")
+        from pcbai_core.gen.spec import agent_spec_prompt
+
+        model = os.environ.get("PCBAI_LLM_MODEL", "gpt-4o-mini")
+        request = urllib.request.Request(
+            f"{base_url}/chat/completions",
+            data=json.dumps({
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": "Return only valid PCBai spec_version: 1 YAML. No Markdown fence or explanation."},
+                    {"role": "user", "content": agent_spec_prompt(intent)},
+                ],
+                "temperature": 0.2,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=45) as response:
+                body = json.loads(response.read().decode("utf-8"))
+        except urllib.error.URLError as exc:
+            raise ValueError(f"LLM endpoint request failed: {exc.reason}") from exc
+        try:
+            text = str(body["choices"][0]["message"]["content"])
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ValueError("LLM endpoint returned no chat completion content") from exc
+        return {"spec": text.strip(), "model": model, "base_url": base_url}
+
+    return respond(work)
+
+
 @app.post("/projects/init-spec")
 def create_project_from_spec(payload: dict[str, Any] = Body(...)) -> JSONResponse:
     def work() -> dict[str, Any]:

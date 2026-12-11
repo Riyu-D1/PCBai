@@ -130,10 +130,12 @@ def require_spec_board_connectivity(design: ExpandedDesign, graph: DesignGraph) 
         )
 
 
-def route_project(project_path: str | Path, timeout_s: int = 120, router: str = "auto") -> dict[str, object]:
+def route_project(project_path: str | Path, timeout_s: int = 300, router: str = "auto") -> dict[str, object]:
     """Route or re-route a generated project using its stored spec.
 
-    Existing generated copper is removed before routing. If the router is
+    The default timeout is sized for the densest committed gallery starter
+    (RP2040, roughly two minutes on the validation VM). Existing generated
+    copper is removed before routing. If the router is
     unavailable or incomplete, the board is left as an honest ratsnest rather
     than pretending partial copper is a finished route.
     """
@@ -144,10 +146,11 @@ def route_project(project_path: str | Path, timeout_s: int = 120, router: str = 
     spec_data = project.pcbai_yaml.get("spec")
     if not isinstance(spec_data, dict):
         raise ValueError("project has no stored generation spec in pcbai.yaml; only generated projects can be rerouted")
-    validated, errors = validate_spec_text(yaml.safe_dump(spec_data, sort_keys=False))
+    block_paths = [project.path / "blocks"]
+    validated, errors = validate_spec_text(yaml.safe_dump(spec_data, sort_keys=False), search_paths=[str(path) for path in block_paths])
     if validated is None or errors:
         raise ValueError("stored generation spec is invalid: " + "; ".join(errors))
-    design = expand_spec(validated)
+    design = expand_spec(validated, search_paths=[str(path) for path in block_paths])
 
     parsed = parse_file(project.pcb_path)
     if len(parsed) != 1 or not isinstance(parsed[0], list):
@@ -230,6 +233,14 @@ def route_project(project_path: str | Path, timeout_s: int = 120, router: str = 
     messages.append(fill_message)
     if result.ok and added:
         messages.append(f"router wrote {added} trace segments/vias")
+    report_result = GenerateResult(
+        ok=result.ok,
+        project_dir=str(project.path),
+        warnings=messages,
+        unrouted_nets=list(result.unrouted_nets),
+        router=result,
+    )
+    write_generation_report(project.path, project.pcb_path.stem, design, placements, report_result)
     return {
         "ok": result.ok,
         "router": result.router,
@@ -369,15 +380,68 @@ def write_project_libraries(out: Path, design: ExpandedDesign) -> list[Path]:
     return [sym_out, *footprint_files, sym_table, fp_table]
 
 
+def write_generation_report(
+    out: Path,
+    board_name: str,
+    design: ExpandedDesign,
+    placements: dict[str, GenPlacement],
+    result: GenerateResult,
+) -> Path:
+    """Write the human-readable generation evidence file required in every generated project."""
+    from ..fab.gate import routing_metrics_for_board
+
+    metrics = routing_metrics_for_board(out / f"{board_name}.kicad_pcb")
+    lines = [
+        "# Generation report",
+        "",
+        f"Project: `{board_name}`",
+        "Generated deterministically by PCBai. This is design-generation evidence, not proof that the board works or was accepted by a fab.",
+        "",
+        "## Quality metrics",
+        "",
+        f"- Routed copper segments: {metrics.segments}",
+        f"- Vias: {metrics.vias}",
+        f"- Total track length: {metrics.track_length_mm} mm",
+        f"- Longest routed net: {metrics.longest_net or 'none'} ({metrics.longest_net_length_mm} mm)",
+        f"- Nets using both copper layers: {metrics.nets_on_both_layers}",
+        f"- Unrouted logical nets reported by generation: {len(result.unrouted_nets)}",
+    ]
+    if result.unrouted_nets:
+        lines.append(f"- Unrouted net names: {', '.join(result.unrouted_nets)}")
+    lines.extend(["", "## Placement", "", "| Ref | Value | Footprint | Block | X mm | Y mm | Rotation | Side | Placement reason |", "|---|---|---|---|---:|---:|---:|---|---|"])
+    for comp in design.components:
+        placement = placements.get(comp.ref)
+        if placement is None:
+            continue
+        lines.append(
+            f"| {comp.ref} | {comp.value} | {comp.footprint} | {comp.block_id} | {placement.x:.2f} | {placement.y:.2f} | {placement.rotation:g} | {placement.side} | `{comp.placement}` layout hint |"
+        )
+    lines.extend(["", "## Parts chosen", "", "| Ref | Value | LCSC | MPN | DNP |", "|---|---|---|---|---|"])
+    for comp in design.components:
+        lines.append(f"| {comp.ref} | {comp.value} | {comp.fields.get('LCSC', '')} | {comp.fields.get('MPN', '')} | {'yes' if comp.dnp else 'no'} |")
+    lines.extend(["", "## Warnings", ""])
+    warnings = [*design.warnings, *result.warnings]
+    if warnings:
+        lines.extend(f"- {warning}" for warning in warnings)
+    else:
+        lines.append("- None")
+    lines.extend(["", "## Human review required", "", "Verify schematic intent, pinouts, supplier parts, polarities, high-current loops, RF/analog layout, creepage, thermal design, and fabrication outputs before ordering."])
+    path = out / "GENERATION_REPORT.md"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
 def generate(
     spec_text: str,
     out_dir: str | Path,
     route: bool = True,
     name: str | None = None,
     overwrite: bool = False,
+    block_paths: list[str | Path] | None = None,
 ) -> GenerateResult:
-    spec, errors = validate_spec_text(spec_text)
     out = Path(out_dir)
+    search_paths: list[str | Path] = [str(path) for path in (block_paths or [out / "blocks"])]
+    spec, errors = validate_spec_text(spec_text, search_paths=search_paths)
     if spec is None:
         return GenerateResult(ok=False, project_dir=str(out), errors=errors)
 
@@ -389,7 +453,7 @@ def generate(
             project_dir=str(out),
             errors=["board.name must be a plain file-name stem without path separators or ':'"],
         )
-    design = expand_spec(spec)
+    design = expand_spec(spec, search_paths=search_paths)
 
     size = board.get("size_mm", "auto")
     auto_size = size == "auto"
@@ -568,4 +632,7 @@ def generate(
     if not filled and not fill_message.startswith("zone refill unavailable:"):
         result.ok = False
         result.errors.append(fill_message)
+    report_path = write_generation_report(out, board_name, design, placements, result)
+    if str(report_path) not in result.files:
+        result.files.append(str(report_path))
     return result

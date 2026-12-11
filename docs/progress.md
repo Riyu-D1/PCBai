@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-10 14:10 UTC
+Last updated: 2026-12-10 16:10 UTC
 
 Legend:
 
@@ -20,7 +20,7 @@ Legend:
 - [x] A1 implementation is present on [PR #3](https://github.com/Riyu-D1/PCBai/pull/3): macOS/Windows Python-unit CI jobs exist, KiCad-dependent tests skip cleanly there, KiCad library licence/provenance is documented, and re-fetched JLCPCB rule files are present. PR validation reached green before later stacked work, including `python-unit-macos-latest` and `python-unit-windows-latest`.
 - [~] A1 repository state is not final because [PR #3](https://github.com/Riyu-D1/PCBai/pull/3) is still open in the restricted licence/JLCPCB-rules category. The implementation is validated in the stack but is not in `main`.
 - [x] JLCPCB capabilities were re-fetched on 2026-12-10 from `https://jlcpcb.com/capabilities/pcb-capabilities`. The 2-layer and 4-layer `.kicad_dru` files encode dated minimum track/clearance, hole/via geometry, annular rings, hole spacing/clearance, edge clearance, silk clearance, and silk text dimensions. The interpretation is now documented in `docs/formats/jlcpcb-rules.md`; this document was missing before the A8 audit.
-- [x] KiCad library licence/provenance is explicit in the stacked tree: vendored footprint/symbol source commits are recorded in `THIRD_PARTY_NOTICES.md` and `docs/licenses.md`, and `packages/core/pcbai_core/gen/data/KICAD_LIBRARIES_LICENSE.md` is included in the built core wheel (verified by inspecting `pcbai_core-0.1.0-py3-none-any.whl`: licence present, 28 footprints present, symbol library present). This is still part of open restricted [PR #3](https://github.com/Riyu-D1/PCBai/pull/3).
+- [x] KiCad library licence/provenance is explicit in the stacked tree: vendored footprint/symbol source commits are recorded in `THIRD_PARTY_NOTICES.md` and `docs/licenses.md`, and `packages/core/pcbai_core/gen/data/KICAD_LIBRARIES_LICENSE.md` is included in the built core wheel (verified by inspecting `pcbai_core-0.1.0-py3-none-any.whl`: licence present, 45 footprints present, symbol library present). This is still part of open restricted [PR #3](https://github.com/Riyu-D1/PCBai/pull/3).
 
 - [x] A2 readable schematics are implemented on [PR #4](https://github.com/Riyu-D1/PCBai/pull/4). Generated schematics use deterministic 2.54 mm-grid block clusters, real wires, power symbols for rails, no global labels, no-connect markers, filled title blocks, and short labels only on inter-block signal stubs. Designs above 40 physical BOM components use a root sheet plus per-block hierarchical child sheets with sheet pins/hierarchical labels. Verification rerun during the A8 audit: `python3 -m pytest tests/generation/test_schematic_quality.py tests/generation/test_layout_quality.py -q` → **24 passed**. That suite includes per-block wire counts, a 41-header hierarchy with clean KiCad ERC, exported-netlist connectivity checks, symbol/text overlap checks, and power-pin/power-symbol checks. Text geometry remains approximate rather than exact font metrics.
 - [x] A3 credible placement/routing is implemented on [PR #5](https://github.com/Riyu-D1/PCBai/pull/5). Placement applies block layout hints through a deterministic connectivity-seeded scan-pack algorithm: edge connectors flush to edges, mounting holes in corners, headers on opposite edges, decoupling capacitors anchored from the netlist, ESD between USB and MCU, regulator capacitors near the regulator, and the ESP32 antenna keepout at the board edge. Auto sizing shrinks only after trial placement succeeds. Generated projects write the `Power` net class, copy the selected JLC `.kicad_dru`, insert GND stitching after routing, and store routing metrics in the gate report. Current ESP32 gate metrics: **55 vias / 403 segments / 1903.947 mm / longest net +3V3 146.545 mm / 20 nets on both layers / 0 unrouted**. Fast-test: **3 vias / 45 segments / 66.194 mm / 0 unrouted**. The via ceiling is documented in ADR 0011. Placement is evidence of a draft layout, not a layout a human has approved.
@@ -57,6 +57,37 @@ Legend:
 - [~] Third-party gate outcomes are intentionally `blocked`, not evidence of orderability. The validation injects an empty labelled fixture provider, so supplier fitting cannot succeed, and several upstream projects also carry their own ERC/DRC violations (for example oomwoo-main-phone reports 1006 DRC errors upstream). B1 validates that PCBai operations complete and report these facts without parser/runtime failure; it does not claim the third-party boards are manufacturable, correct, or hardware-proven.
 - [x] Full local validation after the B1 edits: `python3 -m pytest -q` → **470 passed, 1 skipped, 2 warnings**; `python3 -m ruff check .` → **passed**; `mypy` across core/CLI/MCP/API → **clean, 67 source files**; `cd packages/web && pnpm test` → **21 passed**; `cd packages/web && pnpm build` → **passed** with the existing Vite chunk-size warning.
 
+## Part B2 describe-to-board gallery
+
+- [x] The deterministic block library is expanded with the thirteen run-2 blocks: `buck_3v3`, `lipo_charger_protect`, `rp2040_core`, `stm32g0_core`, `rs485_transceiver`, `can_transceiver`, `opamp_audio_stage`, `hbridge_driver`, `relay_channel`, `i2c_sensor_header`, `qwiic_connector`, `tvs_input_protection`, and `screw_terminal`. Each built-in has ports/params, selected parts carrying LCSC/MPN/library-type/provenance evidence, layout hints, catalog documentation in `blocks/<type>/block.yaml`, and expansion tests. Project-local declarative blocks are supported through `<project>/blocks/<type>/block.yaml`; authoring rules and limits are documented in `docs/blocks/authoring.md`.
+- [x] Dense generated schematics are connectivity-first. The final correctness fix uses short per-pin labels on dense ICs, reserves power-symbol connection points, powers external supply nets with explicit flags, and avoids L-shaped power stubs across dense pin fields. This is recorded in ADR 0018. Strict KiCad ERC passes on all seven newly generated gallery boards, and exported KiCad netlists match the expanded logical design with **0** split/merged/missing-net mismatches.
+- [x] Eight committed starter examples exist under `examples/`: ESP32-S3 USB-C breakout, RP2040 USB-C breakout, STM32G0 sensor node, Li-ion charger/protection/3V3 power board, RS-485/CAN interface, audio op-amp preamp, H-bridge motor-driver carrier, and relay I/O board. Each has `spec.yaml`, KiCad source files, `GENERATION_REPORT.md`, README evidence notes, and committed top/bottom KiCad renders.
+- [x] Gallery validation command run on 2026-12-10:
+
+  ```bash
+  python3 scripts/validate-gallery.py --report /tmp/gallery-report.json --work /tmp/galval3
+  ```
+
+  Result, exit 0: `{"ok": true, "validated": 8}`. The script requires nonempty report/render files, strict `kicad-cli` ERC/DRC with `--exit-code-violations`, exact logical-netlist equivalence, no global labels, nonzero wires, no non-power symbol overlap errors, routed copper, zero unconnected items in the JSON DRC report, and required generation-report sections. Observed metrics:
+
+  | Example | Segments | Vias | Track length mm | Unconnected |
+  |---|---:|---:|---:|---:|
+  | esp32s3-usbc-breakout | 403 | 55 | 1903.947 | 0 |
+  | rp2040-usbc-breakout | 303 | 31 | 731.639 | 0 |
+  | stm32g0-sensor-node | 110 | 13 | 284.404 | 0 |
+  | lipo-3v3-power | 151 | 10 | 220.42 | 0 |
+  | rs485-can-interface | 124 | 10 | 343.003 | 0 |
+  | audio-opamp-preamp | 69 | 7 | 125.907 | 0 |
+  | hbridge-motor-driver | 35 | 8 | 128.276 | 0 |
+  | relay-io-board | 63 | 8 | 263.41 | 0 |
+
+  The same command was rerun after Devin Review hardware findings with `--report /tmp/gallery-lipo-fix.json --work /tmp/gallery-lipo-check`; result, exit 0: `{"ok": true, "validated": 8}`. That review round corrected the Li-ion protection negative-leg port sides and DW01 current-sense references, removed the misleading controllable buck-enable port because the block ties enable high, replaced the incompatible wide-input TPS5430 buck with a low-input SY8088 synchronous buck design, regenerated the Li-ion example, corrected the audio feedback DC reference, and regenerated the audio example. The updated Li-ion/audio rows are the values shown above.
+
+- [x] The web New board flow is implemented: text intent, prompt display, starter gallery, paste/edit spec editor, debounced live validation, inline built-in block documentation, and project generation through the real `/projects/init-spec` API. Optional BYO OpenAI-compatible drafting is off by default, uses SDK-less HTTPS requests (plain HTTP only for localhost), and requires user-set `PCBAI_LLM_BASE_URL`/`PCBAI_LLM_API_KEY`; no provider SDK or credential is included. API regression tests cover disabled and mocked-enabled behavior.
+- [x] GUI validation of the New board flow was performed in a real browser by the testing agent. It verified all eight starters, inline block documentation, prompt display, hidden BYO button with no env configuration, valid RP2040 starter loading, immediate invalid-spec/YAML feedback, and disabled generation while invalid. The supplementary command `node scripts/validate-new-board.mjs` exited 0 with `new board flow passed`. Two UX defects it found (stale loaded-starter status and doubled `spec:` YAML prefix) were fixed afterward.
+- [~] Gallery quality validation is structural and KiCad-based, not proof of good electronics. Dense power symbols may visually overlap IC bodies because correctness was prioritized over decorative power routing; this is explicit in ADR 0018. The boards are unrouted-then-autorouted drafts, not hardware-proven or fab-accepted.
+- [x] Focused validation after the B2 edits: `python3 -m pytest tests/generation/test_generation.py tests/generation/test_schematic_quality.py tests/generation/test_layout_quality.py tests/generation/test_parts_selection.py tests/api/test_api_web_v1.py -q` → **144 passed**; web `pnpm test` → **21 passed**; web `pnpm build` → **passed** with the existing chunk-size warning; `python3 -m pytest -q` → **489 passed, 1 skipped, 2 warnings** in 267.07 s; `python3 -m ruff check .` → **passed**; `mypy` across core/CLI/MCP/API → **clean, 67 source files**.
+
 ## Merge state
 
 Open stack:
@@ -69,8 +100,10 @@ Open stack:
 6. [PR #8](https://github.com/Riyu-D1/PCBai/pull/8) — interactive viewers/inspectors.
 7. [PR #9](https://github.com/Riyu-D1/PCBai/pull/9) — MCP agent-surface validation/repair.
 8. [PR #10](https://github.com/Riyu-D1/PCBai/pull/10) — restricted truthfulness/README product-claims audit.
+9. [PR #12](https://github.com/Riyu-D1/PCBai/pull/12) — third-party KiCad import validation.
+10. [PR #13](https://github.com/Riyu-D1/PCBai/pull/13) — restricted describe-to-board gallery, README/licensing/provenance surface.
 
-None of A1-A7 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
+None of A1-B2 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
 ## Current verification rerun for A8
 
@@ -196,7 +229,7 @@ Observed output on this VM during run 1: **507 components**, **761 nets**, **507
 
 ## Next
 
-Part A implementation is green in the stack, but its restricted merge disposition is still unresolved. Finish validating/committing/opening the B1 import-first PR, then continue B2 gallery generation. Resolve the restricted-merge decisions in `docs/questions.md` before treating Part A/B as landed in `main`.
+Part A implementation is green in the stack, but its restricted merge disposition is still unresolved. B1 and B2 implementations are validated in the stacked working tree, but their PR disposition and the earlier restricted merges remain unresolved. Continue B3/B4 host-agent and release-flow work next. Resolve the restricted-merge decisions in `docs/questions.md` before treating Part A/B as landed in `main`.
 
 ## Open questions
 

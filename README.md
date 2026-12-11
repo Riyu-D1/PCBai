@@ -7,11 +7,11 @@ PCBai is an orderability engine and agent toolkit for KiCad + JLCPCB. It reads a
 ## What it does
 
 - Reads and writes KiCad 10 schematic and PCB S-expression files in place; the KiCad files remain the source of truth.
-- Generates draft boards from a small tested block library: wired or hierarchical schematics, netlist-informed placement, auto-sized outlines, net classes, copper pours/stitching, autorouter writeback, and layout metrics. These are drafts for review, not validated engineering.
+- Generates draft boards from a deterministic block library and project-local declarative blocks: wired or hierarchical schematics, netlist-informed placement, auto-sized outlines, net classes, copper pours/stitching, autorouter writeback, and layout metrics. The committed gallery has eight starter designs, each with KiCad ERC/DRC evidence and renders. These are drafts for review, not validated engineering.
 - Runs KiCad ERC/DRC through `kicad-cli` and adds schematic/layout quality checks plus JLCPCB-oriented orderability checks from dated rule files.
 - Fits BOM lines against the dated public parts snapshot by default; fixture data is tests-only, and the JLC Open API is optional when a user configures their own keys.
 - Produces JLCPCB-format BOM/CPL files, Gerber/drill release packages, GLB/render previews, pin-1 review artifacts, and human-signoff gate records.
-- Provides local web schematic/board/3D viewers with click-to-select inspectors, journal-backed edits, undo, DRC/gate actions, snapshot refresh, and per-footprint missing-model reporting.
+- Provides a guided local New board flow with starter specs, live spec validation, inline block documentation, and an optional user-configured OpenAI-compatible drafting endpoint. The local web app also has schematic/board/3D viewers with click-to-select inspectors, journal-backed edits, undo, DRC/gate actions, snapshot refresh, and per-footprint missing-model reporting.
 - Exposes the same engine through a CLI, an MCP stdio server, a local FastAPI server, and agent skills.
 
 ## What it does not do

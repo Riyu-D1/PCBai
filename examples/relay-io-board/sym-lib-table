@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "pcbai") (type "KiCad") (uri "${KIPRJMOD}/pcbai.kicad_sym") (options "") (descr "PCBai vendored symbols"))
+)

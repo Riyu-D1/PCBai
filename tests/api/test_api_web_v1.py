@@ -628,3 +628,76 @@ def test_invalid_command_batch_is_rejected_before_any_file_write(tmp_path: Path,
 
     assert response.status_code == 400
     assert '(property "Value" "10k"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_spec_starters_blocks_validation_and_prompt_endpoints(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    starters = client.get("/spec/starters", headers=auth())
+    assert starters.status_code == 200
+    names = [item["id"] for item in starters.json()["data"]]
+    assert len(names) == 8
+    assert "rp2040-usbc-breakout" in names
+    assert "relay-io-board" in names
+
+    blocks = client.get("/spec/blocks", headers=auth())
+    assert blocks.status_code == 200
+    data = blocks.json()["data"]
+    assert len(data) >= 22
+    assert {item["type"] for item in data} >= {"rp2040_core", "buck_3v3", "qwiic_connector"}
+
+    prompt = client.post("/spec/prompt", json={"intent": "USB-C RP2040 breakout"}, headers=auth())
+    assert prompt.status_code == 200
+    assert "spec_version" in prompt.json()["data"]["prompt"]
+    assert "USB-C RP2040 breakout" in prompt.json()["data"]["prompt"]
+
+    spec_text = next(item["spec"] for item in starters.json()["data"] if item["id"] == "rp2040-usbc-breakout")
+    valid = client.post("/spec/validate", json={"spec": spec_text}, headers=auth())
+    assert valid.status_code == 200
+    assert valid.json()["data"]["valid"] is True
+    assert valid.json()["data"]["summary"]["blocks"] >= 4
+
+    invalid = client.post("/spec/validate", json={"spec": "spec_version: 1\nboard:\n  name: broken\n"}, headers=auth())
+    assert invalid.status_code == 200
+    assert invalid.json()["data"]["valid"] is False
+    assert invalid.json()["data"]["errors"]
+
+
+def test_spec_draft_requires_byo_llm_and_uses_openai_compatible_endpoint(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    disabled = client.post("/spec/draft", json={"intent": "relay board"}, headers=auth())
+    assert disabled.status_code == 400
+    assert "BYO LLM is disabled" in disabled.text
+
+    monkeypatch.setenv("PCBAI_LLM_BASE_URL", "https://llm.local/v1")
+    monkeypatch.setenv("PCBAI_LLM_API_KEY", "test-key")
+    monkeypatch.setenv("PCBAI_LLM_MODEL", "test-model")
+    calls: list[dict[str, object]] = []
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self) -> bytes:
+            return json.dumps({"choices": [{"message": {"content": "spec_version: 1\n"}}]}).encode("utf-8")
+
+    def fake_urlopen(request, timeout):
+        calls.append({"url": request.full_url, "timeout": timeout, "auth": request.headers.get("Authorization")})
+        return FakeResponse()
+
+    import urllib.request
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    drafted = client.post("/spec/draft", json={"intent": "relay board"}, headers=auth())
+    assert drafted.status_code == 200, drafted.text
+    body = drafted.json()["data"]
+    assert body["spec"] == "spec_version: 1"
+    assert body["model"] == "test-model"
+    assert calls == [{"url": "https://llm.local/v1/chat/completions", "timeout": 45, "auth": "Bearer test-key"}]
+
+    monkeypatch.setenv("PCBAI_LLM_BASE_URL", "http://llm.local/v1")
+    insecure = client.post("/spec/draft", json={"intent": "relay board"}, headers=auth())
+    assert insecure.status_code == 400
+    assert "must use HTTPS" in insecure.json()["error"]["message"]

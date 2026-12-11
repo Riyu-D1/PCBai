@@ -8,6 +8,7 @@ they say what is wrong, where, and what the valid options are.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -24,6 +25,19 @@ BLOCK_TYPES = [
     "i2c_pullups",
     "swd_uart_header",
     "mounting_holes",
+    "buck_3v3",
+    "lipo_charger_protect",
+    "rp2040_core",
+    "stm32g0_core",
+    "rs485_transceiver",
+    "can_transceiver",
+    "opamp_audio_stage",
+    "hbridge_driver",
+    "relay_channel",
+    "i2c_sensor_header",
+    "qwiic_connector",
+    "tvs_input_protection",
+    "screw_terminal",
 ]
 
 POWER_INPUTS = ["usbc_5v", "barrel_12v", "lipo", "header"]
@@ -66,8 +80,12 @@ def safe_project_filename_stem(name: str) -> bool:
     )
 
 
-def validate_spec(data: Any) -> tuple[ValidatedSpec | None, list[str]]:
+def validate_spec(data: Any, search_paths: list[str | Path] | None = None) -> tuple[ValidatedSpec | None, list[str]]:
     errors: list[SpecError] = []
+
+    from .blocks import known_block_types  # local import to avoid a cycle
+
+    available_block_types = known_block_types(search_paths)
 
     def err(path: str, message: str) -> None:
         errors.append(SpecError(path, message))
@@ -173,10 +191,10 @@ def validate_spec(data: Any) -> tuple[ValidatedSpec | None, list[str]]:
             err(path, "expected a mapping {type, id, params?}")
             continue
         btype = block.get("type")
-        if btype not in BLOCK_TYPES:
+        if btype not in available_block_types:
             err(
                 f"{path}.type",
-                f"unknown block type {btype!r}; valid: {', '.join(BLOCK_TYPES)}",
+                f"unknown block type {btype!r}; valid: {', '.join(available_block_types)}",
             )
         bid = block.get("id")
         if not bid or not isinstance(bid, str):
@@ -202,11 +220,11 @@ def validate_spec(data: Any) -> tuple[ValidatedSpec | None, list[str]]:
     from .blocks import block_ports  # local import to avoid a cycle
 
     for i, block in enumerate(blocks):
-        if isinstance(block, dict) and block.get("type") in BLOCK_TYPES and block.get("id"):
+        if isinstance(block, dict) and block.get("type") in available_block_types and block.get("id"):
             try:
                 raw_params = block.get("params") or {}
                 params = raw_params if isinstance(raw_params, dict) else {}
-                ports_by_block[str(block["id"])] = block_ports(str(block["type"]), params)
+                ports_by_block[str(block["id"])] = block_ports(str(block["type"]), params, search_paths=search_paths)
             except (TypeError, ValueError) as exc:
                 err(f"blocks[{i}].params", str(exc))
     for i, conn in enumerate(connections):
@@ -252,17 +270,17 @@ def validate_spec(data: Any) -> tuple[ValidatedSpec | None, list[str]]:
     )
 
 
-def validate_spec_text(text: str) -> tuple[ValidatedSpec | None, list[str]]:
+def validate_spec_text(text: str, search_paths: list[str | Path] | None = None) -> tuple[ValidatedSpec | None, list[str]]:
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         return None, [f"spec: invalid YAML: {exc}"]
-    return validate_spec(data)
+    return validate_spec(data, search_paths=search_paths)
 
 
-def load_spec(path: str) -> tuple[ValidatedSpec | None, list[str]]:
+def load_spec(path: str, search_paths: list[str | Path] | None = None) -> tuple[ValidatedSpec | None, list[str]]:
     with open(path, encoding="utf-8") as fh:
-        return validate_spec_text(fh.read())
+        return validate_spec_text(fh.read(), search_paths=search_paths)
 
 
 def agent_spec_prompt(intent: str) -> str:
@@ -281,7 +299,8 @@ Required top-level keys:
 - blocks: non-empty list of {{type, id, params?}}
 - connections: list of {{from: "block.PORT", to: "block.PORT"}}
 
-Available block types: {", ".join(BLOCK_TYPES)}
+Available built-in block types: {", ".join(BLOCK_TYPES)}
+Project-local blocks can additionally be loaded from a blocks/<type>/block.yaml directory when generating into or rerouting that project.
 Use lowercase alphanumeric/underscore block ids. Reference only ports exposed by those blocks. Do not invent supplier data, part numbers, or hardware-proven claims.
 
 Design intent:

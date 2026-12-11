@@ -1,0 +1,65 @@
+spec_version: 1
+board:
+  name: relay-io-board
+  size_mm: auto
+  layers: 2
+  shape: rect
+  mounting_holes:
+    count: 4
+    diameter_mm: 3.2
+  stackup_preset: jlcpcb_2layer
+power:
+  input: header
+  rails:
+  - name: 5V
+    v: 5
+    i_max_a: 0.3
+    source: input
+blocks:
+- type: header_gpio
+  id: ctrl
+  params:
+    pins:
+    - 5V
+    - GND
+    - CTRL1
+    - CTRL2
+- type: relay_channel
+  id: r1
+- type: relay_channel
+  id: r2
+- type: screw_terminal
+  id: out1
+  params:
+    pins:
+    - COM
+    - 'NO'
+    - NC
+- type: screw_terminal
+  id: out2
+  params:
+    pins:
+    - COM
+    - 'NO'
+    - NC
+connections:
+- from: ctrl.CTRL1
+  to: r1.CTRL
+- from: ctrl.CTRL2
+  to: r2.CTRL
+- from: out1.COM
+  to: r1.COM
+- from: out1.NO
+  to: r1.NO
+- from: out1.NC
+  to: r1.NC
+- from: out2.COM
+  to: r2.COM
+- from: out2.NO
+  to: r2.NO
+- from: out2.NC
+  to: r2.NC
+constraints:
+  fab: jlcpcb
+  assembly: economic
+  prefer_basic_parts: true

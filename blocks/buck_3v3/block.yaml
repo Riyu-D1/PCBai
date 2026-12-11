@@ -1,0 +1,77 @@
+block: buck_3v3
+spec_version: 1
+description: SY8088 low-input-voltage synchronous buck stage fixed near 3.3V with a 2.2uH shielded
+  inductor, input/output capacitance, a direct enable tie to VIN, and 100k/22k feedback divider. The input range
+  suits USB 5V and much of a Li-ion cell range, but a buck cannot regulate 3.3V once input headroom is lost.
+ports:
+  VIN: input supply
+  VOUT: 3.3V output
+  GND: ground
+params: {}
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current switch-node and sensitive feedback routing before ordering
+parts:
+- role: switcher
+  value: SY8088AAC
+  footprint: SOT-23-5
+  lcsc: C79313
+  mpn: SY8088AAC
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: inductor
+  value: 2.2uH
+  footprint: L_Sunlord_SWPA6045S
+  lcsc: C83455
+  mpn: SWPA6045S2R2MT
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: input_capacitor
+  value: 4.7uF
+  footprint: C_0603_1608Metric
+  lcsc: C19666
+  mpn: CL10A475KO8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: output_capacitor
+  value: 10uF
+  footprint: C_0603_1608Metric
+  lcsc: C19702
+  mpn: CL10A106KP8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: feedback_resistor
+  value: 100k
+  footprint: R_0603_1608Metric
+  lcsc: C25803
+  mpn: 0603WAF1003T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: feedback_resistor
+  value: 22k
+  footprint: R_0603_1608Metric
+  lcsc: C31850
+  mpn: 0603WAF2202T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: No Basic-library buck in the 2026-12-10 snapshot covers the required 2.5-5.5V input range.
+  SY8088AAC is Extended but widely stocked and supports 100% dropout operation; passive parts remain
+  Basic-first. The power inductor is also Extended because compact power inductors are not in the Basic library.

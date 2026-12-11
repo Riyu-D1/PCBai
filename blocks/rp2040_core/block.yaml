@@ -1,0 +1,100 @@
+block: rp2040_core
+spec_version: 1
+description: RP2040 microcontroller core with W25Q32 QSPI flash, 12MHz crystal/load capacitors, internal-regulator
+  capacitance, reset pull-up, USB and SWD ports, and GPIO ports.
+ports:
+  3V3: supply
+  GND: ground
+  USB_D+: USB data plus
+  USB_D-: USB data minus
+  SWCLK: SWD clock
+  SWDIO: SWD data
+  RESET: RUN/reset
+  GPIOx: GPIO pins by number
+params: {}
+layout_hints:
+  placement: free
+  notes: deterministic draft placement; review high-current and sensitive routing before ordering
+parts:
+- role: mcu
+  value: RP2040
+  footprint: QFN-56-1EP_7x7mm_P0.4mm_EP3.2x3.2mm
+  lcsc: C2040
+  mpn: RP2040
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: flash
+  value: W25Q32JVSSIQ
+  footprint: SOIC-8_5.3x5.3mm_P1.27mm
+  lcsc: C82344
+  mpn: W25Q32JVSSIQ
+  library_type: Extended
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: crystal
+  value: 12MHz
+  footprint: Crystal_SMD_3225-4Pin_3.2x2.5mm
+  lcsc: C9002
+  mpn: X322512MSB4SI
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: resistor
+  value: 10k
+  footprint: R_0603_1608Metric
+  lcsc: C25804
+  mpn: 0603WAF1002T5E
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 18pF
+  footprint: C_0603_1608Metric
+  lcsc: C1647
+  mpn: CL10C180JB8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 100nF
+  footprint: C_0603_1608Metric
+  lcsc: C14663
+  mpn: CC0603KRX7R9BB104
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 1uF
+  footprint: C_0603_1608Metric
+  lcsc: C15849
+  mpn: CL10A105KB8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+- role: capacitor
+  value: 10uF
+  footprint: C_0603_1608Metric
+  lcsc: C19702
+  mpn: CL10A106KP8NNNC
+  library_type: Basic
+  evidence:
+    provider: Bouni kicad-jlcpcb-tools basic/preferred current-parts snapshot
+    fetched_at: '2026-12-10'
+    source_url: https://z2amiller.github.io/kicad-jlcpcb-tools
+rationale: Minimal RP2040 core for generated breakout-class boards; MCU/flash are Extended but passives
+  are Basic.

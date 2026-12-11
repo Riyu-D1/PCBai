@@ -182,6 +182,19 @@ class TestBlocks:
             "i2c_pullups",
             "swd_uart_header",
             "mounting_holes",
+            "buck_3v3",
+            "lipo_charger_protect",
+            "rp2040_core",
+            "stm32g0_core",
+            "rs485_transceiver",
+            "can_transceiver",
+            "opamp_audio_stage",
+            "hbridge_driver",
+            "relay_channel",
+            "i2c_sensor_header",
+            "qwiic_connector",
+            "tvs_input_protection",
+            "screw_terminal",
         ],
     )
     def test_every_block_expands(self, btype):
@@ -189,6 +202,7 @@ class TestBlocks:
         exp = expand_block(btype, "x", params)
         assert exp.components, btype
         assert all(c.lib_id and c.footprint for c in exp.components)
+        assert exp.ports or btype in {"mounting_holes", "screw_terminal"}, btype
 
     def test_block_ports_exposed(self):
         ports = block_ports("esp32s3_wroom1", {})
@@ -207,6 +221,38 @@ class TestBlocks:
         assert by_pin["2"] == ("power", "GND")
         assert by_pin["3"] == ("net", "dp")
         assert by_pin["5"] == ("power", "+5V")
+
+    def test_buck_uses_low_voltage_synchronous_regulator(self):
+        exp = expand_block("buck_3v3", "buck", {})
+        regulator = exp.components[0]
+        assert regulator.value == "SY8088AAC"
+        assert regulator.fields["LCSC"] == "C79313"
+        assert [c.value for c in exp.components if c.prefix == "L"] == ["2.2uH"]
+        assert not any(c.value == "SS34" for c in exp.components)
+        conns = {(c.component, c.pin): c.endpoint for c in exp.conns}
+        assert conns[(0, "4")] == ("port", "VIN")
+        assert conns[(0, "2")] == ("power", "GND")
+        assert conns[(0, "3")] == ("net", "sw")
+        assert conns[(0, "5")] == ("net", "fb")
+        assert "EN" not in exp.ports
+
+    def test_lipo_protection_cell_and_output_negative_are_on_opposite_fet_sides(self):
+        exp = expand_block("lipo_charger_protect", "chg", {})
+        assert exp.ports["B-"] == [(2, "3")]
+        assert exp.ports["OUT-"] == [(2, "6")]
+        assert exp.ports["B-"] != exp.ports["OUT-"]
+        conns = {(c.component, c.pin): c.endpoint for c in exp.conns}
+        assert conns[(1, "6")] == ("net", "pack_minus")
+        assert conns[(4, "2")] == ("net", "charger_gnd")
+        assert conns[(5, "1")] == ("net", "bat_plus")
+        assert conns[(5, "2")] == ("net", "vcc_sense")
+        assert conns[(7, "2")] == ("net", "pack_minus")
+        assert "cell-side pack negative" in exp.warnings[0]
+
+    def test_audio_feedback_dc_reference_is_vref_not_ground(self):
+        exp = expand_block("opamp_audio_stage", "audio", {})
+        feedback_lower = next(c for c in exp.conns if c.component == 7 and c.pin == "2")
+        assert feedback_lower.endpoint == ("net", "vref")
 
     def test_esp32_gpio_count(self):
         exp = expand_block("esp32s3_wroom1", "mcu", {})
@@ -932,3 +978,58 @@ def test_route_project_offsets_stitching_vias_for_shifted_board_origin(tmp_path,
             vias.append((float(str(at[1])), float(str(at[2]))))
     assert vias
     assert all(x >= 10.0 and y >= 20.0 for x, y in vias)
+
+# ---------------------------------------------------------------------------
+# run-2 expanded block library and project-local blocks
+
+
+def test_project_local_custom_block_expands_and_validates(tmp_path: Path) -> None:
+    block_dir = tmp_path / "blocks" / "led_resistor"
+    block_dir.mkdir(parents=True)
+    (block_dir / "block.yaml").write_text(
+        """block: led_resistor
+spec_version: 1
+components:
+  - key: r1
+    prefix: R
+    lib_id: pcbai:R
+    value: 330
+    footprint: R_0603_1608Metric
+    fields:
+      LCSC: C23138
+      MPN: 0603WAF3300T5E
+connections:
+  - {component: r1, pin: "1", endpoint: port:a}
+  - {component: r1, pin: "2", endpoint: net:led_a}
+""",
+        encoding="utf-8",
+    )
+    data = base_spec()
+    data["blocks"] = [{"type": "led_resistor", "id": "x"}]
+    data["connections"] = []
+    spec, errors = validate_spec(data, search_paths=[str(tmp_path / "blocks")])
+    assert errors == []
+    assert spec is not None
+    exp = expand_block("led_resistor", "x", {}, search_paths=[tmp_path / "blocks"])
+    assert len(exp.components) == 1
+    assert exp.ports == {"a": [(0, "1")]}
+    assert exp.warnings
+
+
+def test_project_local_block_does_not_override_builtin(tmp_path: Path) -> None:
+    block_dir = tmp_path / "blocks" / "led_indicator"
+    block_dir.mkdir(parents=True)
+    (block_dir / "block.yaml").write_text("block: led_indicator\ncomponents: []\nconnections: []\n", encoding="utf-8")
+    exp = expand_block("led_indicator", "x", {}, search_paths=[tmp_path / "blocks"])
+    assert len(exp.components) == 2
+
+
+def test_generation_writes_report_with_metrics_and_warnings(tmp_path: Path) -> None:
+    result = generate(yaml.safe_dump(base_spec()), tmp_path / "out", route=False)
+    assert result.ok, result.errors
+    report = (tmp_path / "out" / "GENERATION_REPORT.md").read_text(encoding="utf-8")
+    assert "## Quality metrics" in report
+    assert "## Placement" in report
+    assert "## Parts chosen" in report
+    assert "Human review required" in report
+    assert "not proof that the board works" in report

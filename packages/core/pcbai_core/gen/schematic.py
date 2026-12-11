@@ -195,6 +195,43 @@ def _local_layout(comps: list[GenComponent]) -> dict[str, tuple[float, float, in
     elif libs == {"pcbai:R"} and len(comps) == 2:
         put(comps[0], 0, 0, 90)
         put(comps[1], 0, 12.7, 90)
+    elif "pcbai:SY8088" in libs:
+        # Keep the input cap clear of the IN/EN wiring, put the inductor pin 1
+        # exactly on LX's horizontal lane, and align the feedback-divider tap on
+        # the right-hand ends of the resistors so it cannot cross the power
+        # stubs on their left-hand ends.
+        coords = [(0, 0), (33.02, 1.27), (-30.48, 22.86), (55.88, 5.08), (25.4, 17.78), (25.4, 27.94)]
+        rotations = [None, None, None, None, 90, 270]
+        for comp, (x, y), rotation in zip(comps, coords, rotations, strict=False):
+            put(comp, x, y, rotation)
+    elif "pcbai:TP4056-42-ESOP8" in libs:
+        coords = [(0, 0), (45.72, -12.7), (96.52, -12.7), (-25.4, 20.32), (55.88, 12.7), (20.32, -30.48), (-38.1, -10.16), (35.56, -30.48)]
+        for comp, (x, y) in zip(comps, coords, strict=False):
+            put(comp, x, y)
+    elif "pcbai:RP2040" in libs:
+        coords = [(0, 0), (58.42, -5.08), (-48.26, -30.48), (-38.1, 27.94), (-55.88, -45.72), (-38.1, -45.72), (-33.02, -50.8), (33.02, -50.8), (-33.02, 50.8), (33.02, 50.8), (0, 55.88)]
+        for comp, (x, y) in zip(comps, coords, strict=False):
+            put(comp, x, y)
+    elif "pcbai:STM32G070CBTx" in libs:
+        coords = [(0, 0), (-35.56, 25.4), (-30.48, -30.48), (30.48, -30.48), (0, 53.34), (-30.48, 30.48), (30.48, 30.48)]
+        for comp, (x, y) in zip(comps, coords, strict=False):
+            put(comp, x, y)
+    elif "pcbai:THVD1451D" in libs or "pcbai:SN65HVD230" in libs:
+        coords = [(0, 0), (0, -25.4), (30.48, 15.24), (30.48, 27.94)]
+        for comp, (x, y) in zip(comps, coords, strict=False):
+            put(comp, x, y)
+    elif "pcbai:Dual_OpAmp_8" in libs:
+        coords = [(0, 0), (-48.26, -5.08), (-40.64, -25.4), (-10.16, -40.64), (20.32, -25.4), (-55.88, 12.7), (15.24, 25.4), (15.24, 38.1), (43.18, 0), (5.08, -38.1), (55.88, 12.7)]
+        for comp, (x, y) in zip(comps, coords, strict=False):
+            put(comp, x, y)
+    elif "pcbai:DRV8871DDA" in libs:
+        coords = [(0, 0), (25.4, 20.32), (-20.32, -22.86), (20.32, -22.86)]
+        for comp, (x, y) in zip(comps, coords, strict=False):
+            put(comp, x, y)
+    elif "pcbai:G5V-1" in libs:
+        coords = [(0, 0), (-33.02, -20.32), (-15.24, -20.32), (-45.72, 10.16), (-45.72, 22.86)]
+        for comp, (x, y) in zip(comps, coords, strict=False):
+            put(comp, x, y)
     elif libs == {"pcbai:MountingHole"}:
         for i, comp in enumerate(comps):
             put(comp, (i % 2) * 17.78, (i // 2) * 15.24, 0)
@@ -430,7 +467,7 @@ def _power_symbol(
         ["dnp", "no"],
         ["uuid", Q(_uuid())],
         ["property", Q("Reference"), Q(ref), ["at", fmt(x), fmt(y - 6.35), "0"], ["hide", "yes"], ["effects", ["font", ["size", "1.27", "1.27"]]]],
-        ["property", Q("Value"), Q(net), ["at", fmt(x), fmt(y + (3.81 if net == "GND" else -3.81)), "0"], ["effects", ["font", ["size", "1.27", "1.27"]]]],
+        ["property", Q("Value"), Q(net), ["at", fmt(x), fmt(y + (3.81 if net == "GND" else -3.81)), "0"], *cast(list[Node], [["hide", "yes"]] if lib_id == "pcbai:PWR_FLAG" else []), ["effects", ["font", ["size", "1.27", "1.27"]]]],
         ["property", Q("Footprint"), Q(""), ["at", fmt(x), fmt(y), "0"], ["hide", "yes"], ["effects", ["font", ["size", "1.27", "1.27"]]]],
         ["property", Q("Datasheet"), Q(""), ["at", fmt(x), fmt(y), "0"], ["hide", "yes"], ["effects", ["font", ["size", "1.27", "1.27"]]]],
         *cast(list[Node], [["pin", Q(pp.number), ["uuid", Q(_uuid())]] for pp in pinfo.pins]),
@@ -639,6 +676,46 @@ def _emit_sheet(
         for pin_info in ps.info.pins:
             pin_points[(ref, pin_info.number)] = pin_point(ref, pin_info.number)
 
+    # Reserve power-symbol targets before placing net labels. Labels and power
+    # symbols are both electrical connection points; letting one land on the
+    # other silently merges two nets in KiCad even when the expanded design is
+    # correct.
+    dense_blocks = {
+        comp.block_id
+        for comp in components
+        if comp.prefix == "U" and comp.lib_id != "pcbai:ESP32-S3-WROOM-1" and len(lib[comp.lib_id].pins) >= 8
+    }
+
+    used_power_targets: dict[tuple[float, float], str] = {}
+    power_targets: dict[tuple[str, str, str], tuple[float, float]] = {}
+
+    def power_target(pp: PinPoint, net: str) -> tuple[float, float]:
+        # Keep power stubs short, straight, and outside the pin. L-shaped power
+        # runs across dense IC pins can merge otherwise-correct nets.
+        length = 0 if pp.block in dense_blocks else 2
+        x = pp.x + pp.dx * length * GRID
+        y = pp.y + pp.dy * length * GRID
+        salt = 0
+        while True:
+            offset = salt * GRID
+            candidate = (round(x + (pp.dy * offset if pp.dx else 0), 4), round(y + (pp.dx * offset if pp.dy else 0), 4))
+            owner = used_power_targets.get(candidate)
+            if owner is None or owner == net:
+                return candidate
+            salt += 1
+
+    for power_net in sorted(design.power_nets):
+        for ref, pin in sorted(design.nets.get(power_net, [])):
+            pp = pin_points.get((ref, pin))
+            if pp is None:
+                continue
+            target = power_target(pp, power_net)
+            power_targets[(ref, pin, power_net)] = target
+            used_power_targets.setdefault(target, power_net)
+
+    used_label_endpoints: dict[tuple[float, float], str] = {}
+    label_stub_info: dict[str, tuple[tuple[float, float], tuple[int, int]]] = {}
+
     symbol_boxes: list[tuple[float, float, float, float]] = []
     text_boxes: list[tuple[float, float, float, float]] = []
     for ps in placed.values():
@@ -675,24 +752,43 @@ def _emit_sheet(
         }
         obstacles = net_pin_points - same_net_points
         for block_pins in by_block.values():
-            _connect_pin_group(wires, block_pins, obstacles)
+            first_pin = block_pins[0] if block_pins else None
+            dense_only = first_pin is not None and first_pin.block in dense_blocks
+            if dense_only:
+                interblock = True
+            else:
+                _connect_pin_group(wires, block_pins, obstacles)
             if interblock:
+                net_obstacles = obstacles
                 candidates = sorted(block_pins, key=lambda p: (p.ref, p.pin))
-                def label_key(item: tuple[int, PinPoint], net_name: str = net) -> tuple[int, int]:
-                    index, candidate = item
-                    end = (candidate.x + candidate.dx * 3 * GRID, candidate.y + candidate.dy * 3 * GRID)
+                label_pins = candidates if candidates[0].block in dense_blocks else [min(candidates, key=lambda p: (p.ref, p.pin))]
+
+                def label_key(item: tuple[int, PinPoint, int], net_name: str = net, pin_obstacles: set[tuple[float, float]] | None = None, bound_obstacles: set[tuple[float, float]] = net_obstacles, all_pin_points: set[tuple[float, float]] = net_pin_points) -> tuple[int, int, int, int]:
+                    index, candidate, length_grids = item
+                    end = (round(candidate.x + candidate.dx * length_grids * GRID, 4), round(candidate.y + candidate.dy * length_grids * GRID, 4))
                     box = _text_collision_box(net_name, end[0], end[1], (candidate.dx, candidate.dy))
                     collisions = sum(_boxes_intersect(box, other) for other in symbol_boxes)
                     collisions += sum(_boxes_intersect(box, other) for other in text_boxes)
                     collisions += sum(_boxes_intersect(box, other) for other in label_boxes)
-                    return collisions, index
+                    exact = int(
+                        end in used_power_targets
+                        or (end in used_label_endpoints and used_label_endpoints[end] != net_name)
+                        or (end in (pin_obstacles or bound_obstacles))
+                        or (end in all_pin_points and end != (round(candidate.x, 4), round(candidate.y, 4)))
+                    )
+                    return exact, collisions, index, length_grids
 
-                anchor = min(enumerate(candidates), key=label_key)[1]
-                end = (anchor.x + anchor.dx * 3 * GRID, anchor.y + anchor.dy * 3 * GRID)
-                wires.add_path([anchor.xy, end])
-                label = _hierarchical_label_node if hierarchical else _label_node
-                items.append(label(net, end[0], end[1], (anchor.dx, anchor.dy)))
-                label_boxes.append(_text_collision_box(net, end[0], end[1], (anchor.dx, anchor.dy)))
+                for candidate in label_pins:
+                    lengths = (1, 2, 3, 4, 5, 6) if candidate.block in dense_blocks else (3, 4, 5, 2, 6)
+                    choices = [(index, candidate, length) for index, length in enumerate(lengths)]
+                    _index, _candidate, length = min(choices, key=label_key)
+                    end = (round(candidate.x + candidate.dx * length * GRID, 4), round(candidate.y + candidate.dy * length * GRID, 4))
+                    wires.add_path([candidate.xy, end])
+                    label = _hierarchical_label_node if hierarchical else _label_node
+                    items.append(label(net, end[0], end[1], (candidate.dx, candidate.dy)))
+                    used_label_endpoints[end] = net
+                    label_stub_info.setdefault(net, (end, (candidate.dx, candidate.dy)))
+                    label_boxes.append(_text_collision_box(net, end[0], end[1], (candidate.dx, candidate.dy)))
 
     # Pins which are genuinely unconnected get explicit no-connect markers.
     connected_nonpower = {pin for net, pins in design.nets.items() if net not in design.power_nets and len(pins) > 1 for pin in pins}
@@ -709,40 +805,35 @@ def _emit_sheet(
     power_seen: set[tuple[str, float, float]] = set()
     power_lib = {"GND": "pcbai:GND", "+5V": "pcbai:+5V", "+3V3": "pcbai:+3V3"}
     flag_info = lib.get("pcbai:PWR_FLAG")
-    used_power_targets: dict[tuple[float, float], str] = {}
     sheet_blocks = {comp.block_id for comp in components}
 
     def next_power_ref(prefix: str) -> str:
         power_counter[0] += 1
         return f"#{prefix}{power_counter[0]:04d}"
 
-    def power_target(pp: PinPoint, net: str) -> tuple[float, float]:
-        desired_dy = 1 if net == "GND" else -1
-        if pp.dx != 0:
-            # Horizontal pins already leave the symbol sideways. Keep the
-            # power stub on the same row; moving positive rails up and GND
-            # down here swaps adjacent header rows and can tie the rails
-            # together.
-            x = pp.x + pp.dx * 2 * GRID
-            y = pp.y
-        elif pp.dy == desired_dy:
-            x = pp.x
-            y = pp.y + desired_dy * 3 * GRID
-        else:
-            # A rail attached to a pin pointing the opposite way (for example
-            # positive power on a bottom pin) turns sideways rather than back
-            # through the component.
-            x = pp.x + 2 * GRID
-            y = pp.y + pp.dy * 2 * GRID + desired_dy * GRID
-        # Never let two different rails share a power-symbol connection point.
-        # Deterministic salted nudges handle dense headers and passive rows.
-        salt = 0
-        while True:
-            candidate = (round(x + salt * GRID, 4), round(y, 4))
-            owner = used_power_targets.get(candidate)
-            if owner is None or owner == net:
-                return candidate
-            salt += 1
+    # External supply nets are often ordinary signal-named nets (for example a
+    # motor VM net from a screw terminal), not one of the global rail symbols.
+    # Mark those nets driven where they feed a power_in pin; otherwise KiCad
+    # correctly reports the IC supply pin as undriven.
+    flagged_external_nets: set[str] = set()
+    if flag_info is not None:
+        for net, net_pins in sorted(design.nets.items()):
+            if net in design.power_nets or net in flagged_external_nets or net not in label_stub_info:
+                continue
+            pin_types: list[str] = []
+            for ref, pin in net_pins:
+                placed_symbol = placed.get(ref)
+                if placed_symbol is None:
+                    continue
+                pin_types.extend(p.electrical for p in placed_symbol.info.pins if p.number == pin)
+            if "power_in" not in pin_types or "power_out" in pin_types:
+                continue
+            end, direction = label_stub_info[net]
+            flag_x = end[0] + direction[0] * 3 * GRID
+            flag_y = end[1] + direction[1] * 3 * GRID
+            wires.add_path([end, (flag_x, flag_y)])
+            power_items.append(_power_symbol("pcbai:PWR_FLAG", "PWR_FLAG", next_power_ref("FLG"), flag_x, flag_y, project, instance_path, flag_info))
+            flagged_external_nets.add(net)
 
     for net in sorted(design.power_nets):
         plib = power_lib.get(net)
@@ -752,14 +843,17 @@ def _emit_sheet(
         present_net_pins = [(ref, pin) for ref, pin in sorted(design.nets.get(net, [])) if (ref, pin) in pin_points]
         if not present_net_pins:
             continue
-        flag_pin = present_net_pins[0] if net not in driven and flag_owners.get(net) in sheet_blocks else None
+        ref_block = {comp.ref: comp.block_id for comp in components}
+        owner_block = flag_owners.get(net)
+        owner_pins = [pin for pin in present_net_pins if ref_block.get(pin[0]) == owner_block]
+        flag_pin = (owner_pins or present_net_pins)[0] if net not in driven and owner_block in sheet_blocks else None
         for ref, pin in present_net_pins:
             pp = pin_points.get((ref, pin))
             if pp is None:
                 continue
-            target = power_target(pp, net)
-            used_power_targets.setdefault(target, net)
-            _route_pin_to_point(wires, pp, target)
+            target = power_targets[(ref, pin, net)]
+            if target != pp.xy:
+                _route_pin_to_point(wires, pp, target)
             power_key = (net, target[0], target[1])
             if power_key in power_seen:
                 continue
@@ -770,13 +864,9 @@ def _emit_sheet(
             if pp is not None:
                 # PWR_FLAG is not itself a rail symbol; connect it explicitly
                 # to the rail with a short continuation of the pin stub.
-                target = power_target(pp, net)
-                if net == "GND":
-                    flag_x = target[0] + pp.dx * 3 * GRID if pp.dx else target[0]
-                    flag_y = target[1] if pp.dx else target[1] + 3 * GRID
-                else:
-                    flag_x = target[0]
-                    flag_y = target[1] - 3 * GRID
+                target = power_targets[(flag_pin[0], flag_pin[1], net)]
+                flag_x = target[0] + pp.dx * 3 * GRID
+                flag_y = target[1] + pp.dy * 3 * GRID
                 wires.add_path([target, (flag_x, flag_y)])
                 power_items.append(_power_symbol("pcbai:PWR_FLAG", "PWR_FLAG", next_power_ref("FLG"), flag_x, flag_y, project, instance_path, flag_info))
 

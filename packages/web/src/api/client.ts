@@ -105,6 +105,25 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ path, spec, intent }),
     }),
+  getSpecStarters: () =>
+    request<Array<{ id: string; title: string; description: string; spec: string; blocks: string[] }>>("/spec/starters"),
+  getSpecBlocks: () =>
+    request<Array<{ type: string; description: string; ports: string[]; params: Record<string, unknown>; parts: Array<Record<string, unknown>>; layout_hints: unknown[]; warnings: string[] }>>("/spec/blocks"),
+  getSpecPrompt: (intent: string) =>
+    request<{ prompt: string; llm_enabled: boolean }>("/spec/prompt", {
+      method: "POST",
+      body: JSON.stringify({ intent }),
+    }),
+  validateSpec: (spec: string) =>
+    request<{ valid: boolean; errors: string[]; summary: { board?: string; blocks: number; connections: number; rails: number } | null }>("/spec/validate", {
+      method: "POST",
+      body: JSON.stringify({ spec }),
+    }),
+  draftSpec: (intent: string) =>
+    request<{ spec: string; model: string; base_url: string }>("/spec/draft", {
+      method: "POST",
+      body: JSON.stringify({ intent }),
+    }),
   getProject: (name: string) =>
     request<Project>(`/projects/${encodeURIComponent(name)}`),
   getGraph: (name: string) =>
