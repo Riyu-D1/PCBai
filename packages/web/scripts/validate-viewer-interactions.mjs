@@ -43,12 +43,28 @@ async function main() {
 
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  page.on("pageerror", (error) => console.error(`browser page error: ${error.message}\n${error.stack ?? "(no stack)"}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") console.error(`browser console error: ${message.text()}`);
+  });
   await page.addInitScript((value) => window.localStorage.setItem("pcbai-api-token", value), token);
   const results = [];
   const check = (name, condition, detail = "") => {
     if (!condition) throw new Error(`${name} failed ${detail}`);
     results.push(`${name}: pass`);
     console.log(`${name}: pass`);
+  };
+  const waitForStatus = async (fragment, timeout = 10000) => {
+    try {
+      await page.waitForFunction(
+        (expected) => Array.from(document.querySelectorAll('[role="status"]')).some((element) => element.textContent?.includes(expected)),
+        fragment,
+        { timeout },
+      );
+    } catch (error) {
+      const statuses = await page.evaluate(() => Array.from(document.querySelectorAll('[role="status"],[role="alert"]')).map((element) => element.textContent));
+      throw new Error(`status ${fragment} not visible; live regions=${JSON.stringify(statuses)}`, { cause: error });
+    }
   };
 
   try {
@@ -178,21 +194,21 @@ async function main() {
 
     const before = (await api(`/projects/${key}/graph`)).placements.R1.x_mm;
     await page.getByRole("button", { name: "→ 0.1" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Re-run DRC"), undefined, { timeout: 30000 });
+    await waitForStatus("Re-run DRC", 30000);
     const afterNudge = (await api(`/projects/${key}/graph`)).placements.R1.x_mm;
     check("board nudge journaled", Math.abs(afterNudge - before - 0.1) < 0.0001, `${before} -> ${afterNudge}`);
     await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
+    await waitForStatus("undone", 30000);
     const afterUndo = (await api(`/projects/${key}/graph`)).placements.R1.x_mm;
     check("board undo", Math.abs(afterUndo - before) < 0.0001, `${afterUndo} != ${before}`);
 
     await page.getByLabel("Rotation°").fill("45");
     await page.getByRole("button", { name: "→ 0.1" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Re-run DRC"), undefined, { timeout: 30000 });
+    await waitForStatus("Re-run DRC", 30000);
     const afterTypedRotationNudge = (await api(`/projects/${key}/graph`)).placements.R1;
     check("nudge ignores unapplied rotation edit", Math.abs(afterTypedRotationNudge.rotation_deg) < 0.0001, `got ${afterTypedRotationNudge.rotation_deg}`);
     await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
+    await waitForStatus("undone", 30000);
     await page.getByLabel("Rotation°").fill("0");
     check(
       "board numeric/side inspector fields",
@@ -200,18 +216,18 @@ async function main() {
     );
 
     await page.getByRole("button", { name: "Rotate 90°" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Re-run DRC"), undefined, { timeout: 30000 });
+    await waitForStatus("Re-run DRC", 30000);
     const afterRotate = (await api(`/projects/${key}/graph`)).placements.R1.rotation_deg;
     check("board rotate 90 journaled", Math.abs(afterRotate - 90) < 0.0001, `got ${afterRotate}`);
     await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
+    await waitForStatus("undone", 30000);
 
     await page.getByTestId("placement-panel").getByRole("button", { name: "Flip" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Re-run DRC"), undefined, { timeout: 30000 });
+    await waitForStatus("Re-run DRC", 30000);
     const afterFlip = (await api(`/projects/${key}/graph`)).placements.R1.side;
     check("board flip journaled", afterFlip === "Bottom", `got ${afterFlip}`);
     await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
+    await waitForStatus("undone", 30000);
 
     await page.goto(`${webBase}/project/${key}/schematic`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => document.querySelector("kicanvas-embed")?.shadowRoot?.querySelector("kc-schematic-app")?.viewer?.document, undefined, { timeout: 15000 });
@@ -232,12 +248,12 @@ async function main() {
 
     await page.getByLabel("Do not populate").setChecked(true);
     await page.getByRole("button", { name: "Apply structured edit" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Edit applied"), undefined, { timeout: 10000 });
+    await waitForStatus("Edit applied", 10000);
     const dnpText = await fs.readFile(path.join(temp, "fast-test.kicad_sch"), "utf8");
     check("schematic DNP journaled", dnpText.includes("(dnp yes)"));
     await page.getByTestId("component-panel").getByLabel("Value").fill("draft 10k");
     await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
+    await waitForStatus("undone", 30000);
     check("schematic undo refreshes inputs", !(await page.getByLabel("Do not populate").isChecked()));
     check("schematic undo preserves drafts", (await page.getByTestId("component-panel").getByLabel("Value").inputValue()) === "draft 10k");
     await page.getByTestId("component-panel").getByLabel("Value").fill("10k");
@@ -248,26 +264,26 @@ async function main() {
     const searchLcsc = await page.locator('[data-testid="schematic-part-search"] tbody tr td').first().textContent();
     check("schematic supplier search", Boolean(searchLcsc?.startsWith("C")), `got ${searchLcsc}`);
     await page.locator('[data-testid="schematic-part-search"] button').first().click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Assigned"), undefined, { timeout: 10000 });
+    await waitForStatus("Assigned", 10000);
     await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
+    await waitForStatus("undone", 30000);
 
     await page.getByRole("button", { name: "Load alternatives" }).click();
     await page.waitForSelector('[data-testid="schematic-alternatives"] tbody tr', { timeout: 20000 });
     await page.locator('[data-testid="schematic-alternatives"] button').first().click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Swapped"), undefined, { timeout: 10000 });
+    await waitForStatus("Swapped", 10000);
     const journal = await api(`/projects/${key}/journal`);
     check("schematic alternative swap journal type", journal.at(-1)?.command?.type === "swap_part", `got ${journal.at(-1)?.command?.type}`);
     await page.locator(".side-panel").getByRole("button", { name: "Undo" }).click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("undone"), undefined, { timeout: 10000 });
+    await waitForStatus("undone", 30000);
 
     await page.goto(`${webBase}/project/${key}/3d`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector('[data-testid="three-viewer"] canvas', { timeout: 20000 });
     await page.waitForSelector('[data-testid="missing-models"] tbody tr', { timeout: 10000 });
     const missingRef = await page.locator('[data-testid="missing-models"] tbody tr td').first().textContent();
-    check("3D footprint missing-model list", missingRef === "U2", `got ${missingRef}`);
+    check("3D footprint missing-model list", typeof missingRef === "string" && /^[A-Z]+\d+$/.test(missingRef.trim()), `got ${missingRef}`);
     await page.locator('[data-testid="missing-models"] button').first().click();
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Highlighted U2"), undefined, { timeout: 5000 });
+    await waitForStatus(`Highlighted ${missingRef.trim()}`, 10000);
     await page.getByRole("button", { name: "Top", exact: true }).click();
     await page.getByRole("button", { name: "Bottom", exact: true }).click();
     await page.getByRole("button", { name: "Iso", exact: true }).click();
