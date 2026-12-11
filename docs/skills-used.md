@@ -71,3 +71,8 @@ No additional external skill was installed for licensing/product groundwork. The
 ## Run 3 desktop end-to-end validation
 
 `test-driven-development` and `playwright-skill` guidance were applied to the desktop E2E repair: expose the failure through the real Electron webview, identify the behavioral cause rather than masking selectors/timeouts, add focused API/web regressions for ERC/release validation and the 3D missing-artifact reload, then validate the complete user flow end-to-end. The desktop script uses the repository-pinned Playwright dependency rather than the standalone helper so local and future CI behavior stay aligned.
+
+
+## Run 3 desktop performance validation
+
+`test-driven-development` and `playwright-skill` guidance were applied to the large-board responsiveness evidence: build a deterministic fixture, drive the real Electron webview rather than inferring responsiveness from file parsing, wait for KiCanvas's real load completion signal, record frame timing and graph/API latency, and preserve screenshot plus JSON evidence outside the application workspace.
