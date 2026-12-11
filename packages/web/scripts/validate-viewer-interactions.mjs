@@ -63,6 +63,30 @@ async function main() {
       return { x: rect.left + screen.x, y: rect.top + screen.y, width: viewer.viewport.camera.bbox.w };
     });
     check("board object zoom", boardClick.width < 100, `camera width ${boardClick.width}`);
+
+    const viewerShot = page.locator('[data-testid="board-viewer"]');
+    const baselineCanvas = await viewerShot.screenshot();
+    await page.getByRole("button", { name: /^GND\s/ }).click();
+    await page.waitForTimeout(700);
+    const highlightedCanvas = await viewerShot.screenshot();
+    check("KiCad 10 net highlight", !highlightedCanvas.equals(baselineCanvas), "canvas pixels did not change");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+    const clearedCanvas = await viewerShot.screenshot();
+    check("net highlight clears", clearedCanvas.equals(baselineCanvas), "overlay remained after Escape");
+
+    await page.goto(`${webBase}/project/${key}/board?net=GND`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => document.querySelector("kicanvas-embed")?.shadowRoot?.querySelector("kc-board-app")?.viewer?.document, undefined, { timeout: 15000 });
+    await page.waitForFunction(() => !window.location.search.includes("net="), undefined, { timeout: 10000 });
+    await page.waitForTimeout(700);
+    const linkedHighlightCanvas = await viewerShot.screenshot();
+    check("query net link highlights", !linkedHighlightCanvas.equals(baselineCanvas), "canvas pixels did not change");
+    check("query net link is consumed", !page.url().includes("net=GND"), page.url());
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+    const linkedClearedCanvas = await viewerShot.screenshot();
+    check("query net highlight clears", linkedClearedCanvas.equals(baselineCanvas), "query-selected overlay remained after Escape");
+
     await page.mouse.click(boardClick.x, boardClick.y);
     await page.waitForTimeout(500);
     const boardSelected = await page.locator('[data-testid="placement-panel"] h3').textContent();
@@ -160,9 +184,9 @@ async function main() {
     check("3D footprint missing-model list", missingRef === "U2", `got ${missingRef}`);
     await page.locator('[data-testid="missing-models"] button').first().click();
     await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes("Highlighted U2"), undefined, { timeout: 5000 });
-    await page.getByRole("button", { name: "Top" }).click();
-    await page.getByRole("button", { name: "Bottom" }).click();
-    await page.getByRole("button", { name: "Iso" }).click();
+    await page.getByRole("button", { name: "Top", exact: true }).click();
+    await page.getByRole("button", { name: "Bottom", exact: true }).click();
+    await page.getByRole("button", { name: "Iso", exact: true }).click();
     check("3D highlight and presets", true);
     await page.screenshot({ path: path.join(temp, "viewer-validation.png"), fullPage: true });
 
