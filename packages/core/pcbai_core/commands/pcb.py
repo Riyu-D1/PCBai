@@ -963,10 +963,16 @@ class SyncPcbCommand(BaseCommand):
         project, _parsed, _root_node = _load_pcb(root)
         return {"pcb_bytes_b64": base64.b64encode(project.pcb_path.read_bytes()).decode("ascii")}
 
-    def _restore_inverse(self, root: Path) -> None:
+    def _restore_inverse(self, root: Path, require_unchanged: bool = False) -> None:
         if self.inverse is None or not isinstance(self.inverse.get("pcb_bytes_b64"), str):
             raise CommandError("sync command has no recorded PCB inverse")
         project, _parsed, _root_node = _load_pcb(root)
+        if require_unchanged:
+            post_hash = self.inverse.get("post_pcb_semantic_sha256")
+            if not isinstance(post_hash, str):
+                raise CommandError("sync inverse cannot verify the post-sync PCB state; refusing undo")
+            if _pcb_semantic_sha256(project.pcb_path) != post_hash:
+                raise CommandError("PCB changed since sync; refusing undo because byte-exact restoration would discard later unjournaled edits")
         project.pcb_path.write_bytes(base64.b64decode(str(self.inverse["pcb_bytes_b64"])))
 
     def apply(self, root: Path) -> None:
@@ -996,12 +1002,14 @@ class SyncPcbCommand(BaseCommand):
                         "skipped_no_footprint": result.skipped_no_footprint,
                     },
                 }
+            if self.inverse is not None:
+                self.inverse["post_pcb_semantic_sha256"] = _pcb_semantic_sha256(project.pcb_path)
         except BaseException:
             self._restore_inverse(root)
             raise
 
     def apply_inverse(self, root: Path) -> None:
-        self._restore_inverse(root)
+        self._restore_inverse(root, require_unchanged=True)
 
     @classmethod
     def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SyncPcbCommand:
