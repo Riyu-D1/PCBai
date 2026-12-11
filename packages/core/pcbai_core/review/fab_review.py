@@ -71,9 +71,10 @@ def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabR
     for sentence in sentences:
         matched_rules: set[str] = set()
         for pattern, severity, rule, action in _PATTERNS:
-            if rule in matched_rules or not pattern.search(sentence):
+            match = pattern.search(sentence)
+            if rule in matched_rules or match is None:
                 continue
-            refs = _extract_refs(sentence)
+            refs = _refs_near_match(sentence, match)
             findings.append(
                 FabReviewFinding(
                     ref=refs[0] if refs else None,
@@ -164,11 +165,41 @@ def write_draft_reply(findings: list[FabReviewFinding], output: str | Path) -> P
     return out
 
 
+def _extract_ref_spans(sentence: str) -> list[tuple[int, int, str]]:
+    return [
+        (match.start(), match.end(), match.group(1).upper())
+        for match in re.finditer(r"\b([RUCLDJQTPF]\d+[A-Z]?)\b", sentence, re.I)
+    ]
+
+
 def _extract_refs(sentence: str) -> list[str]:
     refs: list[str] = []
-    for match in re.finditer(r"\b([RUCLDJQTPF]\d+[A-Z]?)\b", sentence, re.I):
-        ref = match.group(1).upper()
+    for _start, _end, ref in _extract_ref_spans(sentence):
         if ref not in refs:
+            refs.append(ref)
+    return refs
+
+
+def _refs_near_match(sentence: str, match: re.Match[str]) -> list[str]:
+    spans = _extract_ref_spans(sentence)
+    if len(spans) <= 1:
+        return [ref for _start, _end, ref in spans]
+
+    match_start, match_end = match.span()
+    distances: list[tuple[int, str]] = []
+    for start, end, ref in spans:
+        if start < match_end and match_start < end:
+            distance = 0
+        else:
+            distance = min(abs(start - match_end), abs(match_start - end))
+        distances.append((distance, ref))
+    nearest = min(distance for distance, _ref in distances)
+    # Keep adjacent multi-ref features such as "clearance between R1 and R2"
+    # together while excluding a later independent issue in the same sentence.
+    threshold = nearest + 12
+    refs: list[str] = []
+    for distance, ref in distances:
+        if distance <= threshold and ref not in refs:
             refs.append(ref)
     return refs
 
