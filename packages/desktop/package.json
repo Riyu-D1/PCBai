@@ -6,8 +6,8 @@
   "main": "main.cjs",
   "license": "MIT",
   "scripts": {
-    "start": "electron .",
-    "prepare": "node scripts/prepare-renderer.mjs",
+    "start": "node scripts/prepare-renderer.mjs && electron .",
+    "stage": "node scripts/prepare-renderer.mjs",
     "dist": "node scripts/prepare-renderer.mjs && electron-builder --publish never",
     "smoke": "node scripts/smoke-main.mjs"
   },
