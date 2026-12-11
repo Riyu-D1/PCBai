@@ -690,6 +690,14 @@ def test_affected_component_list_after_comma_is_preserved():
     assert trace.refs == ["U1", "U2"]
 
 
+def test_affected_by_other_defect_refs_stay_with_that_defect():
+    findings = parse_fab_review("Trace width is too small, U1 is affected by excessive solder mask expansion.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    soldermask = next(finding for finding in findings if finding.rule == "soldermask")
+    assert trace.refs == []
+    assert soldermask.refs == ["U1"]
+
+
 def test_distinct_unreferenced_trace_width_sentences_are_not_merged():
     findings = parse_fab_review(
         "Trace width is below the minimum. Trace width at the inner layer is also below the minimum."

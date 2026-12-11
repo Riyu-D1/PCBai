@@ -338,6 +338,20 @@ def _extract_refs(sentence: str) -> list[str]:
     return refs
 
 
+def _affected_by_refs(sentence: str, group_start: int) -> list[str]:
+    prefix = sentence[:group_start]
+    ref = r"[RUCLDJQTPF]\d+[A-Z]?"
+    match = re.search(
+        rf"(({ref})(?:(?:\s*,\s*|\s+and\s+){ref})*)\s+"
+        r"(?:is|are|was|were)\s+affected\s+by\s+(?:[a-z-]+\s+){0,3}$",
+        prefix,
+        re.I,
+    )
+    if not match:
+        return []
+    return _extract_refs(match.group(1))
+
+
 def _refs_in_group_clause(sentence: str, left: int, right: int, group_start: int, group_end: int) -> list[str]:
     clause_left = 0
     clause_right = len(sentence)
@@ -346,7 +360,7 @@ def _refs_in_group_clause(sentence: str, left: int, right: int, group_start: int
             continue
         if separator.group() == "," and re.match(
             r"\s*[RUCLDJQTPF]\d+[A-Z]?(?:(?:\s*,\s*|\s+and\s+)[RUCLDJQTPF]\d+[A-Z]?)*"
-            r"\s+(?:is|are|was|were)\s+(?:the\s+)?(?:parts?\s+)?affected\b",
+            r"\s+(?:is|are|was|were)\s+(?:the\s+)?(?:parts?\s+)?affected\b(?!\s+by\b)",
             sentence[separator.end() :],
             re.I,
         ):
@@ -362,7 +376,11 @@ def _refs_in_group_clause(sentence: str, left: int, right: int, group_start: int
         elif separator.start() >= group_end:
             clause_right = separator.start()
             break
-    return _refs_in_range(sentence, max(left, clause_left), min(right, clause_right))
+    refs = _refs_in_range(sentence, max(left, clause_left), min(right, clause_right))
+    for ref in _affected_by_refs(sentence, group_start):
+        if ref not in refs:
+            refs.append(ref)
+    return refs
 
 
 def _refs_in_range(sentence: str, left: int, right: int) -> list[str]:
