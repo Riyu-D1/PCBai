@@ -9,11 +9,14 @@ Upstream expects legacy numeric board nets. KiCad 10 writes direct string refere
 - parses numeric or string `net` scalars on segments, vias, and zones;
 - parses `(net "NAME")` pad expressions into a net object with `name` while retaining legacy `(net 3 "NAME")` parsing;
 - matches highlight filters against either net numbers or net names;
+- resolves string highlight filters through the legacy numbered board net table when one exists;
 - returns direct string nets from `netname` accessors;
 - treats numeric net zero as a real filter;
-- treats `highlight_net(null)` as an explicit overlay clear.
+- treats `highlight_net(null)` as an explicit overlay clear;
+- keeps the active net highlight across layer repaints such as board flipping;
+- emits `kicanvas:select` when a user click chooses a copper net object, so the host application can synchronize its inspector.
 
-React is responsible for coordinating footprint selection and net highlighting because upstream KiCanvas uses one overlay layer for both.
+React is responsible for coordinating footprint selection and net highlighting because upstream KiCanvas uses one overlay layer for both. The viewer patch only preserves and reports the net state; it does not decide PCBai's workspace selection model.
 
 ## WebGL overlay color inversion
 

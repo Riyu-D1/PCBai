@@ -70,6 +70,67 @@ async function main() {
     await page.waitForTimeout(700);
     const highlightedCanvas = await viewerShot.screenshot();
     check("KiCad 10 net highlight", !highlightedCanvas.equals(baselineCanvas), "canvas pixels did not change");
+
+    await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      viewer.flip_view();
+    });
+    await page.waitForTimeout(700);
+    await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      viewer.flip_view();
+    });
+    await page.waitForTimeout(700);
+    const flipRoundTripCanvas = await viewerShot.screenshot();
+    check("net highlight survives board flips", flipRoundTripCanvas.equals(highlightedCanvas), "overlay disappeared after flip round trip");
+
+    const clickedNet = await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      const item = Array.from(viewer.board.items()).find((candidate) => candidate.netname && candidate.netname !== "GND" && candidate.start && candidate.end);
+      viewer.handleItemClick(item);
+      return item.netname;
+    });
+    await page.waitForTimeout(700);
+    const clickedNetText = await page.locator('[data-testid="net-find-result"] strong').textContent();
+    check("copper click synchronizes net inspector", clickedNetText === `Net ${clickedNet}`, `got ${clickedNetText}, expected Net ${clickedNet}`);
+
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+    const traceClearedCanvas = await viewerShot.screenshot();
+    check("copper click net clears", traceClearedCanvas.equals(baselineCanvas), "trace overlay remained after Escape");
+
+    const legacyNumberedItems = await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      let count = 0;
+      const mutate = (item) => {
+        if (item.net === "GND") {
+          item.net = 1;
+          count += 1;
+        } else if (item.net?.name === "GND") {
+          item.net = { number: 1, name: "GND" };
+          count += 1;
+        }
+        if (typeof item.items === "function") {
+          for (const child of item.items()) mutate(child);
+        }
+      };
+      for (const item of viewer.board.items()) mutate(item);
+      viewer.board.nets = [{ number: 1, name: "GND" }];
+      return count;
+    });
+    check("legacy fixture has numbered GND copper", legacyNumberedItems > 0, `got ${legacyNumberedItems}`);
+    await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      viewer.highlight_net("GND");
+    });
+    await page.waitForTimeout(700);
+    const legacyHighlightedCanvas = await viewerShot.screenshot();
+    check("legacy net name resolves numbered copper", legacyHighlightedCanvas.equals(highlightedCanvas), "numbered copper did not repaint like the KiCad 10 net");
+
+    await page.evaluate(() => {
+      const viewer = document.querySelector("kicanvas-embed").shadowRoot.querySelector("kc-board-app").viewer;
+      viewer.highlight_net(null);
+    });
     await page.keyboard.press("Escape");
     await page.waitForTimeout(700);
     const clearedCanvas = await viewerShot.screenshot();
