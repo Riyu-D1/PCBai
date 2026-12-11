@@ -175,7 +175,7 @@ def _is_non_minimum_width_requirement(sentence: str, start: int, end: int) -> bo
 def _issue_segment(sentence: str, start: int, end: int) -> str:
     left = 0
     right = len(sentence)
-    for separator in re.finditer(r"[.!?;:,]|\s+(?:and|or)\s+", sentence, re.I):
+    for separator in re.finditer(r"[.!?;:,](?=\s|$)|\s+(?:and|or)\s+", sentence, re.I):
         if separator.end() <= start:
             left = separator.end()
         elif separator.start() >= end:
@@ -373,7 +373,7 @@ def _refs_in_group_clause(sentence: str, left: int, right: int, group_start: int
         )
         backward_reference = re.match(
             rf"\s*{_REF_LIST}"
-            r"\s+(?:is|are|was|were)\s+(?:the\s+)?(?:parts?\s+)?affected\s+by\s+(?:this|that|the)\s+(?:issue|defect|problem)\b(?=\s*[.!?;:,]?\s*$)",
+            r"\s+(?:is|are|was|were)\s+(?:the\s+)?(?:parts?\s+)?affected\s+by\s+(?:this|that|the)\s+(?:issue|defect|problem)\b(?=\s*(?:[.!?;:,]|$))",
             after_separator,
             re.I,
         )

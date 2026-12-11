@@ -733,6 +733,18 @@ def test_testpoint_does_not_cross_into_following_defect_clause():
     assert annular.refs == ["U1"]
 
 
+def test_decimal_width_measurement_keeps_following_reference_in_scope():
+    findings = parse_fab_review("Minimum trace width is 0.08 mm at U1.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    assert trace.refs == ["U1"]
+
+
+def test_backward_reference_survives_a_following_semicolon_clause():
+    findings = parse_fab_review("Clearance is too small, U1 is affected by this issue; solder mask expansion is unacceptable.")
+    clearance = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    assert clearance.refs == ["U1"]
+
+
 def test_distinct_unreferenced_trace_width_sentences_are_not_merged():
     findings = parse_fab_review(
         "Trace width is below the minimum. Trace width at the inner layer is also below the minimum."
