@@ -865,6 +865,25 @@ def route(path: Path = PathArg, router: str = typer.Option("auto"), json_output:
 
 
 @app.command()
+def sync(path: Path = PathArg, route: bool = typer.Option(True, "--route/--no-route"), router: str = typer.Option("auto"), json_output: bool = JsonOpt) -> None:
+    """Synchronize schematic connectivity into the PCB and optionally reroute it."""
+
+    def work() -> dict[str, Any]:
+        from pcbai_core.commands.pcb import SyncPcbCommand
+
+        project = open_project(path)
+        command = SyncPcbCommand(route=route, router=router)
+        entry = apply_command(project.sch_path, command, actor="human:cli")
+        result = dict(command.result or {})
+        journal_entry = entry.model_dump(mode="json")
+        journal_entry["command"].pop("inverse", None)
+        result["journal_entry"] = journal_entry
+        return result
+
+    run_surface(work, json_output)
+
+
+@app.command()
 def pinmap(path: Path = PathArg, mcu_ref: str | None = typer.Option(None, "--mcu-ref"), output_dir: Path | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
     """Write pinmap.json, pins.h, and BOARD.md from the design graph."""
 

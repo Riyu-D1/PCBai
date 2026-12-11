@@ -19,7 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 from pcbai_core.commands.base import COMMAND_TYPES
 from pcbai_core.commands.journal import JournalError, apply_command, read_journal, undo_last
-from pcbai_core.commands.pcb import RefillZonesCommand
+from pcbai_core.commands.pcb import RefillZonesCommand, SyncPcbCommand
 from pcbai_core.fab.export import export_fabrication_files
 from pcbai_core.fab.gate import apply_signoff, validate_signoff
 from pcbai_core.fab.gate import run_gate as core_run_gate
@@ -562,6 +562,24 @@ def create_server() -> MCPServer:
             project = state.require_project()
             entry = apply_command(project.sch_path, RefillZonesCommand(), actor=actor)
             return {"entry": entry}
+
+        return capture(run)
+
+    @server.tool(name="pcb_sync", structured_output=True)
+    def pcb_sync(route: bool = True, router: str = "auto", actor: str = "agent:mcp") -> ToolResponse:
+        """Synchronize schematic connectivity into the PCB, insert missing footprints, and optionally reroute."""
+
+        def run() -> dict[str, Any]:
+            if router not in {"auto", "tscircuit", "freerouting"}:
+                raise ToolFailure("invalid_arguments", "router must be auto, tscircuit, or freerouting")
+            project = state.require_project()
+            command = SyncPcbCommand(route=route, router=router)
+            entry = apply_command(project.sch_path, command, actor=actor)
+            result = dict(command.result or {})
+            journal_entry = entry.model_dump(mode="json")
+            journal_entry["command"].pop("inverse", None)
+            result["journal_entry"] = journal_entry
+            return result
 
         return capture(run)
 

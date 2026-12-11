@@ -25,6 +25,7 @@ EXPECTED_TOOLS = {
     "drc_run",
     "commands_apply",
     "refill_zones",
+    "pcb_sync",
     "journal_read",
     "undo",
     "parts_search",
@@ -571,3 +572,18 @@ def test_journal_read_returns_project_journal_without_mutating(mcp_project_dir: 
     invalid = call(server, "journal_read", {"limit": 0})
     assert invalid["ok"] is False
     assert invalid["error"]["code"] == "invalid_arguments"
+
+
+def test_pcb_sync_tool_journals_sync_command(mcp_project_dir: Path, monkeypatch) -> None:
+    import pcbai_core.pcb_sync as pcb_sync
+
+    monkeypatch.setattr(pcb_sync, "schematic_netlist_pinsets", lambda _path: {"GND": {("R1", "1"), ("C1", "1")}})
+    server = create_server()
+    open_project(server, mcp_project_dir)
+
+    result = call(server, "pcb_sync", {"route": False, "actor": "agent:test"})
+
+    assert result["ok"] is True, result
+    assert result["data"]["journal_entry"]["command"]["type"] == "sync_pcb"
+    entries = call(server, "journal_read", {"limit": 1})["data"]["entries"]
+    assert entries[0]["command"]["type"] == "sync_pcb"

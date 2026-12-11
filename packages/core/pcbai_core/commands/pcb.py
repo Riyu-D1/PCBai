@@ -939,3 +939,72 @@ class AddViaCommand(BaseCommand):
         )
         cmd.inverse = inverse
         return cmd
+
+
+class SyncPcbCommand(BaseCommand):
+    """Synchronize schematic connectivity into the PCB, optionally rerouting it.
+
+    The full pre-sync PCB is stored because this command can insert footprints,
+    rewrite pad nets, replace copper, and refill zones in one operation.
+    """
+
+    type = "sync_pcb"
+
+    def __init__(self, route: bool = True, router: str = "auto") -> None:
+        super().__init__()
+        self.route = route
+        self.router = router
+        self.result: dict[str, Any] | None = None
+
+    def params(self) -> dict[str, Any]:
+        return {"route": self.route, "router": self.router}
+
+    def compute_inverse(self, root: Path) -> dict[str, Any]:
+        project, _parsed, _root_node = _load_pcb(root)
+        return {"pcb_bytes_b64": base64.b64encode(project.pcb_path.read_bytes()).decode("ascii")}
+
+    def _restore_inverse(self, root: Path) -> None:
+        if self.inverse is None or not isinstance(self.inverse.get("pcb_bytes_b64"), str):
+            raise CommandError("sync command has no recorded PCB inverse")
+        project, _parsed, _root_node = _load_pcb(root)
+        project.pcb_path.write_bytes(base64.b64decode(str(self.inverse["pcb_bytes_b64"])))
+
+    def apply(self, root: Path) -> None:
+        if self.router not in {"auto", "tscircuit", "freerouting"}:
+            raise CommandError("router must be auto, tscircuit, or freerouting")
+        if self.inverse is None:
+            self.inverse = self.compute_inverse(root)
+        project, _parsed, _root_node = _load_pcb(root)
+        try:
+            if self.route:
+                from ..pcb_sync import route_synchronized_project
+
+                self.result = route_synchronized_project(project, router=self.router)
+            else:
+                from ..pcb_sync import sync_project_pcb
+
+                result = sync_project_pcb(project)
+                self.result = {
+                    "ok": True,
+                    "sync": {
+                        "inserted": result.inserted,
+                        "replaced": result.replaced,
+                        "updated_pads": result.updated_pads,
+                        "updated_properties": result.updated_properties,
+                        "assigned_pads": result.assigned_pads,
+                        "renamed_nets": result.renamed_nets,
+                        "skipped_no_footprint": result.skipped_no_footprint,
+                    },
+                }
+        except BaseException:
+            self._restore_inverse(root)
+            raise
+
+    def apply_inverse(self, root: Path) -> None:
+        self._restore_inverse(root)
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any], inverse: dict[str, Any] | None) -> SyncPcbCommand:
+        cmd = cls(route=bool(params.get("route", True)), router=str(params.get("router", "auto")))
+        cmd.inverse = inverse
+        return cmd

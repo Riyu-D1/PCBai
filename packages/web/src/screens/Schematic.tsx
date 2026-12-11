@@ -113,11 +113,25 @@ export default function Schematic() {
     setError(null);
     setNotice(null);
     try {
-      await api.applyCommands(project, commands, "human");
+      const response = await api.applyCommands(project, commands, "human");
       setNotice(success);
       setReload((x) => x + 1);
+      return response;
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "edit failed");
+    }
+  }
+
+
+  async function syncPcb() {
+    if (!window.confirm("Sync PCB replaces existing segments and vias with a fresh whole-board autoroute. Continue?")) return;
+    const response = await applyCommands(
+      [{ type: "sync_pcb", params: { route: true, router: "auto" } }],
+      "Schematic connectivity synchronized into the PCB; routing result is in the journal.",
+    );
+    const result = response?.results?.[0];
+    if (result?.ok === false) {
+      setNotice(`PCB synchronized, but autorouting is incomplete: ${Array.isArray(result.unrouted_nets) ? result.unrouted_nets.join(", ") : "router failure"}. Existing copper was not stripped.`);
     }
   }
 
@@ -223,9 +237,17 @@ export default function Schematic() {
     setAdding(true);
     try {
       await applyCommands(
-        [{ type: "add_component", params: { ref, lib_id: row.lib_id, value: row.value, footprint: row.footprint.includes(":") ? row.footprint : `pcbai:${row.footprint}`, lcsc: row.lcsc, dnp: row.dnp, x: 120, y: 120, fields: row.lcsc && row.mpn ? { MPN: row.mpn } : {} } }],
-        `${ref} inserted as an unconnected schematic symbol. Finish wiring/labels in KiCad; PCBai will reload the file change.`,
-      );
+        [
+          { type: "add_component", params: { ref, lib_id: row.lib_id, value: row.value, footprint: row.footprint.includes(":") ? row.footprint : `pcbai:${row.footprint}`, lcsc: row.lcsc, dnp: row.dnp, x: 120, y: 120, fields: row.lcsc && row.mpn ? { MPN: row.mpn } : {} } },
+          { type: "sync_pcb", params: { route: true, router: "auto" } },
+        ],
+        `${ref} inserted, placed on the PCB, and synchronized. Finish wiring/labels in KiCad, then rerun PCB sync to reroute.`,
+      ).then((response) => {
+        const result = response?.results?.[1];
+        if (result?.ok === false) {
+          setNotice(`${ref} inserted and placed, but autorouting is incomplete: ${Array.isArray(result.unrouted_nets) ? result.unrouted_nets.join(", ") : "router failure"}. Existing copper was not stripped.`);
+        }
+      });
       selectComponent(ref);
     } finally {
       setAdding(false);
@@ -240,7 +262,10 @@ export default function Schematic() {
     setNotice(null);
     try {
       const result = await api.addLcscComponent(project, { ref: importRef.trim(), lcsc: importLcsc.trim(), value: importValue.trim() || undefined, x: 140, y: 120 });
-      setNotice(`${result.ref} imported from ${result.lcsc} and inserted unconnected. Finish wiring/labels in KiCad; PCBai will reload the file change.`);
+      const routingIncomplete = result.router?.ok === false;
+      setNotice(routingIncomplete
+        ? `${result.ref} imported from ${result.lcsc} and placed, but autorouting is incomplete: ${Array.isArray(result.router?.unrouted_nets) ? result.router.unrouted_nets.join(", ") : "router failure"}. Existing copper was not stripped.`
+        : `${result.ref} imported from ${result.lcsc}, placed on the PCB, and synchronized. Finish wiring/labels in KiCad, then rerun PCB sync to reroute.`);
       setReload((value) => value + 1);
       selectComponent(result.ref);
     } catch (exc) {
@@ -320,7 +345,7 @@ export default function Schematic() {
                   <OpenInKiCad kind="schematic" />
                   <details className="card card-compact">
                     <summary><strong>Add component</strong></summary>
-                    <p className="muted">Insertion is schematic-only and unconnected. Wire/label edits are intentionally done in KiCad; file-watch reloads them here.</p>
+                    <p className="muted">Insertion places the footprint on the PCB, synchronizes pad nets, and replaces existing copper with a fresh whole-board autoroute. Wire/label edits are intentionally done in KiCad; rerun PCB sync after those edits to reroute.</p>
                     <label>From tested block library parts</label>
                     <div className="button-row">
                       <select aria-label="Library component" value={addChoice} onChange={(event) => {
@@ -348,7 +373,10 @@ export default function Schematic() {
                   </details>
                   <div className="section-header">
                     <h2>Components</h2>
-                    <button type="button" onClick={undoEdit}>Undo</button>
+                    <div className="button-row">
+                      <button type="button" onClick={syncPcb}>Sync PCB</button>
+                      <button type="button" onClick={undoEdit}>Undo</button>
+                    </div>
                   </div>
                   {components.length === 0 ? (
                     <EmptyState title="No schematic components" hint="This KiCad schematic has no parsed symbol instances yet." />
