@@ -1,12 +1,22 @@
 # PCBai progress
 
-Last updated: 2026-12-10 23:40 UTC
+Last updated: 2026-12-11 01:15 UTC
 
 Legend:
 
 - `[x]` means the stated implementation/evidence exists in the current stacked working tree and was verified by the command or artifact named in the entry. It never means hardware-proven, fab-accepted, or merged into `main`.
 - `[~]` means partial: detection-only, unit/fixture-only, narrower than the requirement, blocked on a documented external decision, or otherwise not safe to treat as complete.
 - `[ ]` means not done.
+
+## Run 3 consolidation
+
+- [x] Run-2 PRs #3 through #20 were merged into `main` in order on 2026-12-11 after explicit owner instruction in the run-3 brief. Final `main` SHA: `28c6cba7996761bb67bc9ade6e36b3fab8bccb54`. `git diff origin/main origin/devin/run2-f1-docs-dod` was empty before the superseded branches were deleted, so `main` matched the run-2 tip tree exactly. Open PR count after consolidation: 0.
+- [x] Superseded run-1/run-2 remote branches were deleted after checking that their content was merged or exactly represented by squash commits. `git ls-remote --heads origin 'devin/run2-*'` returned 0 branches.
+- [x] Secret scan before the public-visibility attempt: `/tmp/gitleaks git --log-opts='--all' --report-path /tmp/pcbai-gitleaks.json --report-format json .` scanned **669 commits / 52.08 MB** and reported **no leaks found**; report finding count was 0.
+- [x] Parts-data redistribution check: `git log --all --name-only -- '*.db' '*.sqlite' '*.sqlite3'` returned no committed database files. The 834k-row supplier snapshot is downloaded at runtime into the user cache and is not in git. Small fixture SQL files remain test-only. Snapshot/upstream licence handling is documented in `docs/licenses.md`; no data removal or history scrub was needed from the evidence available here.
+- [x] Post-consolidation local validation on `main` (`28c6cba`): `PYTHONPATH=packages/core:packages/cli:packages/api:packages/mcp python3 -m pytest -q` → **549 passed, 1 skipped, 2 warnings** in 193.54 s; `cd packages/web && pnpm test` → **22 passed**; `pnpm lint` → passed; `pnpm build` → passed with the existing Vite chunk-size warning.
+- [ ] Public visibility is not yet done. The exact command `gh repo edit Riyu-D1/PCBai --visibility public --accept-visibility-change-consequences` failed with `HTTP 403: Resource not accessible by integration`; the browser is not signed into Riyu's GitHub account, and no user GitHub credential is available to this session. This requires Riyu to flip repository visibility or provide a suitable credential. Until then the repository remains private and hosted Actions usage constraints may still apply.
+- [ ] Hosted GitHub Actions green is still not established on final consolidated `main`. Before consolidation, repeated upper-stack jobs failed before checkout/runner allocation with GitHub's billing/spending-limit message. Do not treat those infrastructure failures as passing CI.
 
 ## Run 2 baseline
 
