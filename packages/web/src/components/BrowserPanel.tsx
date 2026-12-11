@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { Project } from "../api/types";
 import { Async } from "./states";
 import { useWorkspaceSelection } from "../workspaceSelection";
+import { useProjectEvents } from "../useProjectEvents";
 
 function basename(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
@@ -10,6 +11,7 @@ function basename(path: string): string {
 
 export default function BrowserPanel({ projectKey, project }: { projectKey: string; project: Project | null }) {
   const location = useLocation();
+  const eventVersion = useProjectEvents(projectKey);
   const { selection, selectComponent, selectNet } = useWorkspaceSelection();
   const workspace = location.pathname.split("/")[3] || "overview";
   return (
@@ -24,7 +26,7 @@ export default function BrowserPanel({ projectKey, project }: { projectKey: stri
           </div>
         ) : <p className="small-muted">Loading project…</p>}
       </section>
-      <Async load={() => Promise.all([api.getGraph(projectKey), api.getValidation(projectKey).catch(() => null)])} deps={[projectKey]}>
+      <Async load={() => Promise.all([api.getGraph(projectKey), api.getValidation(projectKey).catch(() => null)])} deps={[projectKey, eventVersion]}>
         {([graph, validation]) => {
           const components = Object.values(graph.components).sort((a, b) => a.ref.localeCompare(b.ref, undefined, { numeric: true }));
           const nets = Object.values(graph.nets).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
