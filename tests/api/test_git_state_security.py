@@ -30,6 +30,7 @@ def test_watch_signature_tracks_gate_and_kicad_reports(tmp_path: Path) -> None:
     project = tmp_path / "demo"
     project.mkdir()
     p = SimpleNamespace(
+        name="demo",
         path=project,
         sch_path=project / "demo.kicad_sch",
         pcb_path=project / "demo.kicad_pcb",

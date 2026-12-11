@@ -98,6 +98,19 @@ def respond(fn: Callable[[], Any]) -> JSONResponse:
         return JSONResponse(err(code, str(exc), {"type": exc.__class__.__name__}), status_code=status)
 
 
+class ProjectSelectionError(ValueError):
+    pass
+
+
+class AmbiguousProjectError(ProjectSelectionError):
+    pass
+
+
+@app.exception_handler(ProjectSelectionError)
+async def project_selection_handler(_request: Request, exc: ProjectSelectionError) -> JSONResponse:
+    return JSONResponse(err("bad_request", str(exc)), status_code=400)
+
+
 def project(path: str | Path) -> Project:
     return open_project(Path(path).expanduser())
 
@@ -230,15 +243,33 @@ def list_registered_projects() -> list[dict[str, Any]]:
     return payloads
 
 
-def project_from_key(key: str) -> Project:
-    first_error: ProjectError | None = None
+def project_from_key(key: str, *, require_id: bool = False) -> Project:
+    id_matches = []
+    path_matches = []
+    name_matches = []
     for entry in load_registry():
-        if key in {entry.get("id"), entry.get("name"), entry.get("path")}:
-            try:
-                return project(str(entry.get("open_path") or entry["path"]))
-            except ProjectError as exc:
-                if first_error is None:
-                    first_error = exc
+        if key == entry.get("id"):
+            id_matches.append(entry)
+        elif key == entry.get("path"):
+            path_matches.append(entry)
+        elif key == entry.get("name"):
+            name_matches.append(entry)
+    if require_id and not id_matches:
+        raise ProjectSelectionError(f"project mutations require the unique project id, not a display name or path: {key}")
+    matches = id_matches or ([] if require_id else (path_matches or name_matches))
+    first_error: ProjectError | None = None
+    resolved = []
+    for entry in matches:
+        try:
+            resolved.append((entry, project(str(entry.get("open_path") or entry["path"]))))
+        except ProjectError as exc:
+            if first_error is None:
+                first_error = exc
+    ids = {entry.get("id") for entry, _project in resolved}
+    if len(ids) > 1:
+        raise AmbiguousProjectError(f"project key is ambiguous; use the unique project id instead of the display name: {key}")
+    if resolved:
+        return resolved[-1][1]
     candidate = Path(key).expanduser()
     if candidate.exists():
         return project(candidate)
@@ -608,7 +639,7 @@ def create_project_from_spec(payload: dict[str, Any] = Body(...)) -> JSONRespons
 
 @app.get("/projects/{key}")
 def get_registered_project(key: str) -> JSONResponse:
-    return respond(lambda: project_payload(str(project_from_key(key).path)))
+    return respond(lambda: project_payload(str(project_from_key(key).sch_path)))
 
 
 @app.get("/projects/{key}/graph")
@@ -618,7 +649,7 @@ def get_registered_graph(key: str) -> JSONResponse:
 
 @app.post("/projects/{key}/drc")
 def run_registered_drc(key: str) -> JSONResponse:
-    selected = project_from_key(key)
+    selected = project_from_key(key, require_id=True)
     return kicad_report(str(selected.sch_path), "drc", report_name=f"drc-{selected.name}.json")
 
 
@@ -873,7 +904,7 @@ def add_component_from_lcsc(key: str, payload: dict[str, Any] = Body(...)) -> JS
         from pcbai_core.commands import AddComponentCommand, ImportLcscLibraryCommand, apply_command
         from pcbai_core.library.lcsc import _symbol_names
 
-        p = project_from_key(key)
+        p = project_from_key(key, require_id=True)
         require_unambiguous_command_target(p)
         ref = str(payload.get("ref") or "").strip().upper()
         lcsc = str(payload.get("lcsc") or "").strip().upper()
@@ -969,7 +1000,8 @@ def run_registered_gate(key: str, payload: dict[str, Any] = Body(default={})) ->
         if margin < 0:
             raise ValueError("margin must not be negative")
         download_parts = bool(payload.get("download_parts", True))
-        project = project_from_key(key)
+        project = project_from_key(key, require_id=True)
+        require_unambiguous_command_target(project)
         provider = gate_parts_provider(project, auto_download_snapshot=download_parts)
         return run_gate(project, boards=boards, margin=margin, provider=provider, auto_download_snapshot=download_parts, write_artifacts=True)
 
@@ -1319,7 +1351,7 @@ def apply_registered_commands(key: str, payload: dict[str, Any] = Body(...)) -> 
     def work() -> dict[str, Any]:
         from pcbai_core.commands import apply_command
 
-        p = project_from_key(key)
+        p = project_from_key(key, require_id=True)
         require_unambiguous_command_target(p)
         raw_commands = payload.get("commands")
         if not isinstance(raw_commands, list) or not raw_commands:
@@ -1343,7 +1375,7 @@ def undo_registered_project(key: str, payload: dict[str, Any] = Body(default={})
     def work() -> dict[str, Any]:
         from pcbai_core.commands import undo_last
 
-        p = project_from_key(key)
+        p = project_from_key(key, require_id=True)
         require_unambiguous_command_target(p)
         actor = str(payload.get("actor") or "human")
         count = int(payload.get("n", 1))
@@ -1412,7 +1444,8 @@ def sign_registered_gate(key: str, payload: dict[str, Any] = Body(...)) -> JSONR
         actor = str(payload.get("actor", "human"))
         if actor != "human" or not name:
             raise ValueError("gate signoff requires actor='human' and a non-empty human name")
-        p = project_from_key(key)
+        p = project_from_key(key, require_id=True)
+        require_unambiguous_command_target(p)
         report_path = _gate_report_path(p)
         if not report_path.exists():
             raise FileNotFoundError("no gate report exists; run the order gate first")
@@ -1465,7 +1498,8 @@ def save_visual_check(key: str, payload: dict[str, Any] = Body(...)) -> JSONResp
             raise ValueError("ref is required")
         if status not in {"looks_right", "looks_wrong", "unchecked"}:
             raise ValueError("status must be looks_right, looks_wrong, or unchecked")
-        p = project_from_key(key)
+        p = project_from_key(key, require_id=True)
+        require_unambiguous_command_target(p)
         data = read_pcbai_yaml(p.path)
         gate = dict(data.get("gate") or {})
         checks = dict(gate.get("visual_checks") or {})
@@ -1539,7 +1573,8 @@ def get_registered_board_glb(key: str) -> Any:
 @app.post("/projects/{key}/3d-model/export")
 def export_registered_board_glb(key: str) -> JSONResponse:
     def work() -> dict[str, Any]:
-        p = project_from_key(key)
+        p = project_from_key(key, require_id=True)
+        require_unambiguous_command_target(p)
         target = p.path / "build" / "pcbai" / "board.glb"
         target.parent.mkdir(parents=True, exist_ok=True)
         proc = KiCadCli.discover().export_glb(p.pcb_path, target)

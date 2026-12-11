@@ -88,6 +88,7 @@ jobs:
         shell: bash
         run: |
           if [ -f packages/web/package.json ]; then
+            pnpm --filter @pcbai/web lint
             pnpm --filter @pcbai/web test
             pnpm --filter @pcbai/web build
           else

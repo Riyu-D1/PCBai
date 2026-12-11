@@ -23,6 +23,19 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Verify KiCad executable
         run: |
           kicad-cli version
@@ -34,6 +47,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e packages/core -e packages/cli
+          python -m pip install pytest types-PyYAML
 
       - name: Exercise reusable PCBai check action
         uses: ./
@@ -45,6 +59,16 @@ jobs:
         run: |
           python scripts/build-fixture-db.py tests/fixtures/parts/fast-test-fixture-parts.sql tests/fixtures/parts/fast-test-fixture-parts.sqlite
           python scripts/build-fixture-db.py tests/fixtures/parts/esp32s3-fixture-parts.sql tests/fixtures/parts/esp32s3-fixture-parts.sqlite
+
+      - name: Run CLI end-to-end smoke
+        env:
+          PCBAI_PARTS_FIXTURE: ${{ github.workspace }}/tests/fixtures/parts/fast-test-fixture-parts.sqlite
+        run: |
+          bash scripts/smoke.sh "$RUNNER_TEMP/pcbai-smoke"
+
+      - name: Run generation quality tests in the KiCad container
+        run: |
+          pytest tests/generation -q
 
       - name: Cache pinned third-party KiCad projects
         uses: actions/cache@v4

@@ -30,6 +30,7 @@ order/
 cache.zip
 !tests/fixtures/parts/*.sqlite
 !tests/fixtures/parts/*.sqlite3
+!tests/fixtures/parts/empty-parts-fts5-recorded.zip
 
 # Local secrets
 .env
@@ -44,4 +45,3 @@ cache.zip
 fp-info-cache
 
 # Generated evidence video (kept local; PNG evidence is committed)
-docs/screenshots/new-board-flow.webm

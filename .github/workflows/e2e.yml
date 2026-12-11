@@ -122,6 +122,13 @@ jobs:
         working-directory: packages/web
         run: node scripts/capture.mjs
 
+      - name: Compare captured screenshots with committed evidence
+        env:
+          PCBAI_SCREENSHOT_DIR: /tmp/pcbai-screenshots
+          PCBAI_SCREENSHOT_DIFF_REPORT: /tmp/pcbai-screenshot-diff.json
+        working-directory: packages/web
+        run: node scripts/compare-screenshots.mjs
+
       - name: Validate web Open project on third-party KiCad projects
         env:
           PCBAI_API_TOKEN: screenshot-token
@@ -149,12 +156,39 @@ jobs:
         working-directory: packages/web
         run: node scripts/validate-web-edit.mjs
 
+      - name: Validate interactive viewer selection and editing
+        env:
+          PCBAI_API_TOKEN: screenshot-token
+          PCBAI_API_URL: http://127.0.0.1:8765
+          PCBAI_WEB_URL: http://127.0.0.1:5173
+          PCBAI_SCREENSHOT_DIR: /tmp/pcbai-screenshots
+        working-directory: packages/web
+        run: node scripts/validate-viewer-interactions.mjs
+
+      - name: Validate gate sign-off enabled and disabled states
+        env:
+          PCBAI_API_TOKEN: screenshot-token
+          PCBAI_API_URL: http://127.0.0.1:8765
+          PCBAI_WEB_URL: http://127.0.0.1:5173
+          PCBAI_SCREENSHOT_DIR: /tmp/pcbai-screenshots
+        working-directory: packages/web
+        run: node scripts/validate-gate-signoff.mjs
+
       - name: Upload web screenshots
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: web-screenshots
           path: /tmp/pcbai-screenshots
           if-no-files-found: error
+
+      - name: Upload screenshot diff report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-diff-report
+          path: /tmp/pcbai-screenshot-diff.json
+          if-no-files-found: ignore
 
       - name: Stop local servers
         if: always()

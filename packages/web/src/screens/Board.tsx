@@ -39,6 +39,8 @@ export default function Board() {
     }
     window.addEventListener("pcbai:journal-undo", onJournalUndo);
     return () => window.removeEventListener("pcbai:journal-undo", onJournalUndo);
+    // refreshPlacement is stable in practice but recreated with the component; re-registering the global listener every render would be worse.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, selectedRef]);
 
   if (!project) return null;

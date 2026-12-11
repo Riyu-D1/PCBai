@@ -46,8 +46,11 @@ async function main() {
   };
 
   try {
-    await page.goto(`${webBase}/project/${key}/schematic`, { waitUntil: "domcontentloaded" });
+    // Start from the display-name link shape explicitly. The app must canonicalize
+    // it to the project ID before any mutation shortcuts/actions run.
+    await page.goto(`${webBase}/project/${encodeURIComponent(opened.name)}/schematic`, { waitUntil: "domcontentloaded" });
     await page.getByText("Add component", { exact: false }).waitFor({ timeout: 15000 });
+    await page.waitForURL(`**/project/${key}/schematic`, { timeout: 10000 });
 
     await page.getByRole("button", { name: "Reveal KiCad path" }).click();
     await page.locator('.path-label[title*="fast-test.kicad_sch"]').waitFor({ timeout: 5000 });

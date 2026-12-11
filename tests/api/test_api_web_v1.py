@@ -19,13 +19,13 @@ def fixture_module():
     return module
 
 
-def make_client(tmp_path: Path, monkeypatch) -> TestClient:
+def make_client(tmp_path: Path, monkeypatch, raise_server_exceptions: bool = True) -> TestClient:
     monkeypatch.setenv("PCBAI_API_TOKEN", "test-token")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     from pcbai_api.app import app
 
-    return TestClient(app)
+    return TestClient(app, raise_server_exceptions=raise_server_exceptions)
 
 
 def make_snapshot_db(path: Path, rows: int = 10_000) -> None:
@@ -66,6 +66,74 @@ def test_commands_apply_and_undo_through_api(tmp_path: Path, monkeypatch) -> Non
     assert '(property "Value" "10k"' in (project / "demo.kicad_sch").read_text(encoding="utf-8")
     journal = client.get(f"/projects/{key}/journal", headers=auth()).json()["data"]
     assert [entry["command"]["type"] for entry in journal] == ["set_value", "undo"]
+
+
+def test_duplicate_registered_project_names_are_rejected_as_ambiguous(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    assert client.post("/projects", params={"path": str(first), "name": "demo"}, headers=auth()).status_code == 200
+    assert client.post("/projects", params={"path": str(second), "name": "demo"}, headers=auth()).status_code == 200
+
+    response = client.get("/projects/demo", headers=auth())
+
+    assert response.status_code == 400
+    assert "ambiguous" in response.json()["error"]["message"]
+    assert "id" in response.json()["error"]["message"]
+
+
+def test_moved_project_name_resolves_to_the_reopened_valid_project(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    old = tmp_path / "old"
+    moved = tmp_path / "moved"
+    assert client.post("/projects", params={"path": str(old), "name": "demo"}, headers=auth()).status_code == 200
+    shutil.move(str(old), str(moved))
+    assert client.post("/projects/open", params={"path": str(moved / "demo.kicad_sch")}, headers=auth()).status_code == 200
+
+    response = client.get("/projects/demo", headers=auth())
+
+    assert response.status_code == 200
+    assert Path(response.json()["data"]["path"]) == moved
+
+
+def test_ambiguous_project_name_is_structured_error_on_file_and_drc_routes(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch, raise_server_exceptions=False)
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    assert client.post("/projects", params={"path": str(first), "name": "demo"}, headers=auth()).status_code == 200
+    assert client.post("/projects", params={"path": str(second), "name": "demo"}, headers=auth()).status_code == 200
+
+    schematic = client.get("/projects/demo/schematic", headers=auth())
+    assert schematic.status_code == 400, schematic.text
+    assert schematic.json()["error"]["code"] == "bad_request"
+    assert "ambiguous" in schematic.json()["error"]["message"]
+
+    drc = client.post("/projects/demo/drc", headers=auth())
+    assert drc.status_code == 400, drc.text
+    assert drc.json()["error"]["code"] == "bad_request"
+    assert "unique project id" in drc.json()["error"]["message"]
+
+
+def test_mutations_require_unique_project_id_instead_of_display_name(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    assert client.post("/projects", params={"path": str(first), "name": "demo"}, headers=auth()).status_code == 200
+    assert client.post("/projects", params={"path": str(second), "name": "demo"}, headers=auth()).status_code == 200
+    moved = tmp_path / "moved"
+    shutil.move(str(first), str(moved))
+
+    command = {"type": "set_value", "params": {"ref": "R1", "value": "4k7"}}
+    by_name = client.post("/projects/demo/commands", json={"actor": "human", "commands": [command]}, headers=auth())
+    assert by_name.status_code == 400
+    assert "unique project id" in by_name.json()["error"]["message"]
+
+    fixtures = fixture_module()
+    (second / "demo.kicad_sch").write_text(fixtures.SCH_WITH_PARTS, encoding="utf-8")
+    (second / "demo.kicad_pcb").write_text(fixtures.PCB_WITH_PARTS, encoding="utf-8")
+    project_id = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    by_id = client.post(f"/projects/{project_id}/commands", json={"actor": "human", "commands": [command]}, headers=auth())
+    assert by_id.status_code == 200, by_id.text
 
 
 def test_commands_reject_multi_project_directories_instead_of_editing_wrong_board(tmp_path: Path, monkeypatch) -> None:
@@ -507,8 +575,10 @@ def test_registered_drc_uses_selected_sibling_project(tmp_path: Path, monkeypatc
 
     monkeypatch.setattr(api_app.KiCadCli, "discover", lambda: fake)
 
-    zeta_response = client.post("/projects/zeta/drc", headers=auth())
-    alpha_response = client.post("/projects/alpha/drc", headers=auth())
+    projects = client.get("/projects", headers=auth()).json()["data"]
+    ids = {item["name"]: item["id"] for item in projects}
+    zeta_response = client.post(f"/projects/{ids['zeta']}/drc", headers=auth())
+    alpha_response = client.post(f"/projects/{ids['alpha']}/drc", headers=auth())
 
     assert zeta_response.status_code == 200, zeta_response.text
     assert alpha_response.status_code == 200, alpha_response.text
@@ -521,6 +591,50 @@ def test_registered_drc_uses_selected_sibling_project(tmp_path: Path, monkeypatc
     assert validation.status_code == 200, validation.text
     zeta_findings = validation.json()["data"]["findings"]
     assert any(item["source"] == "kicad_drc" and "zeta.kicad_pcb" in item["message"] for item in zeta_findings)
+
+
+def test_registered_project_payload_preserves_selected_sibling_board(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "shared"
+    target.mkdir()
+    for stem in ("alpha", "zeta"):
+        for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro", "kicad_prl"):
+            src_file = source / f"fast-test.{suffix}"
+            if src_file.exists():
+                shutil.copyfile(src_file, target / f"{stem}.{suffix}")
+        opened = client.post("/projects/open", params={"path": str(target / f"{stem}.kicad_sch")}, headers=auth())
+        assert opened.status_code == 200, opened.text
+
+    projects = client.get("/projects", headers=auth()).json()["data"]
+    zeta_id = {item["name"]: item["id"] for item in projects}["zeta"]
+    response = client.get(f"/projects/{zeta_id}", headers=auth())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["name"] == "zeta"
+    assert response.json()["data"]["id"] == zeta_id
+
+
+def test_registered_gate_refuses_shared_multi_project_directory(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    source = Path(__file__).parents[2] / "examples" / "fast-test"
+    target = tmp_path / "shared"
+    target.mkdir()
+    for stem in ("alpha", "zeta"):
+        for suffix in ("kicad_sch", "kicad_pcb", "kicad_pro", "kicad_prl"):
+            src_file = source / f"fast-test.{suffix}"
+            if src_file.exists():
+                shutil.copyfile(src_file, target / f"{stem}.{suffix}")
+        opened = client.post("/projects/open", params={"path": str(target / f"{stem}.kicad_sch")}, headers=auth())
+        assert opened.status_code == 200, opened.text
+
+    monkeypatch.setattr("pcbai_core.fab.gate.run_gate", lambda *args, **kwargs: {"status": "ready_for_signoff"})
+    projects = client.get("/projects", headers=auth()).json()["data"]
+    zeta_id = {item["name"]: item["id"] for item in projects}["zeta"]
+    response = client.post(f"/projects/{zeta_id}/gate/run", json={"boards": 1}, headers=auth())
+
+    assert response.status_code == 400
+    assert "multiple KiCad projects" in response.json()["error"]["message"]
 
 
 def test_validation_includes_only_fresh_drc_report_findings(tmp_path: Path, monkeypatch) -> None:

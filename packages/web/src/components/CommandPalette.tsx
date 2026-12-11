@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { DesignGraph } from "../api/types";
@@ -18,7 +18,7 @@ export default function CommandPalette({ project }: { project: string }) {
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function undo() {
+  const undo = useCallback(async () => {
     setBusy(true);
     try {
       await api.undo(project);
@@ -29,9 +29,9 @@ export default function CommandPalette({ project }: { project: string }) {
     } finally {
       setBusy(false);
     }
-  }
+  }, [project]);
 
-  async function runDrc() {
+  const runDrc = useCallback(async () => {
     setBusy(true);
     try {
       const result = await api.runDrc(project);
@@ -41,7 +41,7 @@ export default function CommandPalette({ project }: { project: string }) {
     } finally {
       setBusy(false);
     }
-  }
+  }, [project]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -69,7 +69,7 @@ export default function CommandPalette({ project }: { project: string }) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [project, navigate]);
+  }, [project, navigate, undo, runDrc]);
 
   useEffect(() => {
     if (!open) return;

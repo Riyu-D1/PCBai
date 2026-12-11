@@ -258,6 +258,32 @@ def test_bouni_snapshot_reassembles_split_zip_and_validates(tmp_path):
     assert provider.count_rows() == MIN_SNAPSHOT_ROWS
 
 
+
+
+def test_bouni_snapshot_download_uses_recorded_small_archive(tmp_path):
+    fixture_zip = Path(__file__).parents[1] / "fixtures" / "parts" / "empty-parts-fts5-recorded.zip"
+    data = fixture_zip.read_bytes()
+    variant = "empty"
+    sentinel_name, archive_name, filename = BOUNI_SNAPSHOT_VARIANTS[variant]
+    upstream = tmp_path / "upstream"
+    upstream.mkdir()
+    (upstream / sentinel_name).write_text("2", encoding="ascii")
+    midpoint = len(data) // 2
+    (upstream / f"{archive_name}.001").write_bytes(data[:midpoint])
+    (upstream / f"{archive_name}.002").write_bytes(data[midpoint:])
+
+    result = download_bouni_snapshot(tmp_path / "cache", base_url=upstream.as_uri(), variant=variant)
+
+    output = Path(result["path"])
+    assert output.name == filename
+    assert result["row_count"] == 1
+    assert result["sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
+    record = read_provenance(tmp_path / "cache")
+    assert record is not None
+    assert record["row_count"] == 1
+    assert record["url"].endswith("(empty)")
+
+
 def test_write_provenance_roundtrip(tmp_path):
     target = tmp_path / "cache" / "x" / "parts.sqlite"
     target.parent.mkdir(parents=True)
