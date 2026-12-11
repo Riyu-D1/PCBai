@@ -460,7 +460,7 @@ def test_failed_route_rolls_back_synced_board(project_dir: Path, monkeypatch) ->
     from pcbai_core.models import RouterResult
 
     def fake_invoke(_payload, net_names: list[str], timeout_s: int = 120) -> BridgeOutcome:
-        return BridgeOutcome(RouterResult(ok=False, router="tscircuit", unrouted_nets=net_names, message="router failed"), [], [])
+        return BridgeOutcome(RouterResult(ok=False, router="tscircuit", unrouted_nets=["PWR"], message="router failed"), [], [])
 
     monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (True, "ok"))
     monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
@@ -468,9 +468,11 @@ def test_failed_route_rolls_back_synced_board(project_dir: Path, monkeypatch) ->
     x, y, rotation = position(footprint_by_ref(project_dir, "C1"))
     apply_command(project_dir, MoveFootprintCommand("C1", x + 1, y, rotation=rotation))
     before_sync = open_project(project_dir).pcb_path.read_bytes()
-    with pytest.raises(Exception, match="synchronization was rolled back"):
+    with pytest.raises(Exception, match="synchronization was rolled back") as excinfo:
         apply_command(project_dir, SyncPcbCommand(route=True, router="tscircuit"))
 
+    assert "router failed" in str(excinfo.value)
+    assert "unrouted nets:" in str(excinfo.value)
     assert open_project(project_dir).pcb_path.read_bytes() == before_sync
     entry = undo_last(project_dir)
     assert entry.command.params["undone_type"] == "move_footprint"

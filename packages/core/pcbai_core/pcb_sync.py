@@ -1101,7 +1101,10 @@ def _route_synchronized_project(project: Project, timeout_s: int = 300, router: 
             # actually discards that copper. Roll the whole sync back on failure so
             # retained tracks/vias cannot short against newly inserted pads.
             project.pcb_path.write_bytes(sync_result.input_bytes)
-            detail = result.message or (", ".join(result.unrouted_nets) if result.unrouted_nets else "router failure")
+            detail_parts = [result.message] if result.message else []
+            if result.unrouted_nets:
+                detail_parts.append("unrouted nets: " + ", ".join(result.unrouted_nets))
+            detail = "; ".join(detail_parts) if detail_parts else "router failure"
             raise PcbSyncRouteError(
                 f"autorouting failed or is incomplete ({detail}); schematic-to-PCB synchronization was rolled back and existing copper remains unchanged"
             )
