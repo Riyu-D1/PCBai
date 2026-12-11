@@ -555,6 +555,11 @@ def test_fab_review_keeps_adjacent_refs_for_one_spacing_issue():
     assert spacing.refs == ["R1", "R2"]
 
 
+def test_trace_compensation_offer_is_not_reported_as_width_violation():
+    findings = parse_fab_review("If the gerber is original file, we will add +0.015mm trace width when making production file.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+
+
 def test_real_public_fab_review_cases_parse_expected_rules():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")
