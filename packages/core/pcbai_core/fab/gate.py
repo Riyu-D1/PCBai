@@ -155,11 +155,18 @@ def signoff_gate(
 def apply_signoff(report_path: str | Path, signer: str) -> GateReport:
     rp = Path(report_path)
     report = GateReport.model_validate_json(rp.read_text(encoding="utf-8"))
-    if report.status == GateStatus.signed_off and not validate_signoff(rp):
-        report = invalidate_signoff(rp)
-    if report.status != GateStatus.ready_for_signoff:
-        raise ValueError("gate is not ready for signoff")
     data = report.model_dump(mode="json")
+    stale_signed = report.status == GateStatus.signed_off and not validate_signoff(rp)
+    if stale_signed:
+        try:
+            _require_source_files_current(data)
+            _require_artifacts_present(data, rp)
+        except ValueError as exc:
+            raise ValueError(f"stale signoff cannot be renewed: {exc}") from exc
+        if report.blocking or report.unfitted:
+            raise ValueError("stale signoff cannot be renewed: gate is blocked")
+    elif report.status != GateStatus.ready_for_signoff:
+        raise ValueError("gate is not ready for signoff")
     _require_source_files_current(data)
     _require_artifacts_present(data, rp)
     report.status = GateStatus.signed_off

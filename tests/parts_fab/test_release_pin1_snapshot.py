@@ -634,6 +634,36 @@ def test_gate_report_write_does_not_follow_predictable_temp_symlink(tmp_path):
     assert json.loads(out.read_text(encoding="utf-8"))["status"] == "ready_for_signoff"
 
 
+def test_rejected_stale_signoff_renewal_preserves_signoff_evidence(tmp_path):
+    project = tmp_path / "proj"
+    project.mkdir()
+    sch = project / "proj.kicad_sch"
+    sch.write_text("(kicad_sch (version 1))", encoding="utf-8")
+    (project / "proj.kicad_pcb").write_text("(kicad_pcb (version 1))", encoding="utf-8")
+
+    from pcbai_core.fab.gate import _source_file_hashes
+
+    report = evaluate_gate(
+        GateReport(
+            project=str(project),
+            stock_ok=True,
+            source_file_sha256=_source_file_hashes({"project": str(project)}),
+        )
+    )
+    report_path = write_gate_report(report, tmp_path / "gate.json")
+    apply_signoff(report_path, "human:test")
+    signoff_path = report_path.with_suffix(".signoff.json")
+    report_before = report_path.read_bytes()
+    signoff_before = signoff_path.read_bytes()
+    sch.write_text("(kicad_sch (version 2))", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="stale signoff cannot be renewed"):
+        apply_signoff(report_path, "human:test")
+
+    assert report_path.read_bytes() == report_before
+    assert signoff_path.read_bytes() == signoff_before
+
+
 def test_signoff_rejects_missing_fabrication_artifact(tmp_path):
     project = tmp_path / "proj"
     project.mkdir()
