@@ -900,13 +900,15 @@ class SyncPcbCommand(BaseCommand):
             self.inverse = self.compute_inverse(root)
         project, _parsed, _root_node = _load_pcb(root)
         try:
-            if self.route:
-                from ..pcb_sync import PcbSyncExternalChangeError, route_synchronized_project
+            from ..pcb_sync import (
+                PcbSyncExternalChangeError,
+                route_synchronized_project,
+                sync_project_pcb,
+            )
 
+            if self.route:
                 self.result = route_synchronized_project(project, router=self.router)
             else:
-                from ..pcb_sync import sync_project_pcb
-
                 result = sync_project_pcb(project)
                 self.result = {
                     "ok": True,
