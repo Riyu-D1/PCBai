@@ -364,6 +364,36 @@ def test_router_write_refuses_when_kicad_save_changes_board(project_dir: Path, m
     assert "(at 12 10" in open_project(project_dir).pcb_path.read_text(encoding="utf-8")
 
 
+def test_external_change_sync_does_not_block_older_journal_undo(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_core.gen.router_bridge as router_bridge
+    import pcbai_core.pcb_sync as pcb_sync
+    from pcbai_core.gen.router_bridge import BridgeOutcome
+    from pcbai_core.models import RouterResult
+
+    project = copy_fast_test(tmp_path)
+    apply_command(
+        project,
+        AddComponentCommand("R99", "pcbai:R", "1k", x=150, y=100, footprint="pcbai:R_0603_1608Metric", lcsc="C23186"),
+    )
+
+    def fake_invoke(payload, net_names: list[str], timeout_s: int = 120) -> BridgeOutcome:
+        pcb_path = open_project(project).pcb_path
+        pcb_path.write_bytes(pcb_path.read_bytes() + b"\n")
+        return BridgeOutcome(
+            RouterResult(ok=True, router="tscircuit", routed_nets=net_names),
+            traces=[{"net": "GND", "points": [[0, 0], [1, 0]], "width": 0.25, "layer": "F.Cu"}],
+            vias=[],
+        )
+
+    monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (True, "ok"))
+    monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
+    apply_command(project, SyncPcbCommand(route=True, router="tscircuit"))
+
+    entry = undo_last(project)
+
+    assert entry.command.params["undone_type"] == "add_component"
+
+
 def test_freerouting_success_copies_bytes_before_tempdir_is_removed(project_dir: Path, monkeypatch) -> None:
     import pcbai_core.gen.pipeline as pipeline
     import pcbai_core.pcb_sync as pcb_sync
