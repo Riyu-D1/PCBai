@@ -102,7 +102,6 @@ jobs:
           path: |
             packages/desktop/dist/*.dmg
             packages/desktop/dist/*.exe
-            packages/desktop/dist/*.msi
             packages/desktop/dist/*.AppImage
             packages/desktop/dist/*.deb
             packages/desktop/dist/*.blockmap
@@ -130,7 +129,6 @@ jobs:
           files: |
             artifacts/*.dmg
             artifacts/*.exe
-            artifacts/*.msi
             artifacts/*.AppImage
             artifacts/*.deb
             artifacts/*.blockmap
