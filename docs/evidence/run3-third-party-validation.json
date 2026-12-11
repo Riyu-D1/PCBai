@@ -1,0 +1,209 @@
+{
+  "failures": [],
+  "ok": true,
+  "results": [
+    {
+      "blocking_findings": 19,
+      "bom_lines": 16,
+      "check_findings": 11,
+      "commit": "7498ff71d7918e106af0005eae96b092529e20e7",
+      "components": 28,
+      "coverage": [
+        "real consumer retrofit controller",
+        "custom symbol/footprint libraries",
+        "KiCad 8 format"
+      ],
+      "drc_errors": 2,
+      "erc_errors": 1,
+      "exports": {
+        "bom": 881,
+        "cpl": 671,
+        "gerbers_zip": 81724
+      },
+      "fitted_lines": 0,
+      "gate_status": "blocked",
+      "id": "megadesk",
+      "kicad_generation": "KiCad 8",
+      "license": "GPL-3.0",
+      "nets": 31,
+      "open_ok": true,
+      "placements": 28,
+      "url": "https://github.com/gcormier/megadesk"
+    },
+    {
+      "blocking_findings": 32,
+      "bom_lines": 13,
+      "check_findings": 38,
+      "commit": "becf48ba00bd2d265ff2fd53a1c020a8aa84677a",
+      "components": 20,
+      "coverage": [
+        "WiFi LED controller",
+        "legacy rescued symbol cache",
+        "KiCad 8 format"
+      ],
+      "drc_errors": 17,
+      "erc_errors": 2,
+      "exports": {
+        "bom": 887,
+        "cpl": 526,
+        "gerbers_zip": 92813
+      },
+      "fitted_lines": 0,
+      "gate_status": "blocked",
+      "id": "ws2812-wifi-controller",
+      "kicad_generation": "KiCad 8",
+      "license": "MIT",
+      "nets": 32,
+      "open_ok": true,
+      "placements": 20,
+      "url": "https://github.com/klein0r/pcb-ws2812-wifi-controller"
+    },
+    {
+      "blocking_findings": 9,
+      "bom_lines": 7,
+      "check_findings": 80,
+      "commit": "a58133b316b3bfef859ecf491f91e7306a87efad",
+      "components": 12,
+      "coverage": [
+        "single-sheet project",
+        "custom footprints",
+        "teardrops",
+        "KiCad 9 format"
+      ],
+      "drc_errors": 0,
+      "erc_errors": 2,
+      "exports": {
+        "bom": 436,
+        "cpl": 230,
+        "gerbers_zip": 42144
+      },
+      "fitted_lines": 0,
+      "gate_status": "blocked",
+      "id": "dsoxlan",
+      "kicad_generation": "KiCad 9",
+      "license": "CERN-OHL-P-2.0",
+      "nets": 79,
+      "open_ok": true,
+      "placements": 12,
+      "url": "https://github.com/aewallin/DSOXLAN"
+    },
+    {
+      "blocking_findings": 18,
+      "bom_lines": 10,
+      "check_findings": 19,
+      "commit": "02658835a74cb683d0237ab21a1538de79452a9e",
+      "components": 24,
+      "coverage": [
+        "sensor breakout",
+        "custom footprints",
+        "teardrops",
+        "KiCad 9 format"
+      ],
+      "drc_errors": 0,
+      "erc_errors": 8,
+      "exports": {
+        "bom": 556,
+        "cpl": 415,
+        "gerbers_zip": 56058
+      },
+      "fitted_lines": 0,
+      "gate_status": "blocked",
+      "id": "pmw3610-pcb",
+      "kicad_generation": "KiCad 9",
+      "license": "CERN-OHL-P-2.0",
+      "nets": 20,
+      "open_ok": true,
+      "placements": 24,
+      "url": "https://github.com/siderakb/pmw3610-pcb"
+    },
+    {
+      "blocking_findings": 46,
+      "bom_lines": 46,
+      "check_findings": 315,
+      "commit": "bfe1ad666c296ac6e6123b5046c372f5deeb8f4e",
+      "components": 235,
+      "coverage": [
+        "19-file hierarchical schematic",
+        "schematic rule area",
+        "dense teardrops",
+        "multi-material printer control board"
+      ],
+      "drc_errors": 0,
+      "erc_errors": 0,
+      "exports": {
+        "bom": 3004,
+        "cpl": 6133,
+        "gerbers_zip": 454660
+      },
+      "fitted_lines": 0,
+      "gate_status": "blocked",
+      "id": "yammu-control-board",
+      "kicad_generation": "KiCad 9",
+      "license": "GPL-3.0",
+      "nets": 144,
+      "open_ok": true,
+      "placements": 234,
+      "url": "https://github.com/Zergie/YAMMU"
+    },
+    {
+      "blocking_findings": 1083,
+      "bom_lines": 77,
+      "check_findings": 22,
+      "commit": "5433e5b8bdd7083abd6a4aca84bfb1d54a93ecd5",
+      "components": 349,
+      "coverage": [
+        "17-file hierarchical schematic",
+        "text boxes",
+        "349 placements",
+        "teardrops",
+        "KiCad 10 format"
+      ],
+      "drc_errors": 1006,
+      "erc_errors": 0,
+      "exports": {
+        "bom": 5113,
+        "cpl": 10334,
+        "gerbers_zip": 208814
+      },
+      "fitted_lines": 0,
+      "gate_status": "blocked",
+      "id": "oomwoo-main-phone",
+      "kicad_generation": "KiCad 10",
+      "license": "Apache-2.0",
+      "nets": 248,
+      "open_ok": true,
+      "placements": 349,
+      "url": "https://github.com/makerspet/oomwoo-pcb"
+    },
+    {
+      "blocking_findings": 71,
+      "bom_lines": 71,
+      "check_findings": 99,
+      "commit": "17d3002eb7b9ac2bf42477575e9a5fc6d1d4bdc7",
+      "components": 229,
+      "coverage": [
+        "7-file hierarchical schematic",
+        "design-variant fields",
+        "alternate pin functions",
+        "dense teardrops",
+        "KiCad 10 format"
+      ],
+      "drc_errors": 0,
+      "erc_errors": 0,
+      "exports": {
+        "bom": 4205,
+        "cpl": 6153,
+        "gerbers_zip": 747197
+      },
+      "fitted_lines": 0,
+      "gate_status": "blocked",
+      "id": "nest-mini-drop-in-pcb",
+      "kicad_generation": "KiCad 10",
+      "license": "CERN-OHL-S-2.0",
+      "nets": 227,
+      "open_ok": true,
+      "placements": 229,
+      "url": "https://github.com/iMike78/nest-mini-drop-in-pcb"
+    }
+  ]
+}
