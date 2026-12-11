@@ -499,7 +499,66 @@ def test_failed_route_rollback_preserves_save_included_in_sync_input(project_dir
     monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
 
     with pytest.raises(Exception, match="synchronization was rolled back"):
-        pcb_sync.route_synchronized_project(open_project(project_dir), router="tscircuit")
+        apply_command(project_dir, SyncPcbCommand(route=True, router="tscircuit"))
+
+    assert pcb_path.read_bytes() == externally_saved
+
+
+def test_router_crash_rollback_preserves_save_included_in_sync_input(project_dir: Path, monkeypatch) -> None:
+    import pcbai_core.gen.router_bridge as router_bridge
+    import pcbai_core.pcb_sync as pcb_sync
+
+    pcb_path = open_project(project_dir).pcb_path
+    externally_saved = pcb_path.read_bytes() + b"\n"
+
+    def fake_component_map(_project):
+        pcb_path.write_bytes(externally_saved)
+        return {}
+
+    def fake_invoke(_payload, _net_names: list[str], timeout_s: int = 120):
+        raise RuntimeError("router bridge crashed")
+
+    monkeypatch.setattr(pcb_sync, "schematic_component_map", fake_component_map)
+    monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (True, "ok"))
+    monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
+
+    with pytest.raises(RuntimeError, match="router bridge crashed"):
+        apply_command(project_dir, SyncPcbCommand(route=True, router="tscircuit"))
+
+    assert pcb_path.read_bytes() == externally_saved
+
+
+def test_post_write_failure_rollback_preserves_save_included_in_sync_input(project_dir: Path, monkeypatch) -> None:
+    import pcbai_core.gen.pipeline as pipeline
+    import pcbai_core.gen.router_bridge as router_bridge
+    import pcbai_core.pcb_sync as pcb_sync
+    from pcbai_core.gen.router_bridge import BridgeOutcome
+    from pcbai_core.models import RouterResult
+
+    pcb_path = open_project(project_dir).pcb_path
+    externally_saved = pcb_path.read_bytes() + b"\n"
+
+    def fake_component_map(_project):
+        pcb_path.write_bytes(externally_saved)
+        return {}
+
+    def fake_invoke(_payload, net_names: list[str], timeout_s: int = 120) -> BridgeOutcome:
+        return BridgeOutcome(
+            RouterResult(ok=True, router="tscircuit", routed_nets=net_names),
+            traces=[{"net": "GND", "points": [[0, 0], [1, 0]], "width": 0.25, "layer": "F.Cu"}],
+            vias=[],
+        )
+
+    def failed_refill(_path):
+        raise RuntimeError("zone refill crashed")
+
+    monkeypatch.setattr(pcb_sync, "schematic_component_map", fake_component_map)
+    monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (True, "ok"))
+    monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
+    monkeypatch.setattr(pipeline, "refill_zones", failed_refill)
+
+    with pytest.raises(RuntimeError, match="zone refill crashed"):
+        apply_command(project_dir, SyncPcbCommand(route=True, router="tscircuit"))
 
     assert pcb_path.read_bytes() == externally_saved
 
