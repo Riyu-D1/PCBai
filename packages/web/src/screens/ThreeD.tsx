@@ -159,9 +159,29 @@ export default function ThreeD() {
     if (sharedRef && status === "ready") {
       setHighlightRef(sharedRef);
       highlightReference(sharedRef);
+    } else if (!sharedRef) {
+      setHighlightRef("");
+      clearReferenceHighlight();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceSelection.selection.ref, status]);
+
+  function clearReferenceHighlight() {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const previous = scene.getObjectByName("pcbai-reference-highlight");
+    if (previous) scene.remove(previous);
+    scene.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const original = mesh.userData.pcbaiOriginalMaterial as THREE.Material | undefined;
+      if (original) {
+        mesh.material = original;
+        delete mesh.userData.pcbaiOriginalMaterial;
+      }
+    });
+    setHighlightMessage(null);
+  }
 
   function highlightReference(refValue?: string) {
     const scene = sceneRef.current;

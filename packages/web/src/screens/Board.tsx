@@ -47,7 +47,12 @@ export default function Board() {
 
   useEffect(() => {
     const sharedRef = workspaceSelection.selection.ref;
-    if (sharedRef && sharedRef !== selectedRef) void selectFootprint(sharedRef);
+    if (sharedRef && sharedRef !== selectedRef) {
+      void selectFootprint(sharedRef);
+    } else if (!sharedRef && selectedRef) {
+      setSelectedRef(null);
+      populatePlacement(null, graphRef.current);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceSelection.selection.ref]);
 
