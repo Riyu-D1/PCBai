@@ -12,7 +12,12 @@ from pathlib import Path
 
 import yaml
 
-from ..kicad.project import project_file_template, project_local_template
+from ..kicad.project import (
+    footprint_path_for_symbol,
+    project_file_template,
+    project_local_template,
+    property_value,
+)
 from ..kicad.sexpr import Node, child_value, children, first_child, parse_file, write_file
 from ..models import DesignGraph, RouterResult
 from ..resources import resource_root
@@ -334,19 +339,31 @@ def fab_rule_source(preset: str) -> Path | None:
     return next((path for path in candidates if path.exists()), None)
 
 
-def schematic_instance_links(schematic_files: dict[str, list[Node]]) -> dict[str, tuple[str, str]]:
-    """Map generated component references to their hierarchical instance path and sheet file."""
-    links: dict[str, tuple[str, str]] = {}
+def schematic_instance_links(schematic_files: dict[str, list[Node]]) -> dict[str, tuple[str, str, str]]:
+    """Map generated component references to board symbol path, sheet file, and sheet name."""
+    sheet_names: dict[str, str] = {}
+    for sheet in schematic_files.values():
+        for sheet_node in children(sheet, "sheet"):
+            filename = property_value(sheet_node, "Sheetfile")
+            sheet_name = property_value(sheet_node, "Sheetname")
+            if filename and sheet_name:
+                sheet_names[filename] = f"/{sheet_name}/"
+    links: dict[str, tuple[str, str, str]] = {}
     for filename, sheet in schematic_files.items():
         for symbol in children(sheet, "symbol"):
             instances = first_child(symbol, "instances")
-            if instances is None:
+            uuid_node = first_child(symbol, "uuid")
+            if instances is None or uuid_node is None or len(uuid_node) < 2:
                 continue
             for project_node in children(instances, "project"):
                 for path_node in children(project_node, "path"):
                     ref = child_value(path_node, "reference")
                     if ref and len(path_node) > 1:
-                        links[ref] = (str(path_node[1]), filename)
+                        links[ref] = (
+                            footprint_path_for_symbol(str(path_node[1]), str(uuid_node[1])),
+                            filename,
+                            sheet_names.get(filename, "/"),
+                        )
     return links
 
 

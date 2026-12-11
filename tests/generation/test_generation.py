@@ -448,6 +448,32 @@ class TestPipeline:
                     nets.add(str(net[1]))
         assert "GND" in nets
 
+    def test_generated_flat_pcb_paths_use_symbol_uuids_without_root_sheet(self, tmp_path):
+        from pcbai_core.kicad.project import footprint_reference, property_value
+        from pcbai_core.kicad.sexpr import children, first_child, parse_file
+
+        spec_text = (REPO / "examples" / "fast-test" / "spec.yaml").read_text()
+        result = generate(spec_text, tmp_path / "out", route=False)
+        project_dir = Path(result.project_dir)
+        schematic_root = parse_file(next(project_dir.glob("*.kicad_sch")))[0]
+        symbol_uuids = {}
+        for symbol in children(schematic_root, "symbol"):
+            ref = property_value(symbol, "Reference")
+            uuid_node = first_child(symbol, "uuid")
+            if ref and uuid_node is not None and len(uuid_node) > 1:
+                symbol_uuids[ref] = str(uuid_node[1])
+
+        pcb_root = parse_file(next(project_dir.glob("*.kicad_pcb")))[0]
+        checked = 0
+        for footprint in children(pcb_root, "footprint"):
+            ref = footprint_reference(footprint)
+            if ref not in symbol_uuids:
+                continue
+            path_node = first_child(footprint, "path")
+            assert path_node is not None and str(path_node[1]) == "/" + symbol_uuids[ref]
+            checked += 1
+        assert checked > 0
+
 
 # ---------------------------------------------------------------------------
 # kicad-cli integration
