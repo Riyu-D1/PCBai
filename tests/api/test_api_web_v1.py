@@ -38,6 +38,35 @@ def make_snapshot_db(path: Path, rows: int = 10_000) -> None:
     helpers.make_snapshot_db(path, rows)
 
 
+def write_minimal_gate_report(project: Path) -> Path:
+    gate_dir = project / "build" / "pcbai" / "gate"
+    order_dir = project / "build" / "pcbai" / "order"
+    gate_dir.mkdir(parents=True, exist_ok=True)
+    order_dir.mkdir(parents=True, exist_ok=True)
+    bom = order_dir / "jlc-bom.csv"
+    bom.write_text("Comment,Designator,Footprint,LCSC Part #\n", encoding="utf-8")
+    report = {
+        "project": str(project),
+        "generated_at": "2026-01-01T00:00:00Z",
+        "kicad_version": "10",
+        "erc": {"errors": 0, "warnings": 0, "infos": 0, "findings": []},
+        "drc": {"errors": 0, "warnings": 0, "infos": 0, "findings": []},
+        "parity": {"errors": 0, "warnings": 0, "infos": 0, "findings": []},
+        "dfm": [],
+        "bom": [],
+        "unfitted": [],
+        "stock_ok": True,
+        "extended_part_count": 0,
+        "estimated_parts_cost": None,
+        "artifacts": {"gerbers_zip": None, "bom_csv": str(bom), "cpl_csv": None, "manifest": None},
+        "blocking": [],
+        "status": "ready_for_signoff",
+    }
+    path = gate_dir / "gate-report.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    return path
+
+
 def auth() -> dict[str, str]:
     return {"Authorization": "Bearer test-token"}
 
@@ -1398,6 +1427,54 @@ def test_project_list_survives_malformed_gate_report(tmp_path: Path, monkeypatch
     item = response.json()["data"][0]
     assert item["name"] == "demo"
     assert item["gate_status"] == "invalid"
+
+
+def test_copied_cli_signed_project_does_not_inherit_original_approval(tmp_path: Path, monkeypatch) -> None:
+    from pcbai_core.fab.gate import apply_signoff
+
+    client = make_client(tmp_path, monkeypatch)
+    source = tmp_path / "source"
+    assert client.post("/projects", params={"path": str(source), "name": "source"}, headers=auth()).status_code == 200
+    report_path = write_minimal_gate_report(source)
+    apply_signoff(report_path, "Riyu")
+
+    copied = tmp_path / "copied"
+    shutil.copytree(source, copied)
+    assert client.post("/projects/open", params={"path": str(copied)}, headers=auth()).status_code == 200
+    schematic = copied / "copied.kicad_sch"
+    if not schematic.exists():
+        schematic = next(copied.glob("*.kicad_sch"))
+    schematic.write_text(schematic.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+    projects = client.get("/projects", headers=auth()).json()["data"]
+    item = next(project for project in projects if project["path"] == str(copied) or project.get("root") == str(copied))
+    status = client.get(f"/projects/{item['id']}/gate/status", headers=auth())
+
+    assert status.status_code == 200, status.text
+    assert status.json()["data"]["status"] == "invalid"
+    assert status.json()["data"]["signed_off"] is False
+
+
+def test_imported_symlinked_report_does_not_rewrite_victim_report(tmp_path: Path, monkeypatch) -> None:
+    from pcbai_core.fab.gate import apply_signoff
+
+    client = make_client(tmp_path, monkeypatch)
+    victim = tmp_path / "victim"
+    assert client.post("/projects", params={"path": str(victim), "name": "victim"}, headers=auth()).status_code == 200
+    victim_report = write_minimal_gate_report(victim)
+    apply_signoff(victim_report, "Riyu")
+    before = victim_report.read_bytes()
+
+    imported = tmp_path / "imported"
+    assert client.post("/projects", params={"path": str(imported), "name": "imported"}, headers=auth()).status_code == 200
+    malicious_gate = imported / "build" / "pcbai" / "gate"
+    malicious_gate.mkdir(parents=True)
+    (malicious_gate / "gate-report.json").symlink_to(victim_report)
+
+    response = client.get("/projects", headers=auth())
+
+    assert response.status_code == 200, response.text
+    assert victim_report.read_bytes() == before
 
 
 def test_environment_validates_snapshot_rows_and_date(tmp_path: Path, monkeypatch) -> None:

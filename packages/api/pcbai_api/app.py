@@ -1585,27 +1585,45 @@ def _source_file_hashes(p: Project) -> dict[str, str]:
     return hashes
 
 
+def _invalid_gate_status(report_path: Path, reason: str) -> dict[str, Any]:
+    return {"status": "invalid", "signed_off": False, "invalidated_by": reason, "report": str(report_path)}
+
+
+def _read_gate_report_data(report_path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def _registered_gate_status_for_project(p: Project) -> dict[str, Any]:
     from pcbai_core.fab.gate import gate_status
     from pcbai_core.kicad.project import read_pcbai_yaml
 
     report_path = _gate_report_path(p)
+    report_data: dict[str, Any] | None = None
+    if report_path.exists():
+        report_data = _read_gate_report_data(report_path)
+        if report_data is None:
+            return _invalid_gate_status(report_path, "gate report is unreadable or is not a JSON object")
+        try:
+            report_project = Path(str(report_data.get("project") or "")).expanduser().resolve()
+            current_project = p.path.expanduser().resolve()
+        except (OSError, RuntimeError):
+            report_project = Path()
+            current_project = p.path.expanduser().resolve()
+        if report_project != current_project:
+            return _invalid_gate_status(report_path, "gate report belongs to a different project path")
+
     yaml_gate = (read_pcbai_yaml(p.path).get("gate") or {})
     had_signoff = report_path.with_suffix(".signoff.json").exists() or bool(yaml_gate.get("signed_off_by"))
-    if not had_signoff and report_path.exists():
-        try:
-            had_signoff = json.loads(report_path.read_text(encoding="utf-8")).get("status") == "signed_off"
-        except json.JSONDecodeError:
-            had_signoff = False
+    if not had_signoff and report_data is not None:
+        had_signoff = report_data.get("status") == "signed_off"
     try:
         status = gate_status(report_path)
     except Exception as exc:
-        status = {
-            "status": "invalid",
-            "signed_off": False,
-            "invalidated_by": f"gate report is unreadable: {exc}",
-            "report": str(report_path),
-        }
+        status = _invalid_gate_status(report_path, f"gate report is unreadable: {exc}")
     if not had_signoff and status.get("status") != "invalid":
         status["invalidated_by"] = None
     recorded = (yaml_gate.get("source_sha256") or {})
