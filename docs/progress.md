@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-10 12:46 UTC
+Last updated: 2026-12-10 14:10 UTC
 
 Legend:
 
@@ -30,6 +30,32 @@ Legend:
 - [x] A6 interactive viewers/inspectors are implemented on [PR #8](https://github.com/Riyu-D1/PCBai/pull/8). KiCanvas object zoom, direct click selection, React highlight, board inspector numeric/nudge/rotate/flip/DRC/undo/findings-hover behavior, schematic inspector value/footprint/LCSC/DNP/pins/nets/search/swap behavior, and footprint-source 3D missing-model reporting were validated in a real browser by `node scripts/validate-viewer-interactions.mjs`. Hierarchical child-sheet DNP and swaps update/undo all matching units. Validation at that point: **446 passed, 1 skipped**; web **19 passed**; build passed.
 - [x] A7 agent-surface evidence is implemented on [PR #9](https://github.com/Riyu-D1/PCBai/pull/9). `docs/agent-run-log.md` records a failed first separate-agent run and a clean repeat run. The clean run (`9d6347aca5f7475baa791c06494bdd32`) used only skills plus MCP, made the requested I2C sensor-header change, produced exactly 35 MCP calls and one `generate_project` journal entry, reached ERC **0 errors / 0 warnings**, DRC **0 errors / 16 documented net_conflict warnings**, **0 unrouted items**, and gate `ready_for_signoff` with **0 blockers**, unsigned. `pcbai mcp doctor --json` was run for real: server started, listed **33 tools**, opened a temporary KiCad project, and `project_status` succeeded. Follow-up review rounds hardened spec writeback, mounting-hole validation, block-parameter diagnostics, journal inverse size, and refill undo safety. Final PR checks are green: `python-and-docs`, `python-unit-macos-latest`, `python-unit-windows-latest`, `example-acceptance`, `web-example`, and Devin Review.
 - [~] A8 is implemented on [PR #10](https://github.com/Riyu-D1/PCBai/pull/10). README product claims and this progress file have been corrected, but the PR is intentionally unmerged because it changes README product claims.
+
+## Part B audit
+
+- [~] B1 third-party KiCad import-first workflow is implemented in the current working tree but is not yet committed/PR-open. `pcbai open`, graph construction, local checks, BOM fitting, gate evaluation, and BOM/CPL/Gerber exports were run against seven public pinned KiCad projects spanning KiCad 8, 9, and 10. The machine-readable URLs/licences/commits are in `tests/fixtures/third-party-projects.json` and human-readable provenance in `tests/fixtures/README.md`; upstream files are fetched in CI rather than committed.
+- [x] Core B1 validation command run on 2026-12-10:
+
+  ```bash
+  PYTHONPATH=packages/core:packages/cli python3 scripts/validate-third-party.py \
+    --work /tmp/pcbai-b1-final-work \
+    --cache /tmp/pcbai-b1-cache \
+    --report /tmp/pcbai-b1-final-report.json
+  ```
+
+  Result: `{"failed": 0, "ok": true, "validated": 7}`. Counts were components/placements: megadesk 28/28, ws2812-wifi-controller 20/20, dsoxlan 12/12, pmw3610-pcb 24/24, yammu-control-board 235/234, oomwoo-main-phone 349/349, nest-mini-drop-in-pcb 229/229. All seven produced nonempty BOM/CPL/Gerber outputs and gate reports.
+- [x] B1 risk coverage is empirical: hierarchical schematics (7, 17, and 19 sheet-file projects), multi-unit symbols, alternate pin functions, custom footprints/symbol libraries, teardrops, text boxes, design variants, and a schematic rule area all appeared in the corpus and did not produce parser errors. No S-expression parser gap was found in these seven projects.
+- [x] Web B1 validation command run by the GUI testing agent after fixes:
+
+  ```bash
+  cd packages/web
+  node scripts/validate-third-party-open.mjs /tmp/pcbai-b1-ui-work/prepared-projects.json
+  ```
+
+  Result, exit 0: `web-open ok` for all seven projects with graph stats exactly matching the API graph, including yammu-control-board 235/234, oomwoo-main-phone 349/349, and nest-mini-drop-in-pcb 229/229. The real browser Open-project form was used; screenshots were written under `/tmp/pcbai-third-party-web/`.
+- [x] GUI testing exposed and this branch fixes two import-first web/API defects: project-registry read paths mutated/reordered unlocked non-atomic registry writes and could lose concurrently opened projects; the validation script also used a 20 second timeout shorter than large-board Overview loads. Registry writes are now locked/atomic, read paths no longer mutate ordering, and the validation waits are sized for large boards. The Overview header no longer displays the project hash. Regression: `python3 -m pytest tests/surfaces/test_surfaces.py -q` → **15 passed**.
+- [~] Third-party gate outcomes are intentionally `blocked`, not evidence of orderability. The validation injects an empty labelled fixture provider, so supplier fitting cannot succeed, and several upstream projects also carry their own ERC/DRC violations (for example oomwoo-main-phone reports 1006 DRC errors upstream). B1 validates that PCBai operations complete and report these facts without parser/runtime failure; it does not claim the third-party boards are manufacturable, correct, or hardware-proven.
+- [x] Full local validation after the B1 edits: `python3 -m pytest -q` → **470 passed, 1 skipped, 2 warnings**; `python3 -m ruff check .` → **passed**; `mypy` across core/CLI/MCP/API → **clean, 67 source files**; `cd packages/web && pnpm test` → **21 passed**; `cd packages/web && pnpm build` → **passed** with the existing Vite chunk-size warning.
 
 ## Merge state
 
@@ -170,7 +196,7 @@ Observed output on this VM during run 1: **507 components**, **761 nets**, **507
 
 ## Next
 
-Finish A8 validation and open its PR. Then resolve the restricted-merge decisions in `docs/questions.md` before treating Part A as landed in `main`. Part B should not start until the Part A implementation is green and its merge disposition is explicit.
+Part A implementation is green in the stack, but its restricted merge disposition is still unresolved. Finish validating/committing/opening the B1 import-first PR, then continue B2 gallery generation. Resolve the restricted-merge decisions in `docs/questions.md` before treating Part A/B as landed in `main`.
 
 ## Open questions
 

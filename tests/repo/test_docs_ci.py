@@ -22,6 +22,47 @@ def test_readme_status_and_what_it_does_are_current():
     assert "not validated engineering" in what_it_does
 
 
+def test_third_party_import_manifest_and_ci_are_documented():
+    import json
+
+    manifest_path = ROOT / "tests" / "fixtures" / "third-party-projects.json"
+    assert manifest_path.exists()
+    projects = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert len(projects) >= 5
+    for project in projects:
+        assert project["url"].startswith("https://github.com/")
+        assert len(project["commit"]) == 40
+        assert project["license"]
+        assert project["project_file"].endswith(".kicad_pcb")
+        assert project["checkout_paths"]
+    assert (ROOT / "scripts" / "validate-third-party.py").exists()
+    assert "validate-third-party.py" in read(".github/workflows/kicad.yml")
+    e2e = read(".github/workflows/e2e.yml")
+    assert "validate-third-party.py --prepare-only" in e2e
+    assert "validate-third-party-open.mjs" in e2e
+    assert (ROOT / "packages" / "web" / "scripts" / "validate-third-party-open.mjs").exists()
+    fixture_readme = read("tests/fixtures/README.md")
+    for project in projects:
+        assert project["url"] in fixture_readme
+        assert project["license"] in fixture_readme
+
+
+def test_validate_third_party_script_lists_projects():
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "validate-third-party.py"), "--list"],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "megadesk" in result.stdout
+    assert "nest-mini-drop-in-pcb" in result.stdout
+
+
 def test_progress_truthfulness_legend_and_superseded_numbers():
     text = read("docs/progress.md")
     assert "`[~]` means partial" in text
