@@ -16,14 +16,17 @@ Keep the MIT-licensed KiCanvas bundle, but maintain a small documented local pat
 
 - accepts either numeric or string net scalars on tracks, vias, and zones;
 - accepts single-string pad net expressions while retaining legacy number-plus-name expressions;
-- matches highlight filters against either a net number or a net name, so legacy boards keep their existing behavior;
+- matches highlight filters against either a net number or a net name, so KiCad 10 string identity and legacy pad objects both work;
+- resolves a string filter through the legacy numbered board net table when that table exists, so numbered tracks/vias/zones on legacy boards are not omitted;
 - exposes string net names through the existing `netname` accessors;
-- treats a null highlight filter as "clear the overlay" rather than as no filter, and treats numeric net zero as a real filter instead of a falsy wildcard.
+- treats a null highlight filter as "clear the overlay" rather than as no filter, and treats numeric net zero as a real filter instead of a falsy wildcard;
+- remembers the active net filter across full layer repaints such as board flipping;
+- emits `kicanvas:select` for copper net objects chosen by user clicks, allowing the workspace inspector to remain authoritative.
 
-The React bridge passes the authoritative design-graph net name directly to `highlight_net()`. It does not synthesize net numbers or depend on `board.nets` for KiCad 10 files. Because KiCanvas uses one overlay layer for both footprint selection rectangles and net highlights, the bridge coordinates them as one visual selection: component selection clears any net overlay before painting the component rectangle, while net selection first clears component selection and then queues the net repaint after KiCanvas's deferred overlay clear. `packages/web/scripts/validate-viewer-interactions.mjs` is the durable browser regression: selecting GND must change the canvas pixels, a `?net=GND` deep link must survive viewer initialization, and Escape must restore the exact pre-selection pixels.
+The React bridge passes the authoritative design-graph net name directly to `highlight_net()`. It does not synthesize net numbers or depend on `board.nets` for KiCad 10 files. Because KiCanvas uses one overlay layer for both footprint selection rectangles and net highlights, the bridge coordinates them as one visual selection: component selection clears any net overlay before painting the component rectangle, while net selection first clears component selection and then queues the net repaint after KiCanvas's deferred overlay clear. `packages/web/scripts/validate-viewer-interactions.mjs` is the durable browser regression: selecting GND must change the canvas pixels, the highlight must survive a flip round trip, clicking copper must synchronize the inspector net, a name filter must repaint simulated legacy numbered copper exactly like the KiCad 10 board, a `?net=GND` deep link must survive viewer initialization, and Escape must restore the exact pre-selection pixels.
 
 ## Consequences
 
-Positive: net selection is visible in the real board canvas for KiCad 10 projects, clearing is exact, legacy numeric boards remain supported, and the fix is at the parser/identity layer rather than a board-specific overlay hack.
+Positive: net selection is visible in the real board canvas for KiCad 10 projects, clearing is exact, user copper clicks stay synchronized with the inspector, board flipping preserves the highlight, legacy numeric boards remain supported, and the fix is at the parser/identity layer rather than a board-specific overlay hack.
 
 Negative: PCBai now carries a second small patch to a minified upstream viewer artifact, so KiCanvas upgrades must manually reapply or replace this behavior. The highlight can be visually broad when a large ground pour is selected; that is accurate connectivity evidence, not an error. Schematic net highlighting is still not implemented.
