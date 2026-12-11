@@ -417,6 +417,44 @@ def _occupied_pad_rectangles(root_node: list[Node], exclude_ref: str | None = No
     return rectangles
 
 
+def _copper_obstacle_rectangles(root_node: list[Node]) -> list[tuple[float, float, float, float]]:
+    """Bounding boxes for existing track/via copper retained during sync-only placement."""
+    rectangles: list[tuple[float, float, float, float]] = []
+
+    def point(node: list[Node] | None) -> tuple[float, float] | None:
+        if node is None or len(node) < 3:
+            return None
+        with contextlib.suppress(TypeError, ValueError):
+            return float(str(node[1])), float(str(node[2]))
+        return None
+
+    for node in root_node:
+        if not isinstance(node, list) or not node:
+            continue
+        if node[0] == "segment":
+            start = point(first_child(node, "start"))
+            end = point(first_child(node, "end"))
+            width_node = first_child(node, "width")
+            width = 0.25
+            if width_node is not None and len(width_node) > 1:
+                with contextlib.suppress(TypeError, ValueError):
+                    width = float(str(width_node[1]))
+            if start and end:
+                half = width / 2 + 0.2
+                rectangles.append((min(start[0], end[0]) - half, min(start[1], end[1]) - half, max(start[0], end[0]) + half, max(start[1], end[1]) + half))
+        elif node[0] == "via":
+            at = point(first_child(node, "at"))
+            size_node = first_child(node, "size")
+            size = 0.6
+            if size_node is not None and len(size_node) > 1:
+                with contextlib.suppress(TypeError, ValueError):
+                    size = float(str(size_node[1]))
+            if at:
+                half = size / 2 + 0.2
+                rectangles.append((at[0] - half, at[1] - half, at[0] + half, at[1] + half))
+    return rectangles
+
+
 def pcb_footprints_from_root(root_node: list[Node]) -> list[list[Node]]:
     return [node for node in children(root_node, "footprint")]
 
@@ -434,7 +472,7 @@ def choose_free_placement(root_node: list[Node], info: FootprintInfo) -> Placeme
     height = max(info.height_mm, 1.0) + margin * 2
     if width >= x1 - x0 or height >= y1 - y0:
         raise PcbSyncError(f"footprint {info.name} is too large for the board outline")
-    occupied = _occupied_pad_rectangles(root_node)
+    occupied = _occupied_pad_rectangles(root_node) + _copper_obstacle_rectangles(root_node)
     step = 1.27
     # Scan from the lower-left upward so additions naturally collect in empty
     # edge space without depending on component ordering. Clamp the final row
