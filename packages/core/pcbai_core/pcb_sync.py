@@ -417,9 +417,10 @@ def _occupied_pad_rectangles(root_node: list[Node], exclude_ref: str | None = No
     return rectangles
 
 
-def _copper_obstacle_rectangles(root_node: list[Node]) -> list[tuple[float, float, float, float]]:
-    """Bounding boxes for existing track/via copper retained during sync-only placement."""
-    rectangles: list[tuple[float, float, float, float]] = []
+def _copper_obstacles(root_node: list[Node]) -> tuple[list[tuple[float, float, float, float, float]], list[tuple[float, float, float]]]:
+    """Track capsules and via circles for copper retained during placement."""
+    segments: list[tuple[float, float, float, float, float]] = []
+    vias: list[tuple[float, float, float]] = []
 
     def point(node: list[Node] | None) -> tuple[float, float] | None:
         if node is None or len(node) < 3:
@@ -440,8 +441,7 @@ def _copper_obstacle_rectangles(root_node: list[Node]) -> list[tuple[float, floa
                 with contextlib.suppress(TypeError, ValueError):
                     width = float(str(width_node[1]))
             if start and end:
-                half = width / 2 + 0.2
-                rectangles.append((min(start[0], end[0]) - half, min(start[1], end[1]) - half, max(start[0], end[0]) + half, max(start[1], end[1]) + half))
+                segments.append((start[0], start[1], end[0], end[1], width / 2 + 0.2))
         elif node[0] == "via":
             at = point(first_child(node, "at"))
             size_node = first_child(node, "size")
@@ -450,21 +450,108 @@ def _copper_obstacle_rectangles(root_node: list[Node]) -> list[tuple[float, floa
                 with contextlib.suppress(TypeError, ValueError):
                     size = float(str(size_node[1]))
             if at:
-                half = size / 2 + 0.2
-                rectangles.append((at[0] - half, at[1] - half, at[0] + half, at[1] + half))
-    return rectangles
+                vias.append((at[0], at[1], size / 2 + 0.2))
+    return segments, vias
+
+
+def _point_segment_distance(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
+    import math
+
+    dx = bx - ax
+    dy = by - ay
+    length_sq = dx * dx + dy * dy
+    if length_sq == 0:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_sq))
+    closest_x = ax + t * dx
+    closest_y = ay + t * dy
+    return math.hypot(px - closest_x, py - closest_y)
+
+
+def _orientation(ax: float, ay: float, bx: float, by: float, cx: float, cy: float) -> float:
+    return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+
+
+def _on_segment(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> bool:
+    eps = 1e-9
+    return min(ax, bx) - eps <= px <= max(ax, bx) + eps and min(ay, by) - eps <= py <= max(ay, by) + eps
+
+
+def _segments_intersect(ax: float, ay: float, bx: float, by: float, cx: float, cy: float, dx: float, dy: float) -> bool:
+    eps = 1e-9
+    o1 = _orientation(ax, ay, bx, by, cx, cy)
+    o2 = _orientation(ax, ay, bx, by, dx, dy)
+    o3 = _orientation(cx, cy, dx, dy, ax, ay)
+    o4 = _orientation(cx, cy, dx, dy, bx, by)
+    if ((o1 > eps and o2 < -eps) or (o1 < -eps and o2 > eps)) and ((o3 > eps and o4 < -eps) or (o3 < -eps and o4 > eps)):
+        return True
+    if abs(o1) <= eps and _on_segment(cx, cy, ax, ay, bx, by):
+        return True
+    if abs(o2) <= eps and _on_segment(dx, dy, ax, ay, bx, by):
+        return True
+    if abs(o3) <= eps and _on_segment(ax, ay, cx, cy, dx, dy):
+        return True
+    return abs(o4) <= eps and _on_segment(bx, by, cx, cy, dx, dy)
+
+
+def _segment_segment_distance(ax: float, ay: float, bx: float, by: float, cx: float, cy: float, dx: float, dy: float) -> float:
+    if _segments_intersect(ax, ay, bx, by, cx, cy, dx, dy):
+        return 0.0
+    return min(
+        _point_segment_distance(ax, ay, cx, cy, dx, dy),
+        _point_segment_distance(bx, by, cx, cy, dx, dy),
+        _point_segment_distance(cx, cy, ax, ay, bx, by),
+        _point_segment_distance(dx, dy, ax, ay, bx, by),
+    )
+
+
+def _point_in_rectangle(x: float, y: float, rect: tuple[float, float, float, float]) -> bool:
+    return rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]
+
+
+def _point_rectangle_distance(x: float, y: float, rect: tuple[float, float, float, float]) -> float:
+    import math
+
+    dx = max(rect[0] - x, 0.0, x - rect[2])
+    dy = max(rect[1] - y, 0.0, y - rect[3])
+    return math.hypot(dx, dy)
+
+
+def _segment_rectangle_distance(ax: float, ay: float, bx: float, by: float, rect: tuple[float, float, float, float]) -> float:
+    if _point_in_rectangle(ax, ay, rect) or _point_in_rectangle(bx, by, rect):
+        return 0.0
+    x0, y0, x1, y1 = rect
+    edges = (
+        (x0, y0, x1, y0),
+        (x1, y0, x1, y1),
+        (x1, y1, x0, y1),
+        (x0, y1, x0, y0),
+    )
+    return min(_segment_segment_distance(ax, ay, bx, by, ex0, ey0, ex1, ey1) for ex0, ey0, ex1, ey1 in edges)
+
+
+def _copper_collision(
+    rect: tuple[float, float, float, float],
+    segments: list[tuple[float, float, float, float, float]],
+    vias: list[tuple[float, float, float]],
+) -> bool:
+    eps = 1e-9
+    for ax, ay, bx, by, radius in segments:
+        if _segment_rectangle_distance(ax, ay, bx, by, rect) <= radius + eps:
+            return True
+    return any(_point_rectangle_distance(cx, cy, rect) <= radius + eps for cx, cy, radius in vias)
 
 
 def pcb_footprints_from_root(root_node: list[Node]) -> list[list[Node]]:
     return [node for node in children(root_node, "footprint")]
 
 
-def choose_free_placement(root_node: list[Node], info: FootprintInfo) -> Placement:
+def choose_free_placement(root_node: list[Node], info: FootprintInfo, allow_copper_overlap: bool = False) -> Placement:
     """Choose a deterministic non-overlapping bounding-box placement.
 
-    This is deliberately conservative: it avoids physical pads rather than
-    trying to infer a layout intent. Users can refine it with the normal move
-    command, while the command never silently overlaps existing copper.
+    Footprints are always hard obstacles. Existing track/via copper is avoided
+    when it will be retained; a routed sync may fall back to copper-overlapping
+    space only because a successful route discards that copper.
     """
     x0, y0, x1, y1 = _outline_bbox(root_node)
     margin = 1.0
@@ -472,22 +559,34 @@ def choose_free_placement(root_node: list[Node], info: FootprintInfo) -> Placeme
     height = max(info.height_mm, 1.0) + margin * 2
     if width >= x1 - x0 or height >= y1 - y0:
         raise PcbSyncError(f"footprint {info.name} is too large for the board outline")
-    occupied = _occupied_pad_rectangles(root_node) + _copper_obstacle_rectangles(root_node)
+    occupied = _occupied_pad_rectangles(root_node)
+    copper_segments, copper_vias = _copper_obstacles(root_node)
     step = 1.27
-    # Scan from the lower-left upward so additions naturally collect in empty
-    # edge space without depending on component ordering. Clamp the final row
-    # and column inside the outline instead of stepping beyond it.
-    row_count = max(1, int((y1 - y0 - height) / step) + 1)
-    col_count = max(1, int((x1 - x0 - width) / step) + 1)
-    for row in range(row_count):
-        cy = max(y0 + height / 2, y1 - height / 2 - row * step)
-        for col in range(col_count):
-            cx = min(x1 - width / 2, x0 + width / 2 + col * step)
-            candidate = (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
-            if any(_rectangles_overlap(candidate, existing) for existing in occupied):
-                continue
-            return Placement(ref="", x=round(cx, 4), y=round(cy, 4), rotation=0.0, side="Top")
-    raise PcbSyncError(f"no collision-free placement remains on the board for {info.name}")
+
+    def scan(avoid_copper: bool) -> Placement | None:
+        # Scan from the lower-left upward so additions naturally collect in empty
+        # edge space without depending on component ordering. Clamp the final row
+        # and column inside the outline instead of stepping beyond it.
+        row_count = max(1, int((y1 - y0 - height) / step) + 1)
+        col_count = max(1, int((x1 - x0 - width) / step) + 1)
+        for row in range(row_count):
+            cy = max(y0 + height / 2, y1 - height / 2 - row * step)
+            for col in range(col_count):
+                cx = min(x1 - width / 2, x0 + width / 2 + col * step)
+                candidate = (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
+                if any(_rectangles_overlap(candidate, existing) for existing in occupied):
+                    continue
+                if avoid_copper and _copper_collision(candidate, copper_segments, copper_vias):
+                    continue
+                return Placement(ref="", x=round(cx, 4), y=round(cy, 4), rotation=0.0, side="Top")
+        return None
+
+    placement = scan(True)
+    if placement is None and allow_copper_overlap:
+        placement = scan(False)
+    if placement is None:
+        raise PcbSyncError(f"no collision-free placement remains on the board for {info.name}")
+    return placement
 
 
 
@@ -579,6 +678,7 @@ def sync_project_pcb(
     project: Project,
     schematic_nets: dict[str, set[tuple[str, str]]] | None = None,
     resolved_assignments: dict[tuple[str, str], str] | None = None,
+    allow_copper_overlap: bool = False,
 ) -> PcbSyncResult:
     """Apply schematic connectivity and add missing footprints to the PCB."""
     if schematic_nets is None:
@@ -682,7 +782,7 @@ def sync_project_pcb(
                 insert_at = index
                 break
         for ref, value, footprint_name_value, fields, dnp, info in missing:
-            placement = choose_free_placement(root_node, info)
+            placement = choose_free_placement(root_node, info, allow_copper_overlap=allow_copper_overlap)
             placement.ref = ref
             pad_nets = {str(pad.number): assignments[(ref, str(pad.number))] for pad in info.pads if (ref, str(pad.number)) in assignments}
             embedded = embed_footprint(
@@ -907,7 +1007,7 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
     schematic_nets = schematic_netlist_pinsets(project.sch_path)
     initial_graph = build_design_graph(project)
     assignments = resolve_pcb_assignments(schematic_nets, initial_graph)
-    sync_result = sync_project_pcb(project, schematic_nets, assignments)
+    sync_result = sync_project_pcb(project, schematic_nets, assignments, allow_copper_overlap=True)
     sync_bytes = project.pcb_path.read_bytes()
     parsed = parse_file(project.pcb_path)
     if not parsed or not isinstance(parsed[0], list):

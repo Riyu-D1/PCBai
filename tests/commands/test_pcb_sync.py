@@ -81,7 +81,7 @@ def test_sync_inserts_missing_footprint_and_applies_pin_connectivity(tmp_path: P
 
 
 def test_copper_obstacles_include_tracks_and_vias(project_dir: Path) -> None:
-    from pcbai_core.pcb_sync import _copper_obstacle_rectangles
+    from pcbai_core.pcb_sync import _copper_obstacles
 
     parsed = parse_file(open_project(project_dir).pcb_path)
     root_node = parsed[0]
@@ -90,10 +90,48 @@ def test_copper_obstacles_include_tracks_and_vias(project_dir: Path) -> None:
         ["via", ["at", "30", "30"], ["size", "0.8"]],
     ])
 
-    rectangles = _copper_obstacle_rectangles(root_node)
+    segments, vias = _copper_obstacles(root_node)
 
-    assert (9.55, 9.55, 20.45, 10.45) in rectangles
-    assert (29.4, 29.4, 30.6, 30.6) in rectangles
+    assert any(item[:4] == (10.0, 10.0, 20.0, 10.0) and item[4] == pytest.approx(0.45) for item in segments)
+    assert any(item[:2] == (30.0, 30.0) and item[2] == pytest.approx(0.6) for item in vias)
+
+
+def _outline_root_with_copper(copper: list) -> list:
+    return [
+        "kicad_pcb",
+        ["gr_line", ["start", "0", "0"], ["end", "50", "0"], ["layer", "Edge.Cuts"]],
+        ["gr_line", ["start", "50", "0"], ["end", "50", "50"], ["layer", "Edge.Cuts"]],
+        ["gr_line", ["start", "50", "50"], ["end", "0", "50"], ["layer", "Edge.Cuts"]],
+        ["gr_line", ["start", "0", "50"], ["end", "0", "0"], ["layer", "Edge.Cuts"]],
+        *copper,
+    ]
+
+
+def test_diagonal_track_does_not_block_clear_placement_corners() -> None:
+    from pcbai_core.gen.symbols import load_footprint
+    from pcbai_core.pcb_sync import choose_free_placement
+
+    root = _outline_root_with_copper([
+        ["segment", ["start", "0", "0"], ["end", "50", "50"], ["width", "0.2"]],
+    ])
+
+    placement = choose_free_placement(root, load_footprint("R_0603_1608Metric"))
+
+    assert abs(placement.x - placement.y) > 10
+
+
+def test_routed_sync_may_place_over_copper_it_will_replace() -> None:
+    from pcbai_core.gen.symbols import load_footprint
+    from pcbai_core.pcb_sync import choose_free_placement
+
+    root = _outline_root_with_copper([
+        ["segment", ["start", "0", "0"], ["end", "50", "50"], ["width", "20"]],
+        ["segment", ["start", "0", "50"], ["end", "50", "0"], ["width", "20"]],
+    ])
+
+    placement = choose_free_placement(root, load_footprint("R_0603_1608Metric"), allow_copper_overlap=True)
+
+    assert placement.x > 0 and placement.y > 0
 
 
 def test_sync_places_multiple_missing_footprints_at_different_positions(tmp_path: Path) -> None:
