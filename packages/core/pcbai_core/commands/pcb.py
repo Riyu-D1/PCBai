@@ -917,14 +917,18 @@ class SyncPcbCommand(BaseCommand):
         try:
             from ..pcb_sync import (
                 PcbSyncExternalChangeError,
-                route_synchronized_project,
+                _route_synchronized_project,
                 sync_project_pcb,
             )
 
             if self.route:
-                self.result = route_synchronized_project(project, router=self.router)
+                self.result, sync_result = _route_synchronized_project(project, router=self.router)
+                if self.inverse is not None:
+                    self.inverse["pcb_bytes_b64"] = base64.b64encode(sync_result.input_bytes).decode("ascii")
             else:
                 result = sync_project_pcb(project)
+                if self.inverse is not None:
+                    self.inverse["pcb_bytes_b64"] = base64.b64encode(result.input_bytes).decode("ascii")
                 self.result = {
                     "ok": True,
                     "sync": {

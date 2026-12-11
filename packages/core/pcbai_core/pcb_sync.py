@@ -28,7 +28,16 @@ from .gen.symbols import (
 )
 from .graph.build import build_design_graph, pad_position, schematic_component_map
 from .kicad.project import footprint_name, footprint_reference, position
-from .kicad.sexpr import Node, SAtom, child_value, children, first_child, parse_file, write_file
+from .kicad.sexpr import (
+    Node,
+    SAtom,
+    child_value,
+    children,
+    first_child,
+    parse,
+    parse_file,
+    write_file,
+)
 from .models import DesignGraph, Project
 
 
@@ -40,6 +49,10 @@ class PcbSyncExternalChangeError(PcbSyncError):
     """The board changed outside PCBai while a route was being computed."""
 
 
+class PcbSyncRouteError(PcbSyncError):
+    """Routing failed after synchronization was safely rolled back."""
+
+
 @dataclass
 class PcbSyncResult:
     inserted: list[str] = field(default_factory=list)
@@ -49,6 +62,7 @@ class PcbSyncResult:
     assigned_pads: int = 0
     renamed_nets: dict[str, str] = field(default_factory=dict)
     skipped_no_footprint: list[str] = field(default_factory=list)
+    input_bytes: bytes = field(default_factory=bytes, repr=False)
 
 
 def pin_net_assignments(schematic_nets: dict[str, set[tuple[str, str]]]) -> dict[tuple[str, str], str]:
@@ -691,7 +705,8 @@ def sync_project_pcb(
     schematic_components = schematic_component_map(project)
     assignments = resolved_assignments or resolve_pcb_assignments(schematic_nets, graph)
     renames = compute_safe_net_renames(graph, assignments)
-    parsed = parse_file(project.pcb_path)
+    source_bytes = project.pcb_path.read_bytes()
+    parsed = parse(source_bytes.decode("utf-8"))
     if not parsed or not isinstance(parsed[0], list):
         raise PcbSyncError(f"cannot parse PCB: {project.pcb_path}")
     root_node = parsed[0]
@@ -702,7 +717,7 @@ def sync_project_pcb(
         for old_name, new_name in renames.items():
             if old_name in net_numbers:
                 net_numbers[new_name] = net_numbers.pop(old_name)
-    result = PcbSyncResult(renamed_nets=dict(renames))
+    result = PcbSyncResult(renamed_nets=dict(renames), input_bytes=source_bytes)
 
     # Validate insertions before mutating the file so an unsupported library
     # cannot leave a partially synchronized board behind.
@@ -807,6 +822,8 @@ def sync_project_pcb(
             result.inserted.append(ref)
     if legacy:
         _top_level_net_nodes(root_node, net_numbers)
+    if project.pcb_path.read_bytes() != source_bytes:
+        raise PcbSyncExternalChangeError("PCB changed outside PCBai while synchronization was being prepared; board was not changed")
     write_file(project.pcb_path, parsed)
     return result
 
@@ -994,7 +1011,7 @@ def _sync_result_payload(sync_result: PcbSyncResult) -> dict[str, object]:
     }
 
 
-def route_synchronized_project(project: Project, timeout_s: int = 300, router: str = "auto") -> dict[str, object]:
+def _route_synchronized_project(project: Project, timeout_s: int = 300, router: str = "auto") -> tuple[dict[str, object], PcbSyncResult]:
     """Synchronize the PCB, then route its authoritative schematic connectivity.
 
     Existing copper is replaced only after a router produces a successful
@@ -1011,7 +1028,6 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
     schematic_nets = schematic_netlist_pinsets(project.sch_path)
     initial_graph = build_design_graph(project)
     assignments = resolve_pcb_assignments(schematic_nets, initial_graph)
-    pre_sync_bytes = project.pcb_path.read_bytes()
     sync_result = sync_project_pcb(project, schematic_nets, assignments, allow_copper_overlap=True)
     sync_bytes = project.pcb_path.read_bytes()
     parsed = parse_file(project.pcb_path)
@@ -1080,31 +1096,32 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
         # A placement made over copper is only safe when the successful router
         # actually discards that copper. Roll the whole sync back on failure so
         # retained tracks/vias cannot short against newly inserted pads.
-        project.pcb_path.write_bytes(pre_sync_bytes)
-        messages = [result.message] if result.message else []
-        messages.append("autorouting failed; schematic-to-PCB synchronization was rolled back")
-        return {
-            "ok": False,
-            "router": result.router,
-            "routed_nets": result.routed_nets,
-            "unrouted_nets": result.unrouted_nets,
-            "segments_and_vias": 0,
-            "zones_refilled": 0,
-            "sync_rolled_back": True,
-            "messages": messages,
-        }
+        project.pcb_path.write_bytes(sync_result.input_bytes)
+        detail = result.message or (", ".join(result.unrouted_nets) if result.unrouted_nets else "router failure")
+        raise PcbSyncRouteError(
+            f"autorouting failed or is incomplete ({detail}); schematic-to-PCB synchronization was rolled back and existing copper remains unchanged"
+        )
     filled, fill_message = refill_zones(project.pcb_path)
     messages = [result.message] if result.message else []
     messages.append(fill_message)
     if result.ok and added:
         messages.append(f"router wrote {added} trace segments/vias")
-    return {
-        "ok": result.ok,
-        "router": result.router,
-        "routed_nets": result.routed_nets,
-        "unrouted_nets": result.unrouted_nets,
-        "segments_and_vias": added,
-        "zones_refilled": filled,
-        "messages": messages,
-        "sync": _sync_result_payload(sync_result),
-    }
+    return (
+        {
+            "ok": result.ok,
+            "router": result.router,
+            "routed_nets": result.routed_nets,
+            "unrouted_nets": result.unrouted_nets,
+            "segments_and_vias": added,
+            "zones_refilled": filled,
+            "messages": messages,
+            "sync": _sync_result_payload(sync_result),
+        },
+        sync_result,
+    )
+
+
+def route_synchronized_project(project: Project, timeout_s: int = 300, router: str = "auto") -> dict[str, object]:
+    """Synchronize the PCB, then route its authoritative schematic connectivity."""
+    result, _sync_result = _route_synchronized_project(project, timeout_s=timeout_s, router=router)
+    return result
