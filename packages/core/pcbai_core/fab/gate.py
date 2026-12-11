@@ -471,18 +471,24 @@ def run_gate(
 
 
 def gate_status(report_path: str | Path) -> dict[str, Any]:
+    """Inspect a gate report without mutating it.
+
+    Status reads happen when importing or listing untrusted local projects, so
+    they must never rewrite a report through a filesystem link. Explicit
+    invalidation remains available through ``invalidate_signoff``.
+    """
     rp = Path(report_path)
     if not rp.exists():
         return {"status": "missing", "signed_off": False, "invalidated_by": "no gate report"}
-    if not validate_signoff(rp):
-        report = invalidate_signoff(rp)
-        invalidated = "report or artifacts changed" if report.status != GateStatus.signed_off else None
-    else:
-        report = GateReport.model_validate_json(rp.read_text(encoding="utf-8"))
-        invalidated = None
+    report = GateReport.model_validate_json(rp.read_text(encoding="utf-8"))
+    invalidated = None
+    status = report.status
+    if report.status == GateStatus.signed_off and not validate_signoff(rp):
+        invalidated = "report or artifacts changed"
+        status = GateStatus.ready_for_signoff if not report.blocking and not report.unfitted else GateStatus.blocked
     return {
-        "status": report.status.value,
-        "signed_off": report.status == GateStatus.signed_off,
+        "status": status.value,
+        "signed_off": report.status == GateStatus.signed_off and invalidated is None,
         "invalidated_by": invalidated,
         "report": str(rp),
     }
