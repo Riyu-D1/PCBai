@@ -14,7 +14,7 @@ PCBai is original MIT-licensed code. This file tracks external projects whose be
 - MCP Python SDK — MIT — Model Context Protocol server.
 - React/Vite/TypeScript/three.js — MIT — web application stack.
 - ESLint, @eslint/js, typescript-eslint, eslint-plugin-react-hooks — MIT — development-only TypeScript/React lint tooling.
-- KiCanvas — MIT — browser KiCad viewer bundled in `packages/web/public/kicanvas/` from upstream commit `b031159eb74aaa7eef2b026fd85d35bc05ff2095`; upstream license included beside it.
+- KiCanvas — MIT — browser KiCad viewer bundled in `packages/web/public/kicanvas/` from upstream commit `b031159eb74aaa7eef2b026fd85d35bc05ff2095` with small documented PCBai compatibility patches; upstream license included beside it.
 - Electron — MIT — desktop shell runtime; packaged Electron artifacts also contain the upstream `LICENSE` and `LICENSES.chromium.html` notices for Chromium/Node components.
 - electron-builder/electron-updater — MIT — installer packaging and future update hook.
 - PyInstaller — GPL-2.0-or-later with a special exception for frozen applications — build-time packager for the Python localhost sidecar; not linked into PCBai source.

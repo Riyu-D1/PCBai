@@ -81,3 +81,7 @@ No additional external skill was installed for licensing/product groundwork. The
 
 - `test-driven-development` guided the regression posture, but the installer-smoke work was characterization/integration validation rather than pure test-first development: the first real Linux run exposed the relative AppImage path failure, the workflow was corrected to pass an absolute path, and the same real installed-artifact flow was rerun green. No unit test was manufactured for Electron/OS package installation because the meaningful boundary is the real installer/application process.
 - `playwright-skill` guidance was applied to the desktop-webview smoke flow: drive the real installed executable, wait for semantic UI/application states, and assert durable project/API evidence rather than screenshots alone.
+
+## Run 3 KiCad 10 net highlighting
+
+`test-driven-development` guidance was applied by first using the testing agent's real-browser failure as the behavioral regression: the inspector selected GND while the canvas changed by zero pixels. The fix was then validated at the parser/identity layer rather than with a board-specific overlay. `playwright-skill` guidance shaped the durable browser regression in `packages/web/scripts/validate-viewer-interactions.mjs`: drive the real viewer, use pixel evidence for the canvas-only behavior, verify clearing as an exact return to baseline, and preserve screenshots in `docs/screenshots/`.
