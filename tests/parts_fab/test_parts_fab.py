@@ -745,6 +745,24 @@ def test_backward_reference_survives_a_following_semicolon_clause():
     assert clearance.refs == ["U1"]
 
 
+def test_unspaced_semicolon_separates_width_limit_from_defect():
+    findings = parse_fab_review("Minimum trace width is 0.10 mm;TP1 is affected by an undersized drill.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+
+
+def test_unspaced_semicolon_preserves_distinct_pad_defects():
+    findings = parse_fab_review("Annular ring at U1 pad 1 is too small;annular ring at U1 pad 2 is too small.")
+    assert len([finding for finding in findings if finding.rule == "annular-ring"]) == 2
+
+
+def test_colon_introduced_defect_is_not_a_backward_reference():
+    findings = parse_fab_review("Clearance is too small, U1 is affected by the issue: solder mask expansion is unacceptable.")
+    clearance = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    soldermask = next(finding for finding in findings if finding.rule == "soldermask")
+    assert clearance.refs == []
+    assert soldermask.refs == ["U1"]
+
+
 def test_distinct_unreferenced_trace_width_sentences_are_not_merged():
     findings = parse_fab_review(
         "Trace width is below the minimum. Trace width at the inner layer is also below the minimum."
