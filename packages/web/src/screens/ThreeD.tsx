@@ -156,7 +156,7 @@ export default function ThreeD() {
 
   useEffect(() => {
     const sharedRef = workspaceSelection.selection.ref;
-    if (sharedRef && sharedRef !== highlightRef) {
+    if (sharedRef && status === "ready") {
       setHighlightRef(sharedRef);
       highlightReference(sharedRef);
     }
