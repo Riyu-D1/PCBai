@@ -10,7 +10,7 @@ from typing import Any
 from ..gen.flip import flip_footprint_node_in_place, zone_coordinate_nodes
 from ..gen.symbols import rotate_kicad_point
 from ..kicad.project import open_project, position
-from ..kicad.sexpr import Node, children, dumps, first_child, parse_file, write_file
+from ..kicad.sexpr import Node, SAtom, children, dumps, first_child, parse_file, write_file
 from .base import (
     BaseCommand,
     CommandError,
@@ -117,11 +117,36 @@ def _rotate_pads(fp: list[Node], rotation_delta: float) -> None:
             pad_at.append(text)
 
 
+def _normalize_semantic_pcb_nodes(node: list[Node]) -> None:
+    """Canonicalize numeric spelling and omitted zero rotation for undo comparison."""
+    import math
+
+    for index, item in enumerate(node):
+        if isinstance(item, list):
+            _normalize_semantic_pcb_nodes(item)
+        elif isinstance(item, SAtom) and not getattr(item, "quoted", False):
+            try:
+                value = float(str(item))
+            except ValueError:
+                continue
+            if math.isfinite(value):
+                node[index] = num(value)
+    if node and str(node[0]) == "at" and len(node) == 4:
+        try:
+            if float(str(node[3])) == 0.0:
+                node.pop()
+        except (TypeError, ValueError):
+            pass
+
+
 def _pcb_semantic_sha256(path: Path) -> str:
     try:
         parsed = parse_file(path)
     except Exception as exc:
         raise CommandError(f"cannot parse PCB before zone refill undo: {exc}") from exc
+    for root in parsed:
+        if isinstance(root, list):
+            _normalize_semantic_pcb_nodes(root)
     return hashlib.sha256(dumps(parsed).encode("utf-8")).hexdigest()
 
 

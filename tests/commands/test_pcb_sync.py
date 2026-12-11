@@ -4,7 +4,13 @@ import shutil
 from pathlib import Path
 
 import pytest
-from pcbai_core.commands import AddComponentCommand, SyncPcbCommand, apply_command, undo_last
+from pcbai_core.commands import (
+    AddComponentCommand,
+    MoveFootprintCommand,
+    SyncPcbCommand,
+    apply_command,
+    undo_last,
+)
 from pcbai_core.diff import schematic_netlist_pinsets
 from pcbai_core.graph.build import load_graph
 from pcbai_core.kicad.project import footprint_reference, open_project, pcb_footprints, position
@@ -127,6 +133,18 @@ def test_sync_pcb_command_restores_byte_exact_board_on_undo(tmp_path: Path) -> N
     assert footprint_by_ref(project, "R99") is None
     undo_last(project)
     assert open_project(project).pcb_path.read_bytes() == before
+
+
+def test_sync_undo_accepts_semantically_same_zero_rotation_after_move_undo(tmp_path: Path) -> None:
+    project = copy_fast_test(tmp_path)
+    apply_command(project, SyncPcbCommand(route=False))
+    x, y, _rotation = position(footprint_by_ref(project, "C1"))
+    apply_command(project, MoveFootprintCommand("C1", x + 1, y, rotation=0))
+    undo_last(project)
+
+    undo_last(project)
+
+    assert position(footprint_by_ref(project, "C1"))[:2] == pytest.approx((x, y))
 
 
 def test_sync_undo_refuses_to_erase_later_unjournaled_pcb_edit(tmp_path: Path) -> None:
