@@ -25,7 +25,9 @@ from .pcb import (
     add_stitching_vias,
     apply_traces,
     build_pcb,
+    expand_copper_keepout_layers,
     fit_auto_board_size,
+    generated_copper_layer_names,
     gnd_stitching_positions,
     plan_placement,
 )
@@ -347,7 +349,7 @@ def write_design_rules(out: Path, board_name: str, preset: object, overwrite: bo
     return target
 
 
-def write_project_libraries(out: Path, design: ExpandedDesign) -> list[Path]:
+def write_project_libraries(out: Path, design: ExpandedDesign, copper_layers: int = 2) -> list[Path]:
     """Copy the vendored symbol/footprint libraries into a generated project.
 
     KiCad ERC checks library configuration even when symbol definitions are
@@ -360,11 +362,17 @@ def write_project_libraries(out: Path, design: ExpandedDesign) -> list[Path]:
     fp_dir = out / "pcbai.pretty"
     fp_dir.mkdir(exist_ok=True)
     footprint_files: list[Path] = []
+    copper_layer_names = generated_copper_layer_names(copper_layers)
     for name in sorted({str(comp.footprint).split(":")[-1] for comp in components}):
         src = FOOTPRINT_DIR / f"{name}.kicad_mod"
         if src.exists():
             target = fp_dir / src.name
-            shutil.copyfile(src, target)
+            parsed = parse_file(src)
+            footprint_root = parsed[0] if parsed else None
+            if isinstance(footprint_root, list) and expand_copper_keepout_layers(footprint_root, copper_layer_names):
+                write_file(target, parsed)
+            else:
+                shutil.copyfile(src, target)
             footprint_files.append(target)
     sym_table = out / "sym-lib-table"
     fp_table = out / "fp-lib-table"
@@ -535,6 +543,7 @@ def generate(
         write_file(path, [sheet])
         schematic_paths.append(path)
 
+    copper_layers = int(board.get("layers", 2))
     pcb, placements = build_pcb(
         design,
         width,
@@ -543,7 +552,7 @@ def generate(
         project=board_name,
         sheetfile=sch_path.name,
         sheet_uuid=sheet_uuid,
-        copper_layers=int(board.get("layers", 2)),
+        copper_layers=copper_layers,
     )
 
     raw_spec = yaml.safe_load(spec_text)
@@ -559,7 +568,7 @@ def generate(
     (out / "pcbai.yaml").write_text(yaml.safe_dump(pcbai_yaml, sort_keys=False), encoding="utf-8")
     if not spec_exists or existing_spec_text not in {spec_text, normalized_spec_text}:
         _write_text_atomically(spec_path, normalized_spec_text)
-    library_files = write_project_libraries(out, design)
+    library_files = write_project_libraries(out, design, copper_layers=copper_layers)
     rule_file = write_design_rules(out, board_name, spec.board.get("stackup_preset"))
     generated_files = [
         *(str(path) for path in schematic_paths),

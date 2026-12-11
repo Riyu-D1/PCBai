@@ -964,6 +964,39 @@ def fit_auto_board_size(design: ExpandedDesign) -> tuple[float, float]:
         best = (width, height)
     return best
 
+def generated_copper_layer_names(copper_layers: int) -> list[str]:
+    if copper_layers not in {2, 4}:
+        raise ValueError(f"generated boards support 2 or 4 copper layers, got {copper_layers!r}")
+    names = ["F.Cu"]
+    if copper_layers == 4:
+        names.extend(["In1.Cu", "In2.Cu"])
+    names.append("B.Cu")
+    return names
+
+
+def expand_copper_keepout_layers(footprint_node: list[Node], copper_layer_names: list[str]) -> bool:
+    """Expand outer-layer copper-pour keepouts across generated inner copper."""
+    changed = False
+    for zone in children(footprint_node, "zone"):
+        keepout = first_child(zone, "keepout")
+        layers_node = first_child(zone, "layers")
+        if not keepout or not layers_node or not copper_layer_names:
+            continue
+        copperpour_blocked = any(
+            isinstance(item, list) and len(item) >= 2 and str(item[0]) == "copperpour" and str(item[1]) == "not_allowed"
+            for item in keepout[1:]
+        )
+        existing_layers = [str(layer) for layer in layers_node[1:]]
+        if not copperpour_blocked or not {"F.Cu", "B.Cu"} <= set(existing_layers):
+            continue
+        for layer in copper_layer_names:
+            if layer not in existing_layers:
+                layers_node.append(Q(layer))
+                existing_layers.append(layer)
+                changed = True
+    return changed
+
+
 def embed_footprint(
     comp_ref: str,
     value: str,
@@ -1000,6 +1033,8 @@ def embed_footprint(
             rotation=top_rotation,
             side="Top",
         )
+
+    expand_copper_keepout_layers(node, copper_layer_names or [])
 
     # `placement` is the desired centre of the footprint bounding box. KiCad's
     # `at` is the footprint origin, which is pin 1 for many connectors.
@@ -1068,18 +1103,6 @@ def embed_footprint(
             if not any(isinstance(c, list) and node_name(c) == "uuid" for c in child):
                 child.append(["uuid", Q(_uuid())])
         if name == "zone":
-            keepout = first_child(child, "keepout")
-            layers_node = first_child(child, "layers")
-            if keepout and layers_node and copper_layer_names:
-                copperpour_blocked = any(
-                    isinstance(item, list) and len(item) >= 2 and str(item[0]) == "copperpour" and str(item[1]) == "not_allowed"
-                    for item in keepout[1:]
-                )
-                existing_layers = [str(layer) for layer in layers_node[1:]]
-                if copperpour_blocked and {"F.Cu", "B.Cu"} <= set(existing_layers):
-                    for layer in copper_layer_names:
-                        if layer not in existing_layers:
-                            layers_node.append(Q(layer))
             # Unlike pads and footprint graphics, zones embedded in footprints
             # are stored in absolute board coordinates in .kicad_pcb files.
             # KiCad-written boards confirm this; copying the library-local
@@ -1164,19 +1187,15 @@ def build_pcb(
     copper_layers: int = 2,
 ) -> tuple[list[Node], dict[str, Placement]]:
     placements = plan_placement(design, width, height)
-    if copper_layers not in {2, 4}:
-        raise ValueError(f"generated boards support 2 or 4 copper layers, got {copper_layers!r}")
+    copper_layer_names = generated_copper_layer_names(copper_layers)
 
     copper_layer_nodes: list[Node] = [["0", Q("F.Cu"), B("signal")]]
-    copper_layer_names = ["F.Cu"]
     if copper_layers == 4:
         copper_layer_nodes.extend([
             ["4", Q("In1.Cu"), B("signal")],
             ["6", Q("In2.Cu"), B("signal")],
         ])
-        copper_layer_names.extend(["In1.Cu", "In2.Cu"])
     copper_layer_nodes.append(["2", Q("B.Cu"), B("signal")])
-    copper_layer_names.append("B.Cu")
 
     header: list[Node] = [
         ["version", "20260206"],
