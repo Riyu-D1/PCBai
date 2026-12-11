@@ -336,6 +336,7 @@ class FabReviewFinding(PCBaiModel):
     ref: str | None = None
     refs: list[str] = Field(default_factory=list)
     severity: Severity = Severity.info
+    rule: str | None = None
     message: str
     evidence: list[Evidence] = Field(default_factory=list)
     proposed_action: str | None = None

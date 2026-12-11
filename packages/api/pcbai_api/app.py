@@ -1058,9 +1058,10 @@ def get_registered_fab_review(key: str, notes: str | None = None) -> JSONRespons
             is_file = candidate.exists()
         except OSError:
             is_file = False
+        pcb_path = project_from_key(key).pcb_path
         if is_file:
-            return parse_fab_review_file(candidate)
-        return parse_fab_review(notes)
+            return parse_fab_review_file(candidate, pcb_path=pcb_path)
+        return parse_fab_review(notes, pcb_path=pcb_path)
 
     return respond(work)
 
@@ -1897,9 +1898,10 @@ def fab_review(path: str, notes: str) -> JSONResponse:
             is_file = candidate.exists()
         except OSError:
             is_file = False
+        pcb_path = project(path).pcb_path
         if is_file:
-            return parse_fab_review_file(candidate)
-        return parse_fab_review(notes)
+            return parse_fab_review_file(candidate, pcb_path=pcb_path)
+        return parse_fab_review(notes, pcb_path=pcb_path)
 
     return respond(work)
 

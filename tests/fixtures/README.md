@@ -24,3 +24,4 @@ The B1 import validation downloads public KiCad projects at pinned commits; the 
 
 The machine-readable copy is `third-party-projects.json`; keep the table and JSON in sync.
 `jlc-open-api/` contains two clearly separated Open API fixtures. `component-detail-live-shape.json` is synthetic shape-only test data derived from public live-probing field evidence; it is not captured supplier data. `permission-denied-403-recorded.json` is a small real error response reported by an independent public integration and contains no credentials or component data. Neither file proves live price, stock, currency, or API permission approval.
+`fab-review/real-public-cases.json` contains short attributed quotations from public JLCPCB review/rejection reports. They exist only as parser regression fixtures and are not fab rules, supplier data, or evidence about any PCBai-generated board.
