@@ -224,31 +224,3 @@ def _extract_refs(sentence: str) -> list[str]:
             refs.append(ref)
     return refs
 
-
-def _refs_near_match(sentence: str, match: re.Match[str]) -> list[str]:
-    spans = _extract_ref_spans(sentence)
-    if len(spans) <= 1:
-        return [ref for _start, _end, ref in spans]
-
-    match_start, match_end = match.span()
-    distances: list[tuple[int, str]] = []
-    for start, end, ref in spans:
-        if start < match_end and match_start < end:
-            distance = 0
-        else:
-            distance = min(abs(start - match_end), abs(match_start - end))
-        distances.append((distance, ref))
-    nearest = min(distance for distance, _ref in distances)
-    # Keep adjacent multi-ref features such as "clearance between R1 and R2"
-    # together while excluding a later independent issue in the same sentence.
-    threshold = nearest + 12
-    refs: list[str] = []
-    for distance, ref in distances:
-        if distance <= threshold and ref not in refs:
-            refs.append(ref)
-    return refs
-
-
-def _extract_ref(sentence: str) -> str | None:
-    refs = _extract_refs(sentence)
-    return refs[0] if refs else None
