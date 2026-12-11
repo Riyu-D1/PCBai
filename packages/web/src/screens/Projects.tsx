@@ -7,11 +7,37 @@ import { Card, CardHeader } from "../ui/Card";
 import { Input, Textarea } from "../ui/controls";
 import { basename } from "../ui/format";
 import { PageHeader } from "../ui/PageHeader";
-import { Pill } from "../ui/Pill";
+import { Pill, statusTone } from "../ui/Pill";
 
 type Starter = { id: string; title: string; description: string; spec: string; blocks: string[] };
 type BlockDoc = { type: string; description: string; ports: string[]; params: Record<string, unknown>; parts: Array<Record<string, unknown>>; warnings: string[] };
 type SpecValidation = { valid: boolean; errors: string[]; summary: { board?: string; blocks: number; connections: number; rails: number } | null };
+
+function formatTimestamp(value: string | null | undefined): string {
+  if (!value) return "not recorded";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "not recorded";
+  const options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+  if (date.getFullYear() !== new Date().getFullYear()) options.year = "numeric";
+  return date.toLocaleString(undefined, options);
+}
+
+function environmentRow(
+  label: string,
+  available: boolean,
+  availableText: string,
+  unavailableText: string,
+  detail?: string | null,
+  tone?: "neutral" | "success" | "warning" | "danger" | "info",
+) {
+  return (
+    <div className="environment-row">
+      <span>{label}</span>
+      <Pill tone={tone ?? (available ? "success" : "warning")}>{available ? availableText : unavailableText}</Pill>
+      {detail && <small>{detail}</small>}
+    </div>
+  );
+}
 
 export default function Projects() {
   const [path, setPath] = useState("");
@@ -149,6 +175,46 @@ export default function Projects() {
           <Card><span className="metric-label">3 · Check</span><p>Inspect schematic, board, parts fit, and gate evidence before any human sign-off.</p></Card>
         </div>
 
+        <Async load={() => api.getEnvironment()}>
+          {(environment) => (
+            <Card className="environment-card">
+              <CardHeader title="Environment" />
+              <div className="environment-grid">
+                {environmentRow(
+                  "KiCad",
+                  environment.kicad.available,
+                  environment.kicad.version ? `KiCad ${environment.kicad.version}` : "available",
+                  "not found",
+                  environment.kicad.available ? environment.kicad.path : environment.kicad.message,
+                )}
+                {environmentRow(
+                  "Parts snapshot",
+                  environment.parts_snapshot.available,
+                  environment.parts_snapshot.snapshot_date ? `snapshot ${environment.parts_snapshot.snapshot_date}` : "available",
+                  "not available",
+                  environment.parts_snapshot.row_count ? `${environment.parts_snapshot.row_count.toLocaleString()} rows` : null,
+                )}
+                {environmentRow(
+                  "MCP agent tools",
+                  environment.mcp.available,
+                  environment.mcp.tool_count ? `ready · ${environment.mcp.tool_count} tools` : "ready",
+                  "not ready",
+                  environment.mcp.available ? environment.mcp.path : environment.mcp.message,
+                )}
+                {environmentRow(
+                  "JLC Open API",
+                  environment.jlc_open_api.configured,
+                  "credentials configured",
+                  "credentials not configured",
+                  "configuration only; no live API test is performed here",
+                  environment.jlc_open_api.configured ? "info" : "warning",
+                )}
+              </div>
+              <p className="muted environment-note">{environment.parts_snapshot.note}</p>
+            </Card>
+          )}
+        </Async>
+
         <Card>
           <CardHeader title="Open project" />
           <form onSubmit={openProject}>
@@ -254,6 +320,11 @@ export default function Projects() {
                         {basename(p.path) || p.name}
                         {p.kicad_version != null && ` · KiCad ${p.kicad_version}`}
                       </div>
+                      <div className="project-card-meta">
+                        <span>Modified {formatTimestamp(p.modified_at)}</span>
+                        <Pill tone={statusTone(p.gate_status)}>{p.gate_status ? `Gate ${p.gate_status.replace(/_/g, " ")}` : "Gate not run"}</Pill>
+                      </div>
+                      {p.gate_generated_at && <div className="small-muted">Checked {formatTimestamp(p.gate_generated_at)}</div>}
                     </Card>
                   );
                 })}

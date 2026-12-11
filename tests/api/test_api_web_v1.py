@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import shutil
+from datetime import datetime
 from pathlib import Path
 
 import yaml
@@ -263,6 +264,9 @@ def test_gate_signoff_requires_human_name_and_artifact_uses_authorization(tmp_pa
     assert invalidated.status_code == 200
     assert invalidated.json()["data"]["signed_off"] is False
     assert invalidated.json()["data"]["invalidated_by"] == "source files changed after signoff"
+    listed = client.get("/projects", headers=auth())
+    assert listed.status_code == 200
+    assert listed.json()["data"][0]["gate_status"] == "ready_for_signoff"
 
 
 def test_visual_check_persists_to_project_yaml(tmp_path: Path, monkeypatch) -> None:
@@ -1362,3 +1366,70 @@ def test_commands_endpoint_router_preflight_prevents_partial_add_sync_batch(tmp_
 
     assert response.status_code != 200
     assert '"R90"' not in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_environment_reports_local_capabilities(tmp_path: Path, monkeypatch) -> None:
+    for name in ("JLC_OPEN_APP_ID", "JLCPCB_APP_ID", "JLC_OPEN_ACCESS_KEY", "JLCPCB_ACCESS_KEY", "JLC_OPEN_SECRET_KEY", "JLCPCB_SECRET_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    client = make_client(tmp_path, monkeypatch)
+
+    response = client.get("/environment", headers=auth())
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert set(data) == {"kicad", "parts_snapshot", "mcp", "jlc_open_api"}
+    assert isinstance(data["kicad"]["available"], bool)
+    assert isinstance(data["parts_snapshot"]["available"], bool)
+    assert isinstance(data["mcp"]["available"], bool)
+    assert data["jlc_open_api"]["configured"] is False
+
+
+def test_project_list_survives_malformed_gate_report(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    report = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report.parent.mkdir(parents=True)
+    report.write_text(json.dumps({"status": "blocked"}), encoding="utf-8")
+
+    response = client.get("/projects", headers=auth())
+
+    assert response.status_code == 200, response.text
+    item = response.json()["data"][0]
+    assert item["name"] == "demo"
+    assert item["gate_status"] == "invalid"
+
+
+def test_environment_validates_snapshot_rows_and_date(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    cache = tmp_path / "home" / ".cache" / "pcbai"
+    cache.mkdir(parents=True)
+    snapshot = cache / "current-parts-fts5.db"
+    make_snapshot_db(snapshot, 10_000)
+    (cache / "snapshot-provenance.json").write_text(
+        json.dumps({"path": str(snapshot), "published_at": "2026-12-10T00:00:00+00:00"}),
+        encoding="utf-8",
+    )
+
+    data = client.get("/environment", headers=auth()).json()["data"]
+
+    assert data["parts_snapshot"]["available"] is True
+    assert data["parts_snapshot"]["row_count"] == 10_000
+    assert data["parts_snapshot"]["snapshot_date"] == "2026-12-10"
+
+
+def test_project_list_includes_modified_time_and_gate_state(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    report = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report.parent.mkdir(parents=True)
+    report.write_text(json.dumps({"project": str(project), "status": "blocked", "generated_at": "2026-12-11T00:00:00+00:00"}), encoding="utf-8")
+
+    response = client.get("/projects", headers=auth())
+
+    assert response.status_code == 200, response.text
+    item = response.json()["data"][0]
+    assert item["gate_status"] == "blocked"
+    assert item["gate_generated_at"] == "2026-12-11T00:00:00+00:00"
+    assert datetime.fromisoformat(item["modified_at"].replace("Z", "+00:00")).tzinfo is not None
