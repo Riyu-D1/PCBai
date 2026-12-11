@@ -1185,6 +1185,7 @@ def build_pcb(
     sheetfile: str = "pcbai.kicad_sch",
     sheet_uuid: str = "",
     copper_layers: int = 2,
+    sheet_instances: dict[str, tuple[str, str]] | None = None,
 ) -> tuple[list[Node], dict[str, Placement]]:
     placements = plan_placement(design, width, height)
     copper_layer_names = generated_copper_layer_names(copper_layers)
@@ -1245,6 +1246,7 @@ def build_pcb(
             elif pad.number and pad.pad_type != "np_thru_hole":
                 pin_name = pin_names.get(pad.number, f"Pad{pad.number}").replace(" ", "_")
                 pad_nets[pad.number] = f"unconnected-({ref}-{pin_name}-Pad{pad.number})"
+        component_sheet_path, component_sheetfile = (sheet_instances or {}).get(ref, (sheet_path, sheetfile))
         footprints.append(
             embed_footprint(
                 ref,
@@ -1252,8 +1254,8 @@ def build_pcb(
                 f"pcbai:{fp.name}",
                 placement,
                 pad_nets,
-                sheet_path,
-                sheetfile,
+                component_sheet_path,
+                component_sheetfile,
                 {**comp.fields, "PCBAI_BLOCK": comp.block_id},
                 reference_labels[ref],
                 dnp=comp.dnp,

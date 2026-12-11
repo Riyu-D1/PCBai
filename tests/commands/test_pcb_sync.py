@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 from pcbai_core.commands import (
     AddComponentCommand,
     MoveFootprintCommand,
@@ -12,6 +13,7 @@ from pcbai_core.commands import (
     undo_last,
 )
 from pcbai_core.diff import schematic_netlist_pinsets
+from pcbai_core.gen import generate
 from pcbai_core.graph.build import load_graph
 from pcbai_core.kicad.project import footprint_reference, open_project, pcb_footprints, position
 from pcbai_core.kicad.sexpr import SAtom, children, first_child, parse_file, write_file
@@ -747,6 +749,46 @@ def test_split_net_is_not_renamed_into_one_new_net(project_dir: Path) -> None:
         ("C1", "2"): "SECOND_HALF",
     }
     assert compute_safe_net_renames(graph, assignments) == {}
+
+
+def test_missing_hierarchical_footprint_syncs_to_child_sheet_link(tmp_path: Path) -> None:
+    count = 41
+    spec = {
+        "spec_version": 1,
+        "board": {"name": "hiergpio", "size_mm": [100, 200], "layers": 2, "shape": "rect"},
+        "power": {"input": "usbc_5v", "rails": [{"name": "3V3", "v": 3.3, "i_max_a": 0.1, "source": "ldo"}]},
+        "blocks": [
+            {"type": "header_gpio", "id": f"h{i}", "params": {"pins": ["IO1", "IO2"]}}
+            for i in range(count)
+        ],
+        "connections": [],
+        "constraints": {"fab": "jlcpcb"},
+        "parts": {"provider": "fixture", "database": "fixture-parts.sqlite"},
+    }
+    result = generate(yaml.safe_dump(spec, sort_keys=False), tmp_path / "hiergpio", route=False)
+    assert result.ok, result.errors
+    project_dir = Path(result.project_dir)
+    pcb_path = open_project(project_dir).pcb_path
+
+    parsed = parse_file(pcb_path)
+    root_node = parsed[0]
+    assert isinstance(root_node, list)
+    original = next(fp for fp in children(root_node, "footprint") if footprint_reference(fp) == "J1")
+    original_path = first_child(original, "path")
+    original_sheetfile = first_child(original, "sheetfile")
+    assert original_path is not None and str(original_path[1]).count("/") == 2
+    assert original_sheetfile is not None and str(original_sheetfile[1]) == "hiergpio-h0.kicad_sch"
+    root_node.remove(original)
+    write_file(pcb_path, parsed)
+
+    sync = sync_project_pcb(open_project(project_dir), {})
+    assert "J1" in sync.inserted
+    synced = footprint_by_ref(project_dir, "J1")
+    assert synced is not None
+    synced_path = first_child(synced, "path")
+    synced_sheetfile = first_child(synced, "sheetfile")
+    assert synced_path is not None and str(synced_path[1]) == str(original_path[1])
+    assert synced_sheetfile is not None and str(synced_sheetfile[1]) == str(original_sheetfile[1])
 
 
 def test_legacy_router_copper_is_normalized_to_numeric_net_references() -> None:
