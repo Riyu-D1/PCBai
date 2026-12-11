@@ -294,6 +294,7 @@ def run_gate(
     from pcbai_core.kicad.cli import KiCadCli
     from pcbai_core.models import CostEstimate, LibraryType, Summary
     from pcbai_core.parts import (
+        alternatives_for_line,
         bom_lines_from_graph,
         fit_bom,
         provider_from_environment,
@@ -333,6 +334,12 @@ def run_gate(
             line.fit.notes.append(f"parts provider unavailable: {provider_error}")
     else:
         bom = fit_bom(graph, provider, boards=boards, margin=margin)
+        for line in bom:
+            if line.fit.status in {FitStatus.unfitted, FitStatus.mismatch, FitStatus.out_of_stock}:
+                try:
+                    line.alternatives = [part for part, _fit in alternatives_for_line(line, provider, limit=3)]
+                except NotImplementedError as exc:
+                    line.fit.notes.append(f"alternative search unavailable: {exc}")
 
     total_cost: float | None = 0.0
     for line in bom:
@@ -388,6 +395,8 @@ def run_gate(
             for line in bom
         ) if bom else True,
         extended_part_count=sum(1 for line in bom if line.part and line.part.library_type == LibraryType.extended),
+        boards=boards,
+        margin=margin,
         source_file_sha256=source_hashes,
         estimated_parts_cost=(
             CostEstimate(qty=boards, usd=round(total_cost, 4), source=(f"parts cost (snapshot {snapshot_date}); {provider.name}; supplier price tiers captured at snapshot time" if snapshot_date and provider else f"{provider.name if provider else 'unavailable'}; supplier price tiers captured at provider fetch/snapshot time"))

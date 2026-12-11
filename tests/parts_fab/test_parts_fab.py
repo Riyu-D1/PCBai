@@ -323,7 +323,8 @@ def test_export_orchestration_with_fake_external_cli(tmp_path):
     class FakeCli:
         def export_gerbers(self, pcb, output_dir):
             output_dir.mkdir(parents=True, exist_ok=True)
-            (output_dir / "board.gtl").write_text("gerber fixture", encoding="utf-8")
+            (output_dir / "board-F_Cu.gtl").write_text("gerber fixture", encoding="utf-8")
+            (output_dir / "board-job.gbrjob").write_text("stray fixture", encoding="utf-8")
 
         def export_drill(self, pcb, output_dir):
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -334,8 +335,10 @@ def test_export_orchestration_with_fake_external_cli(tmp_path):
 
     with zipfile.ZipFile(result["zip"]) as zf:
         names = set(zf.namelist())
-    assert "gerbers/board.gtl" in names
-    assert "drill/board.drl" in names
+    assert "board-F_Cu.gtl" in names
+    assert "board.drl" in names
+    assert "gerbers/board-F_Cu.gtl" not in names
+    assert "board-job.gbrjob" not in names
 
 
 def test_release_package_zip_and_manifest(tmp_path):
@@ -550,6 +553,37 @@ def test_run_gate_without_supplier_still_writes_design_findings(tmp_path, monkey
     assert report.drc is not None
     assert report.bom
     assert any("parts provider unavailable" in note for note in report.bom[0].fit.notes)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
+def test_run_gate_detail_only_provider_still_writes_blocked_report(tmp_path):
+    from pcbai_core.fab import run_gate
+    from pcbai_core.kicad.project import open_project
+
+    class DetailOnlyProvider:
+        name = "detail-only-test"
+
+        def get_part(self, lcsc: str):
+            return None
+
+        def search(self, *args, **kwargs):
+            raise NotImplementedError("keyword search is not implemented")
+
+    import runpy
+
+    fixtures = runpy.run_path(Path(__file__).parents[1] / "core" / "conftest.py")
+    project_dir = tmp_path / "demo"
+    project_dir.mkdir()
+    (project_dir / "demo.kicad_sch").write_text(fixtures["SCH_WITH_PARTS"], encoding="utf-8")
+    (project_dir / "demo.kicad_pcb").write_text(fixtures["PCB_WITH_PARTS"], encoding="utf-8")
+    (project_dir / "demo.kicad_pro").write_text(json.dumps(fixtures["PRO"]), encoding="utf-8")
+
+    report = run_gate(open_project(project_dir), boards=1, margin=0, provider=DetailOnlyProvider())
+
+    assert report.status == GateStatus.blocked
+    assert (project_dir / "build" / "pcbai" / "gate" / "gate-report.json").exists()
+    assert any("alternative search unavailable" in note for line in report.bom for note in line.fit.notes)
 
 
 def test_snapshot_provider_reads_bouni_parts_database_schema(tmp_path):

@@ -217,6 +217,110 @@ def test_generation_is_real_and_unsupported_algorithms_are_structured(tmp_path: 
     assert "invalid LCSC part number" in import_body["error"]["message"]
 
 
+def test_events_add_writes_yaml_and_project_readme(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    (project / "README.md").write_text("# board\n\nProject notes.\n\n## Hardware events\n\n## Later section\n\nKeep me last.\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["events", "add", "ordered", str(project), "--note", "JLCPCB order fixture reference", "--json"])
+    assert result.exit_code == 0, result.output
+    data = payload(result)["data"]
+    assert data["event"]["type"] == "ordered"
+    assert data["event"]["recorded_by"] == "human"
+    saved = yaml.safe_load((project / "pcbai.yaml").read_text(encoding="utf-8"))
+    assert saved["events"][0]["note"] == "JLCPCB order fixture reference"
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert "Project notes." in readme
+    assert "## Hardware events" in readme
+    assert "ordered — JLCPCB order fixture reference" in readme
+
+    second = runner.invoke(app, ["events", "add", "powered", str(project), "--note", "first power applied by human", "--json"])
+    assert second.exit_code == 0, second.output
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    assert readme.count("## Hardware events") == 1
+    assert len(yaml.safe_load((project / "pcbai.yaml").read_text(encoding="utf-8"))["events"]) == 2
+    assert readme.index("powered — first power applied by human") < readme.index("## Later section")
+    assert "Keep me last." in readme
+
+    invalid = runner.invoke(app, ["events", "add", "works", str(project), "--note", "wrong wording", "--json"])
+    assert invalid.exit_code == 1
+    assert payload(invalid)["error"]["code"] == "invalid_arguments"
+
+
+def test_release_check_reports_invalid_upload_set(tmp_path: Path) -> None:
+    runner = CliRunner()
+    directory = tmp_path / "release"
+    directory.mkdir()
+    import zipfile
+
+    with zipfile.ZipFile(directory / "demo-gerbers.zip", "w") as zf:
+        zf.writestr("demo-F_Cu.gtl", "G04 fixture\n")
+    (directory / "BOM.csv").write_text("Comment,Designator,Footprint,LCSC Part #\n", encoding="utf-8")
+    (directory / "CPL.csv").write_text("Designator,Mid X,Mid Y,Layer,Rotation\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["release", str(directory), "--check", "--json"])
+    assert result.exit_code == 1, result.output
+    body = payload(result)
+    assert body["ok"] is False
+    assert body["error"]["code"] == "invalid_release"
+    assert "missing required Gerber layers" in "\n".join(body["error"]["details"]["errors"])
+
+
+def test_gate_report_export_html(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    report = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report.parent.mkdir(parents=True)
+    pin1 = project / "build" / "pcbai" / "order" / "pin1"
+    pin1.mkdir(parents=True)
+    (pin1 / "pin1-U1.svg").write_text("<svg/>", encoding="utf-8")
+    report.write_text(json.dumps({"project": "board", "boards": 5, "margin": 0.2, "artifacts": {"gerbers_zip": str(project / "build" / "pcbai" / "order" / "board-gerbers.zip")}, "orientation_checks": [{"designators": ["U1"], "footprint": "SOT-23", "visual_check_required": True}]}), encoding="utf-8")
+    output = tmp_path / "printable.html"
+
+    result = runner.invoke(app, ["gate", "report", str(project), "--format", "html", "--output", str(output), "--json"])
+    assert result.exit_code == 0, result.output
+    data = payload(result)["data"]
+    assert data["format"] == "html"
+    text = output.read_text(encoding="utf-8")
+    assert "Save as PDF" in text
+    assert "<h2>Ordering readiness</h2>" in text
+    assert "5 boards with 20% stock margin" in text
+    expected_href = (project / "build" / "pcbai" / "order" / "pin1").resolve().as_uri() + "/pin1-U1.svg"
+    assert f'<a href="{expected_href}">U1</a>' in text
+
+
+def test_gate_report_export_does_not_print_or_destroy_stale_signoff(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    report = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report.parent.mkdir(parents=True)
+    report.write_text(json.dumps({"project": str(project), "status": "signed_off"}), encoding="utf-8")
+    signoff = report.with_suffix(".signoff.json")
+    signoff.write_text("{}", encoding="utf-8")
+    output = tmp_path / "gate.md"
+
+    result = runner.invoke(app, ["gate", "report", str(project), "--output", str(output), "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert "signed_off" not in output.read_text(encoding="utf-8")
+    assert json.loads(report.read_text(encoding="utf-8"))["status"] == "signed_off"
+    assert signoff.exists()
+
+
+def test_gate_report_export_refuses_to_overwrite_json_input(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    report = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report.parent.mkdir(parents=True)
+    original = json.dumps({"project": "board"})
+    report.write_text(original, encoding="utf-8")
+
+    result = runner.invoke(app, ["gate", "report", str(project), "--output", str(report), "--json"])
+
+    assert result.exit_code != 0
+    assert report.read_text(encoding="utf-8") == original
+
+
 @pytest.mark.integration
 @pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
 def test_gate_sign_and_release_when_kicad_cli_available(tmp_path: Path) -> None:
@@ -241,6 +345,31 @@ def test_gate_sign_and_release_when_kicad_cli_available(tmp_path: Path) -> None:
     data = payload(result)["data"]
     assert Path(data["manifest"]).exists()
     assert Path(data["zip"]).exists()
+    assert "gate-report.signoff.json" in [Path(file).name for file in data["files"]]
+    assert "manifest.json" in [Path(file).name for file in data["files"]]
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
+def test_release_rejects_signed_report_when_fabrication_files_are_missing(tmp_path: Path) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    configure_fixture(project, make_fixture_db(tmp_path))
+
+    result = runner.invoke(app, ["gate", "run", str(project), "--json"])
+    assert result.exit_code == 0, result.output
+    report_path = project / "build" / "pcbai" / "gate" / "gate-report.json"
+    report_data = json.loads(report_path.read_text(encoding="utf-8"))
+    for value in (report_data.get("artifacts") or {}).values():
+        if value and Path(value).is_file() and not str(value).endswith("manifest.json"):
+            Path(value).unlink()
+
+    result = runner.invoke(app, ["gate", "sign", str(project), "--name", "CLI Test Human", "--json"])
+    assert result.exit_code == 0, result.output
+
+    result = runner.invoke(app, ["release", str(project), "--signoff", "CLI Test Human", "--json"])
+    assert result.exit_code != 0
+    assert "missing fabrication artifacts" in result.output
 
 
 @pytest.mark.integration
@@ -257,6 +386,11 @@ def test_kicad_commands_report_external_backend(tmp_path: Path) -> None:
         result = runner.invoke(app, command)
         assert result.exit_code == 0, (command, result.output)
         assert payload(result)["ok"] is True
+        if command[:2] == ["gerbers", "export"]:
+            from pcbai_core.fab.release import validate_jlc_gerber_zip
+
+            zip_check = validate_jlc_gerber_zip(payload(result)["data"]["zip"])
+            assert zip_check["ok"] is True, zip_check
 
 
 def test_every_leaf_command_help_offers_json() -> None:
@@ -265,7 +399,7 @@ def test_every_leaf_command_help_offers_json() -> None:
         ["init"], ["open"], ["status"], ["check"], ["erc"], ["drc"], ["render"], ["graph"],
         ["parts", "update"], ["parts", "search"], ["parts", "get"], ["parts", "alternatives"],
         ["bom", "fit"], ["bom", "export"], ["cpl", "export"], ["gerbers", "export"],
-        ["gate", "run"], ["gate", "status"], ["gate", "sign"], ["spec", "validate"], ["spec", "expand"],
+        ["gate", "run"], ["gate", "status"], ["gate", "report"], ["gate", "sign"], ["events", "add"], ["spec", "validate"], ["spec", "expand"],
         ["generate"], ["route"], ["pinmap"], ["fab-review"], ["library", "import-lcsc"],
         ["undo"], ["journal"], ["release"], ["doctor"], ["mcp", "serve"], ["serve"],
     ]

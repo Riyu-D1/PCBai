@@ -24,8 +24,11 @@ from .release import (
     ReleasePackage,
     build_order_release,
     build_release_package,
+    render_gate_report_html,
     render_gate_report_md,
     sha256_file,
+    validate_jlc_gerber_zip,
+    validate_jlc_release,
     write_manifest,
 )
 
@@ -36,6 +39,7 @@ __all__ = [
     "build_order_release",
     "build_release_package",
     "generate_pin1_artifacts",
+    "render_gate_report_html",
     "render_gate_report_md",
     "render_pin1_svg",
     "evaluate_gate",
@@ -54,6 +58,8 @@ __all__ = [
     "parse_kicad_pos_csv",
     "sha256_file",
     "signoff_gate",
+    "validate_jlc_gerber_zip",
+    "validate_jlc_release",
     "validate_signoff",
     "write_gate_report",
     "write_jlc_bom",

@@ -32,11 +32,12 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai bom fit PATH [--boards N] [--margin X] [--variant NAME] [--no-download-parts]` | Fits BOM lines against provider data, applying component-level KiCad 10 variant overrides when selected. When no supplier DB is configured, the dated snapshot is downloaded on first use unless `--no-download-parts` is passed. |
 | `pcbai bom export PATH [--output CSV] [--variant NAME]` | Writes the JLCPCB BOM CSV, applying component-level KiCad 10 variant overrides when selected. |
 | `pcbai cpl export PATH [--output CSV]` | Writes the JLCPCB CPL CSV. |
-| `pcbai gerbers export PATH [--output-dir DIR]` | Exports Gerber/drill files and zips them through `kicad-cli`. |
+| `pcbai gerbers export PATH [--output-dir DIR]` | Exports Gerber/drill files through `kicad-cli` and writes a flattened/filtered upload zip containing only JLCPCB-relevant copper, mask, silkscreen, edge, paste, and drill files. |
 | `pcbai panelize PATH [--rows N] [--cols N] [--output PCB]` | Creates a grid/V-cut panel through external KiKit when installed. |
 | `pcbai ibom PATH [--output-dir DIR]` | Creates a self-contained interactive HTML BOM through external InteractiveHtmlBom when installed. |
 | `pcbai gate run PATH [--boards N] [--margin X] [--no-download-parts]` | Runs validators/BOM fit and writes `build/pcbai/gate/gate-report.json`. When no supplier DB is configured, the dated snapshot is downloaded on first use unless `--no-download-parts` is passed. |
 | `pcbai gate status PATH` | Reads gate state and invalidates stale signoff. |
+| `pcbai gate report PATH [--format markdown|html] [--output FILE]` | Exports the gate report as printable Markdown or self-contained browser-printable HTML without using `kicad-cli`. |
 | `pcbai gate sign PATH --name NAME` | Applies explicit human signoff only when the gate is ready. |
 | `pcbai spec from-text "INTENT"` | Prints the deterministic host-agent prompt template and schema; no LLM is called. |
 | `pcbai spec validate SPEC.yaml` | Validates the generation spec and returns structured errors. |
@@ -50,6 +51,8 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai journal PATH` | Reads `.pcbai/journal.jsonl`. |
 | `pcbai diff REV PATH` | Compares components, KiCad-exported schematic netlists, PCB connectivity, and placements between a git revision and the worktree. |
 | `pcbai release PATH [--version NAME] --signoff NAME` | Packages existing signed gate artifacts; refuses unsigned/missing gates. |
+| `pcbai release RELEASE_DIR_OR_ZIP --check` | Validates the exact JLCPCB upload trio: root-level filtered Gerber/drill zip, `BOM.csv`, and `CPL.csv`. |
+| `pcbai events add ordered|received|powered|working PATH --note TEXT` | Appends an explicit human-recorded hardware event to `pcbai.yaml` and the project README. This is the only supported source of real-world hardware status claims. |
 | `pcbai rotations verify FOOTPRINT --deg N --by NAME [--rules CSV]` | Records a named human-verified exact rotation correction. |
 | `pcbai doctor` | Reports Python, KiCad, git, node, snapshot provenance/age, JLC Open API key configuration, provider environment, and versions. |
 | `pcbai mcp serve` | Starts the MCP stdio server; with `--json`, prints launch metadata without blocking. |

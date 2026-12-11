@@ -6,6 +6,7 @@ import hashlib
 import json
 import sqlite3
 import urllib.request
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,7 +19,14 @@ from pcbai_core.fab import (
     write_gate_report,
 )
 from pcbai_core.fab.pin1 import render_pin1_svg
-from pcbai_core.fab.release import build_order_release, render_gate_report_md, sha256_file
+from pcbai_core.fab.release import (
+    build_order_release,
+    render_gate_report_html,
+    render_gate_report_md,
+    sha256_file,
+    validate_jlc_gerber_zip,
+    validate_jlc_release,
+)
 from pcbai_core.models import (
     BomLine,
     DesignGraph,
@@ -26,9 +34,13 @@ from pcbai_core.models import (
     FitStatus,
     GateReport,
     GateStatus,
+    LibraryType,
+    OrientationCheck,
     Part,
     PartSource,
     Placement,
+    PriceTier,
+    RoutingMetrics,
 )
 from pcbai_core.parts import update_snapshot
 from pcbai_core.parts.snapshot import (
@@ -280,7 +292,21 @@ def test_render_pin1_svg_marks_pad_one():
     )
     assert "#ff4444" in svg  # pad 1 highlight
     assert "U1" in svg and "C82942" in svg
-    assert "pad/pin 1" in svg
+    assert "pin 1 red" in svg
+    assert '>2</text>' not in svg
+
+
+def test_render_pin1_svg_width_contains_orientation_text():
+    svg = render_pin1_svg(
+        "D1",
+        "LED_red",
+        "pcbai:LED_0603_1608Metric",
+        [{"number": "1", "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0, "rotation": 0.0, "shape": "rect"}],
+        lcsc="C2286",
+    )
+    width = int(svg.split('width="', 1)[1].split('"', 1)[0])
+    assert width >= 280
+    assert "no correction" in svg
 
 
 def test_render_pin1_svg_escapes_imported_text():
@@ -359,9 +385,10 @@ def test_build_order_release_layout_and_manifest(tmp_path):
     assert (out / "CPL.csv").exists()
     assert (out / "gate-report.json").exists()
     assert (out / "gate-report.md").exists()
+    assert (out / "gate-report.html").exists()
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     names = {entry["path"] for entry in manifest["files"]}
-    assert {"gerbers.zip", "BOM.csv", "CPL.csv", "gate-report.json", "gate-report.md"} <= names
+    assert {"gerbers.zip", "BOM.csv", "CPL.csv", "gate-report.json", "gate-report.md", "gate-report.html"} <= names
     for entry in manifest["files"]:
         assert len(entry["sha256"]) == 64
     # previews/glb absent because no kicad-cli/pcb given — recorded, not faked
@@ -369,37 +396,157 @@ def test_build_order_release_layout_and_manifest(tmp_path):
     assert not (out / "board.glb").exists()
 
 
-def test_render_gate_report_md_contains_fit_table():
+def test_render_gate_report_v2_sections_and_printable_html():
+    source = PartSource(
+        provider="fixture-test",
+        fetched_at=datetime.now(timezone.utc),
+        snapshot_date="2026-12-10",
+        fixture=True,
+    )
+    part = Part(
+        lcsc="C25804",
+        stock=100,
+        library_type=LibraryType.basic,
+        price_tiers=[PriceTier(qty=1, usd=0.01)],
+        source=source,
+    )
+    alt = Part(lcsc="C11702", stock=250, library_type=LibraryType.preferred, mpn="RC0603FR-0710KL", source=source)
     report = evaluate_gate(
         GateReport(
             project="demo",
+            boards=5,
+            margin=0.2,
             bom=[
                 BomLine(
                     designators=["R1"],
-                    value="10k",
+                    value="10k ![tracking](https://invalid.example/pixel.png)",
                     footprint="0603",
                     lcsc="C25804",
                     qty=1,
-                    part=Part(
-                        lcsc="C25804",
-                        stock=100,
-                        source=PartSource(
-                            provider="fixture-test",
-                            fetched_at=datetime.now(timezone.utc),
-                            fixture=True,
-                        ),
-                    ),
+                    part=part,
                     fit=FitResult(status=FitStatus.fitted),
+                    alternatives=[alt],
+                )
+            ],
+            routing=RoutingMetrics(vias=4, segments=20, track_length_mm=88.5, longest_net="NET", longest_net_length_mm=22.5, nets_on_both_layers=2),
+            orientation_checks=[
+                OrientationCheck(
+                    designators=["U1"],
+                    footprint="SOT-23-5",
+                    correction_degrees=90,
+                    correction_status="verified",
+                    source="human",
+                    visual_check_required=True,
                 )
             ],
             stock_ok=True,
         )
     )
     md = render_gate_report_md(report)
-    assert "| line | designators |" in md
-    assert "C25804" in md
+    for heading in ("Ordering readiness", "Parts", "Orientation", "Layout metrics", "DFM", "Artifacts", "Sign-off"):
+        assert f"## {heading}" in md
+    assert "| designators | value | footprint | LCSC | type | required | stock | status | notes |" in md
+    assert "2026-12-10 snapshot" in md
+    assert "1 Basic, 0 Preferred, 0 Extended" in md
+    assert "5 boards with 20% stock margin" in md
+    assert "C11702" in md
+    assert "90°" in md and "[U1](pin1/pin1-U1.svg)" in md
+    assert "track length: 88.50 mm" in md
     assert "ready_for_signoff" in md
-    assert "draft" in md.lower()
+    assert "not evidence that a board was ordered" in md
+
+    page = render_gate_report_html(report)
+    assert "@page" in page and "Save as PDF" in page and "<h2>Ordering readiness</h2>" in page
+    assert '<a href="pin1/pin1-U1.svg">U1</a>' in page
+    assert "<table>" in page
+    assert "<img" not in page and "invalid.example" not in page
+    assert "tracking" in page
+    assert "kicad-cli" not in page.lower()
+
+
+def _write_valid_upload_set(directory: Path) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    zip_path = directory / "demo-gerbers.zip"
+    names = [
+        "demo-F_Cu.gtl",
+        "demo-B_Cu.gbl",
+        "demo-F_Mask.gts",
+        "demo-B_Mask.gbs",
+        "demo-F_Silkscreen.gto",
+        "demo-B_Silkscreen.gbo",
+        "demo-Edge_Cuts.gm1",
+        "demo-F_Paste.gtp",
+        "demo-B_Paste.gbp",
+        "demo.drl",
+    ]
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        for name in names:
+            zf.writestr(name, "G04 fixture\n")
+    (directory / "BOM.csv").write_text("Comment,Designator,Footprint,LCSC Part #\n", encoding="utf-8")
+    (directory / "CPL.csv").write_text("Designator,Mid X,Mid Y,Layer,Rotation\n", encoding="utf-8")
+    return zip_path
+
+
+def test_jlc_plot_layer_uses_filename_suffix_not_project_prefix():
+    from pcbai_core.fab.release import jlc_plot_layer
+
+    assert jlc_plot_layer("my_F_Cu_clone-B_Cu.gbl") == "B_Cu"
+    assert jlc_plot_layer("my_F_Cu_clone-In2_Cu.gbr") == "In2_Cu"
+    assert jlc_plot_layer("demo-Edge_Cuts.gm1") == "Edge_Cuts"
+
+
+def test_validate_jlc_release_accepts_exact_upload_set(tmp_path):
+    zip_path = _write_valid_upload_set(tmp_path / "release")
+    result = validate_jlc_release(tmp_path / "release")
+    assert result["ok"] is True
+    zip_check = validate_jlc_gerber_zip(zip_path)
+    assert zip_check["errors"] == []
+    assert set(zip_check["layers"]) == {"F_Cu", "B_Cu", "F_Mask", "B_Mask", "F_Silkscreen", "B_Silkscreen", "Edge_Cuts", "F_Paste", "B_Paste"}
+    assert zip_check["drill_files"] == ["demo.drl"]
+
+
+def test_validate_jlc_release_rejects_duplicate_layer_plots(tmp_path):
+    zip_path = _write_valid_upload_set(tmp_path / "release")
+    with zipfile.ZipFile(zip_path, "a") as zf:
+        zf.writestr("older-F_Cu.gtl", "G04 stale fixture\n")
+
+    result = validate_jlc_gerber_zip(zip_path)
+
+    assert result["ok"] is False
+    assert any(error.startswith("duplicate Gerber plots for layer F_Cu:") and "older-F_Cu.gtl" in error for error in result["errors"])
+
+
+def test_validate_jlc_release_caps_inner_layer_validation(tmp_path):
+    zip_path = _write_valid_upload_set(tmp_path / "release")
+    with zipfile.ZipFile(zip_path, "a") as zf:
+        zf.writestr("demo-In999999999_Cu.gbr", "G04 fixture\n")
+
+    result = validate_jlc_gerber_zip(zip_path)
+
+    assert result["ok"] is False
+    assert result["errors"] == ["inner copper layer numbers must not exceed 64"]
+
+
+def test_validate_jlc_release_rejects_missing_layers_drill_and_strays(tmp_path):
+    directory = tmp_path / "release"
+    directory.mkdir()
+    zip_path = directory / "demo-gerbers.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        for name in ["demo-F_Cu.gtl", "demo-B_Cu.gbl", "demo-F_Mask.gts", "demo-B_Mask.gbs", "demo-F_Silkscreen.gto", "demo-B_Silkscreen.gbo"]:
+            zf.writestr(name, "G04 fixture\n")
+        zf.writestr("gerbers/demo-F_Cu.gtl", "G04 nested\n")
+        zf.writestr("demo-job.gbrjob", "{}")
+    (directory / "BOM.csv").write_text("wrong\n", encoding="utf-8")
+    (directory / "CPL.csv").write_text("Designator,Mid X,Mid Y,Layer,Rotation\n", encoding="utf-8")
+
+    result = validate_jlc_release(zip_path)
+    assert result["ok"] is False
+    errors = "\n".join(str(item) for item in result["errors"])
+    assert "Edge_Cuts" in errors
+    assert "missing Excellon drill file" in errors
+    assert "demo-job.gbrjob" in errors
+    assert "not at zip root" in errors
+    assert "BOM.csv header" in errors
 
 
 # ---------------------------------------------------------------------------

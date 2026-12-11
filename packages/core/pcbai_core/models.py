@@ -147,6 +147,7 @@ class BomLine(PCBaiModel):
     qty: int
     part: Part | None = None
     fit: FitResult
+    alternatives: list[Part] = Field(default_factory=list)
 
 
 class ComponentVariant(PCBaiModel):
@@ -316,6 +317,8 @@ class GateReport(PCBaiModel):
     unfitted: list[BomLine] = Field(default_factory=list)
     stock_ok: bool = False
     extended_part_count: int = 0
+    boards: int = 1
+    margin: float = 0.0
     estimated_parts_cost: CostEstimate | None = None
     artifacts: ArtifactSet = Field(default_factory=ArtifactSet)
     source_file_sha256: dict[str, str] = Field(default_factory=dict)

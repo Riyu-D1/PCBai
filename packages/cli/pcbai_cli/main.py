@@ -24,17 +24,24 @@ import typer
 import yaml
 from pcbai_core.commands.journal import JournalError, apply_command, undo_last
 from pcbai_core.diff import DiffError, diff_project
-from pcbai_core.fab.gate import apply_signoff, run_gate
+from pcbai_core.events import record_project_event
+from pcbai_core.fab.gate import apply_signoff, run_gate, validate_signoff
 from pcbai_core.fab.gate import gate_status as core_gate_status
 from pcbai_core.fab.integrations import export_interactive_bom, export_kikit_panel
 from pcbai_core.fab.project import export_bom, export_cpl, export_gerbers, record_verified_rotation
-from pcbai_core.fab.release import build_release_package
+from pcbai_core.fab.release import (
+    build_release_package,
+    render_gate_report_html,
+    render_gate_report_md,
+    standalone_pin1_link_prefix,
+    validate_jlc_release,
+)
 from pcbai_core.firmware.pinmap import build_pinmap, write_firmware_docs
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli, KiCadError
 from pcbai_core.kicad.ipc import detect_ipc_adapter
 from pcbai_core.kicad.project import ProjectError, init_project, open_project
-from pcbai_core.models import GateStatus, Project, Summary
+from pcbai_core.models import GateReport, GateStatus, Project, Summary
 from pcbai_core.parts import alternatives_for_line, bom_lines_from_graph, fit_bom
 from pcbai_core.parts.easyeda_geometry import DEFAULT_CACHE_DIR, compare_package_geometry
 from pcbai_core.parts.fixture import FixturePartsProvider
@@ -69,6 +76,7 @@ spec_app = typer.Typer(help="Design spec operations.", no_args_is_help=True)
 library_app = typer.Typer(help="Library import operations.", no_args_is_help=True)
 mcp_app = typer.Typer(help="MCP server operations.", no_args_is_help=True)
 rotations_app = typer.Typer(help="Rotation correction operations.", no_args_is_help=True)
+events_app = typer.Typer(help="Human-recorded hardware events.", no_args_is_help=True)
 
 app.add_typer(parts_app, name="parts")
 app.add_typer(bom_app, name="bom")
@@ -79,6 +87,7 @@ app.add_typer(spec_app, name="spec")
 app.add_typer(library_app, name="library")
 app.add_typer(mcp_app, name="mcp")
 app.add_typer(rotations_app, name="rotations")
+app.add_typer(events_app, name="events")
 
 
 class SurfaceError(RuntimeError):
@@ -642,6 +651,20 @@ def interactive_bom(path: Path = PathArg, output_dir: Path | None = typer.Option
     run_surface(work, json_output)
 
 
+@events_app.command(name="add")
+def events_add(event: str = typer.Argument(...), path: Path = PathArg, note: str = typer.Option(..., "--note"), json_output: bool = JsonOpt) -> None:
+    """Record that a human confirmed ordered/received/powered/working in reality."""
+
+    def work() -> dict[str, Any]:
+        project = project_at(path)
+        try:
+            return record_project_event(project, event, note)
+        except ValueError as exc:
+            raise SurfaceError("invalid_arguments", str(exc)) from exc
+
+    run_surface(work, json_output)
+
+
 @gate_app.command()
 def run(path: Path = PathArg, boards: int = typer.Option(5), margin: float = typer.Option(0.2), download_parts: bool = typer.Option(True, "--download-parts/--no-download-parts", help="Allow the first-run dated snapshot download when no supplier database is configured."), json_output: bool = JsonOpt) -> None:
     """Run validators, fit the BOM, and write the gate report."""
@@ -665,6 +688,38 @@ def gate_status_command(path: Path = PathArg, report: Path | None = typer.Option
         if not report_path.is_absolute():
             report_path = project.path / report_path
         return core_gate_status(report_path)
+
+    run_surface(work, json_output)
+
+
+@gate_app.command(name="report")
+def gate_report_export(path: Path = PathArg, output: Path | None = typer.Option(None), report: Path | None = typer.Option(None), format: str = typer.Option("markdown", "--format", help="markdown or html"), json_output: bool = JsonOpt) -> None:
+    """Export a printable Markdown or browser-printable HTML gate report."""
+
+    def work() -> dict[str, Any]:
+        fmt = format.lower()
+        if fmt not in {"markdown", "md", "html"}:
+            raise SurfaceError("invalid_arguments", "--format must be markdown or html")
+        project = project_at(path)
+        report_path = report or project.path / "build" / "pcbai" / "gate" / "gate-report.json"
+        if not report_path.is_absolute():
+            report_path = project.path / report_path
+        if not report_path.exists():
+            raise SurfaceError("missing_artifact", "gate report JSON does not exist; run pcbai gate run first", {"report": str(report_path)})
+        gate_report = GateReport.model_validate_json(report_path.read_text(encoding="utf-8"))
+        if gate_report.status == GateStatus.signed_off and not validate_signoff(report_path):
+            effective_status = GateStatus.ready_for_signoff if not gate_report.blocking and not gate_report.unfitted else GateStatus.blocked
+            gate_report = gate_report.model_copy(update={"status": effective_status})
+        suffix = ".html" if fmt == "html" else ".md"
+        target = output or report_path.with_suffix(suffix)
+        if not target.is_absolute():
+            target = project.path / target
+        if target.resolve() == report_path.resolve():
+            raise SurfaceError("invalid_arguments", "--output must not overwrite the gate report JSON input")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        text = render_gate_report_html(gate_report, pin1_link_prefix=standalone_pin1_link_prefix(gate_report)) if fmt == "html" else render_gate_report_md(gate_report)
+        target.write_text(text, encoding="utf-8")
+        return {"report": report_path, "output": target, "format": fmt, "bytes": target.stat().st_size}
 
     run_surface(work, json_output)
 
@@ -885,10 +940,15 @@ def journal(path: Path = PathArg, json_output: bool = JsonOpt) -> None:
 
 
 @app.command()
-def release(path: Path = PathArg, version: str = typer.Option("draft"), signoff: str | None = typer.Option(None), json_output: bool = JsonOpt) -> None:
-    """Build a fabrication release package from signed gate artifacts."""
+def release(path: Path = PathArg, version: str = typer.Option("draft"), signoff: str | None = typer.Option(None), check: bool = typer.Option(False, "--check", help="Validate a release directory or gerber zip instead of building a release."), json_output: bool = JsonOpt) -> None:
+    """Build a fabrication release package, or validate JLCPCB upload readiness with --check."""
 
     def work() -> dict[str, Any]:
+        if check:
+            validation = validate_jlc_release(path)
+            if not validation["ok"]:
+                raise SurfaceError("invalid_release", "release is not ready for JLCPCB upload", validation)
+            return validation
         if not signoff or not signoff.strip():
             raise SurfaceError("signoff_required", "Release requires explicit --signoff <name-or-email>.")
         project = project_at(path)
@@ -900,13 +960,23 @@ def release(path: Path = PathArg, version: str = typer.Option("draft"), signoff:
             raise SurfaceError("invalid_state", "Gate is not signed off; run pcbai gate sign first.", status)
         report_data = json.loads(report_path.read_text(encoding="utf-8"))
         artifacts = [report_path]
-        for value in (report_data.get("artifacts") or {}).values():
-            if value:
-                artifact = Path(value)
-                if artifact.exists() and artifact.is_file():
-                    artifacts.append(artifact)
-        if len(artifacts) == 1:
-            raise SurfaceError("invalid_state", "The signed gate report references no existing fabrication artifacts.")
+        signoff_path = report_path.with_suffix(".signoff.json")
+        if signoff_path.exists():
+            artifacts.append(signoff_path)
+        missing_fabrication: list[str] = []
+        for key in ("gerbers_zip", "bom_csv", "cpl_csv"):
+            value = (report_data.get("artifacts") or {}).get(key)
+            artifact = Path(value) if value else None
+            if artifact and artifact.exists() and artifact.is_file():
+                artifacts.append(artifact)
+            else:
+                missing_fabrication.append(key)
+        if missing_fabrication:
+            raise SurfaceError("invalid_state", "The signed gate report is missing fabrication artifacts: " + ", ".join(missing_fabrication))
+        manifest_value = (report_data.get("artifacts") or {}).get("manifest")
+        manifest = Path(manifest_value) if manifest_value else None
+        if manifest and manifest.exists() and manifest.is_file():
+            artifacts.append(manifest)
         result = build_release_package(artifacts, project.path / "order", name=version)
         return {**result, "version": version, "signoff": signoff.strip()}
 

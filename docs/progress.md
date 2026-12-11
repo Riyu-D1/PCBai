@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-10 18:22 UTC
+Last updated: 2026-12-10 19:36 UTC
 
 Legend:
 
@@ -133,6 +133,24 @@ Legend:
   Result, exit 0: Agents navigation/PLAN render, pending human question, actor grouping, specialist-brief content, clipboard copy, and zero browser errors all passed.
 - [x] B4 validation: `python3 -m pytest -q` → **512 passed, 1 skipped, 2 warnings** in 205.41 s; `python3 -m ruff check .` → **passed**; `mypy` across core/CLI/MCP/API → **clean, 67 source files**; `cd packages/web && pnpm test` → **21 passed**; `cd packages/web && pnpm build` → **passed** with the existing Vite chunk-size warning.
 
+
+## Part B5 gate and release
+
+- [x] Gate report v2 is implemented in `pcbai_core.fab.release`. Markdown and printable HTML reports include Ordering readiness, Parts with snapshot/fetch date/provider provenance, Basic/Preferred/Extended counts, required quantity/stock margin, alternatives for problem lines, Orientation state/source and pin-1 card links only where checks are needed, Layout metrics, DFM, Cost estimate, Artifacts, and Sign-off. The footer explicitly says the report is not evidence of ordering, fab acceptance, assembly, power-up, or working hardware.
+- [x] Printable export does not depend on `kicad-cli`: `pcbai gate report <project> --format html --output <file>` renders real HTML through the declared BSD-3-Clause `mistune` dependency. Standalone exports rewrite pin-1 card links to existing local artifact files; release-directory reports keep relative `pin1/` links. The initial raw-Markdown-in-`<pre>` defect found by GUI testing was fixed and retested.
+- [x] Browser/print validation after the fix was performed by the testing agent on `/tmp/pcbai-b5-gate-print.html`: headings/tables rendered as HTML, orientation rows were real anchors, the D1 pin-1 SVG opened successfully, and browser print produced `/tmp/pcbai-b5-gate-print.pdf` (2 pages) with the print-instruction banner hidden. Evidence: `/home/ubuntu/screencasts/rec-b5-retest/rec-b5-retest-edited.mp4`, `/home/ubuntu/screenshots/ss_1c0ff970.png`, `/home/ubuntu/screenshots/ss_zoom_a842e8b2.png`, `/home/ubuntu/screenshots/ss_zoom_c1d36fbf.png`.
+- [x] JLC upload readiness validation is implemented. Gerber zips are flattened and filtered during export; `pcbai release <release-dir-or-zip> --check` rejects nested/stray files, duplicate layer mappings, missing copper/mask/silkscreen/Edge.Cuts layers, nonconsecutive inner copper layers, missing drill files, missing exact sibling `BOM.csv`/`CPL.csv`, wrong BOM/CPL headers, and ambiguous input directories. Positive validation run on 2026-12-10:
+
+  ```bash
+  PYTHONPATH=packages/core:packages/cli python3 -m pcbai_cli.main release /tmp/pcbai-b5-gate/order/v20261210-190153 --check --json
+  ```
+
+  Result: top-level `ok: true`; zip `ok: true`; zero errors/strays; drill file `fast-test.drl`; layers `B_Cu`, `B_Mask`, `B_Paste`, `B_Silkscreen`, `Edge_Cuts`, `F_Cu`, `F_Mask`, `F_Paste`, `F_Silkscreen`.
+- [x] `docs/ordering/jlcpcb.md` documents the human upload walkthrough and JLC-preview comparison checklist: board dimensions, layer count, copper/mask/silkscreen appearance, drill alignment, BOM rows/substitutions, CPL placement/rotation, polarized parts, rotation corrections, and live price/stock. This is guidance only; PCBai did not contact JLCPCB and no file is claimed accepted by JLCPCB.
+- [x] Human-recorded hardware events are implemented as the only supported source of ordered/received/powered/working claims. `pcbai events add ordered|received|powered|working <project> --note ...` writes the event into `pcbai.yaml` with `recorded_by: human` and appends it under `## Hardware events` in the project README. Positive validation used a temporary copy only, with the note `validation copy only; no physical order was placed`; command output was `ok: true` and both files contained the event. Agent instructions explicitly prohibit running these commands unless the user confirms the physical event already happened.
+- [x] Full local validation after the printable-report fix: `python3 -m pytest -q` → **520 passed, 1 skipped, 2 warnings** in 215.56 s; `python3 -m ruff check .` → **passed**; `mypy` across core/CLI/MCP/API → **clean, 68 source files**; `cd packages/web && pnpm test` → **21 passed**; `cd packages/web && pnpm build` → **passed** with the existing Vite chunk-size warning.
+- [~] B5 is software/file validation only. The positive release validation did not order a board, sign a real gate, contact JLCPCB, or prove hardware. The temporary `ordered` event was explicitly labelled validation-only and was not written to any committed example.
+
 ## Merge state
 
 Open stack:
@@ -149,8 +167,9 @@ Open stack:
 10. [PR #13](https://github.com/Riyu-D1/PCBai/pull/13) — restricted describe-to-board gallery, README/licensing/provenance surface.
 11. [PR #14](https://github.com/Riyu-D1/PCBai/pull/14) — web component insertion, project-wide find, shortcuts, KiCad path reveal, and file-watch correction.
 12. [PR #15](https://github.com/Riyu-D1/PCBai/pull/15) — restricted agent host setup/README surface, role plugin packaging, and Agents coordination screen.
+13. [PR #16](https://github.com/Riyu-D1/PCBai/pull/16) — restricted licence/dependency surface for printable gate reports plus JLC release validation and human-recorded hardware events.
 
-None of A1-B4 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
+None of A1-B5 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
 ## Current verification rerun for A8
 
@@ -276,7 +295,7 @@ Observed output on this VM during run 1: **507 components**, **761 nets**, **507
 
 ## Next
 
-Part A implementation is green in the stack, but its restricted merge disposition is still unresolved. B1 and B2 implementations are validated in the stacked working tree, but their PR disposition and the earlier restricted merges remain unresolved. Continue B4/B5 host-agent and release-flow work next. Resolve the restricted-merge decisions in `docs/questions.md` before treating Part A/B as landed in `main`.
+Part A implementation is green in the stack, but its restricted merge disposition is still unresolved. B1 and B2 implementations are validated in the stacked working tree, but their PR disposition and the earlier restricted merges remain unresolved. Continue with the remaining run-2 definition-of-done review and any post-B product work. Resolve the restricted-merge decisions in `docs/questions.md` before treating Part A/B as landed in `main`.
 
 ## Open questions
 
