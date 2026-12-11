@@ -74,6 +74,22 @@ def test_sync_inserts_missing_footprint_and_applies_pin_connectivity(tmp_path: P
     assert "R99" in graph.placements
 
 
+def test_copper_obstacles_include_tracks_and_vias(project_dir: Path) -> None:
+    from pcbai_core.pcb_sync import _copper_obstacle_rectangles
+
+    parsed = parse_file(open_project(project_dir).pcb_path)
+    root_node = parsed[0]
+    root_node.extend([
+        ["segment", ["start", "10", "10"], ["end", "20", "10"], ["width", "0.5"]],
+        ["via", ["at", "30", "30"], ["size", "0.8"]],
+    ])
+
+    rectangles = _copper_obstacle_rectangles(root_node)
+
+    assert (9.55, 9.55, 20.45, 10.45) in rectangles
+    assert (29.4, 29.4, 30.6, 30.6) in rectangles
+
+
 def test_sync_places_multiple_missing_footprints_at_different_positions(tmp_path: Path) -> None:
     project = copy_fast_test(tmp_path)
     for ref in ("R98", "R99"):
