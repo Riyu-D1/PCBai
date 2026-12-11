@@ -707,11 +707,12 @@ def test_kicad_rotation_moves_positive_x_toward_negative_y():
 
 
 def test_router_bridge_path_is_the_workspace_package():
-    from pcbai_core.gen.router_bridge import BRIDGE_DIR
+    from pcbai_core.gen.router_bridge import bridge_dir
 
-    assert BRIDGE_DIR.name == "router-bridge"
-    assert (BRIDGE_DIR / "package.json").exists()
-    assert (BRIDGE_DIR / "index.js").exists()
+    root = bridge_dir()
+    assert root.name == "router-bridge"
+    assert (root / "package.json").exists()
+    assert (root / "index.js").exists()
 
 
 def test_generate_refuses_to_overwrite_existing_project_without_explicit_opt_in(tmp_path):

@@ -26,6 +26,7 @@ from typing import Any
 
 import yaml
 from fastapi import Body, FastAPI, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pcbai_core.fab.threed import footprint_model_report
 from pcbai_core.features import feature_registry, product_edition
@@ -42,6 +43,7 @@ from pcbai_core.kicad.sexpr import SAtom, children, first_child, parse_file, wri
 from pcbai_core.models import Project
 from pcbai_core.parts import provider_from_environment, provider_from_project
 from pcbai_core.parts.select import PartsProviderError
+from pcbai_core.resources import resource_root
 from pydantic import BaseModel
 
 app = FastAPI(title="PCBai local API", version="0.1.0")
@@ -313,6 +315,9 @@ class BearerTokenMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
+        if scope.get("method") == "OPTIONS":
+            await self.app(scope, receive, send)
+            return
         if path in {"/health", "/auth/session", "/", "/app"} or path.startswith(("/app/", "/assets/", "/kicanvas/")):
             await self.app(scope, receive, send)
             return
@@ -326,6 +331,13 @@ class BearerTokenMiddleware:
         await response(scope, receive, send)
 
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.add_middleware(BearerTokenMiddleware)
 
 
@@ -350,7 +362,10 @@ async def create_auth_session(request: Request) -> JSONResponse:
 
 
 def web_dist_dir() -> Path:
-    return Path(__file__).resolve().parents[3] / "packages" / "web" / "dist"
+    configured = os.environ.get("PCBAI_WEB_DIST")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return resource_root() / "packages" / "web" / "dist"
 
 
 def web_index_file() -> Path | None:
@@ -426,7 +441,7 @@ def open_existing_project(path: str) -> JSONResponse:
 
 
 def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[3]
+    return resource_root()
 
 
 def _starter_specs() -> list[dict[str, Any]]:

@@ -31,8 +31,38 @@ export class ApiUnavailable extends Error {
   }
 }
 
+type DesktopBridge = {
+  isDesktop?: boolean;
+  apiBase?: string;
+  token?: string;
+  openProjectDialog?: () => Promise<string | null>;
+  getPathForFile?: (file: File) => string;
+  onOpenProjectFile?: (callback: (path: string) => void) => () => void;
+  onWorkspace?: (callback: (workspace: string) => void) => () => void;
+  getLlmSettings?: () => Promise<{ baseUrl: string; model: string; configured: boolean; encryptionAvailable: boolean }>;
+  setLlmSettings?: (settings: { baseUrl: string; model: string }) => Promise<{ saved: boolean; restartRequired?: boolean }>;
+  setLlmSecret?: (secret: string) => Promise<{ configured: boolean }>;
+  clearLlmSecret?: () => Promise<{ configured: boolean }>;
+  revealPath?: (path: string) => Promise<void>;
+};
+
+declare global {
+  interface Window {
+    pcbaiDesktop?: DesktopBridge;
+  }
+}
+
+export function desktopBridge(): DesktopBridge | undefined {
+  return window.pcbaiDesktop?.isDesktop ? window.pcbaiDesktop : undefined;
+}
+
+const desktop = desktopBridge();
+if (desktop?.token) {
+  window.localStorage.setItem("pcbai-api-token", desktop.token);
+}
+
 const sameOriginApp = window.location.pathname === "/app" || window.location.pathname.startsWith("/app/");
-const BASE = sameOriginApp ? "" : "/api";
+const BASE = desktop?.apiBase ?? (sameOriginApp ? "" : "/api");
 const TOKEN_KEY = "pcbai-api-token";
 
 export function storedToken(): string | null {

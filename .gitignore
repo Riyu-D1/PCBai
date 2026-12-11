@@ -45,3 +45,15 @@ cache.zip
 fp-info-cache
 
 # Generated evidence video (kept local; PNG evidence is committed)
+packages/desktop/renderer/
+packages/desktop/sidecar/
+packages/desktop/out/
+packages/desktop/dist/
+
+# Desktop packaging outputs
+packages/desktop/renderer/
+packages/desktop/sidecar/
+packages/desktop/dist/
+packages/desktop/out/
+!packages/desktop/build/
+!packages/desktop/build/**

@@ -6,7 +6,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,8 +15,10 @@ import yaml
 from ..kicad.project import project_file_template, project_local_template
 from ..kicad.sexpr import Node, child_value, children, first_child, parse_file, write_file
 from ..models import DesignGraph, RouterResult
+from ..resources import resource_root
 from .expand import ExpandedDesign, expand_spec
 from .freerouting import run_freerouting
+from .kicad_python import pcbnew_python_executable
 from .pcb import Placement as GenPlacement
 from .pcb import (
     PlacementError,
@@ -266,7 +267,7 @@ def refill_zones(pcb_path: Path) -> tuple[bool, str]:
     )
     try:
         proc = subprocess.run(
-            [sys.executable, "-c", script, str(pcb_path)],
+            [pcbnew_python_executable(), "-c", script, str(pcb_path)],
             capture_output=True,
             text=True,
             timeout=30,
@@ -325,7 +326,7 @@ def project_file_for_design(board_name: str, design: ExpandedDesign) -> dict[str
 def fab_rule_source(preset: str) -> Path | None:
     """Locate a repository rules file without treating install layout as magic."""
     candidates = [
-        Path(__file__).parents[4] / "rules" / f"{preset}.kicad_dru",
+        resource_root() / "rules" / f"{preset}.kicad_dru",
         Path.cwd() / "rules" / f"{preset}.kicad_dru",
     ]
     return next((path for path in candidates if path.exists()), None)

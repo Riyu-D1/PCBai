@@ -15,6 +15,7 @@ from pcbai_core.kicad.cli import KiCadCli
 from pcbai_core.models import BomLine, Placement, Project
 from pcbai_core.parts import bom_lines_from_graph, fit_bom, provider_from_environment
 from pcbai_core.parts.provider import PartsProvider
+from pcbai_core.resources import resource_root
 
 from .export import export_fabrication_files
 from .jlc import write_jlc_bom, write_jlc_cpl
@@ -34,7 +35,7 @@ class RotationRule:
 
 
 def default_rotations_path() -> Path:
-    return Path(__file__).parents[4] / "rules" / "rotations.csv"
+    return resource_root() / "rules" / "rotations.csv"
 
 
 def _truthy(value: str | None) -> bool:

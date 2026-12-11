@@ -38,7 +38,7 @@ interface ViewerFile {
   content: string;
 }
 
-const KICANVAS_SCRIPT = "/kicanvas/kicanvas.js";
+const KICANVAS_SCRIPT = window.pcbaiDesktop?.isDesktop ? "kicanvas/kicanvas.js" : "/kicanvas/kicanvas.js";
 
 function loadScript(url: string): Promise<void> {
   return new Promise((resolve, reject) => {

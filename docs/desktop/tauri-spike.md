@@ -1,14 +1,14 @@
 # Tauri desktop packaging spike
 
-Status: evaluation only, written 2026-12-10. No desktop package was signed, distributed, published, or wired into product activation.
+Status: superseded evaluation, written 2026-12-10 and superseded by the Electron decision in `docs/architecture.md` on 2026-12-11. No desktop package was signed, distributed, published, or wired into product activation.
 
 ## Question
 
 Can PCBai's local web app and FastAPI backend become a desktop application without hiding the fact that KiCad files and `kicad-cli` remain the source of truth?
 
-## Recommended shape
+## Evaluated shape
 
-Use Tauri as a thin shell around the existing local product:
+The spike originally favoured Tauri as a thin shell around the existing local product. Run 3 re-evaluated that against renderer consistency and desktop E2E requirements and chose Electron instead; see `docs/architecture.md`. The Tauri shape considered was:
 
 1. Build the React app with `pnpm --filter @pcbai/web build` and embed those static assets in the Tauri shell.
 2. Run the Python FastAPI sidecar on localhost with an ephemeral port and per-launch bearer token, exactly as `pcbai serve` does conceptually today.
