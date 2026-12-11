@@ -785,7 +785,6 @@ def test_reused_sheet_link_selection_preserves_exact_instance_path() -> None:
     link1 = ("/sheet-one/shared-symbol", "channel.kicad_sch", "/channel-one/")
     link2 = ("/sheet-two/shared-symbol", "channel.kicad_sch", "/channel-two/")
     reference_links = {"R101": link1, "R102": link2}
-    symbol_links = {"shared-symbol": [link1, link2]}
 
     exact_fp = ["footprint", "pcbai:R", ["path", SAtom("/sheet-two/shared-symbol", quoted=True)]]
     stale_fp = [
@@ -795,8 +794,21 @@ def test_reused_sheet_link_selection_preserves_exact_instance_path() -> None:
         ["property", "Reference", "R102"],
     ]
 
-    assert _sheet_link_for_footprint(exact_fp, reference_links, symbol_links) == link2
-    assert _sheet_link_for_footprint(stale_fp, reference_links, symbol_links) == link2
+    assert _sheet_link_for_footprint(exact_fp, reference_links) == link2
+    assert _sheet_link_for_footprint(stale_fp, reference_links) == link2
+
+
+def test_deleted_reused_sheet_instance_does_not_inherit_surviving_link() -> None:
+    surviving = ("/sheet-two/shared-symbol", "channel.kicad_sch", "/channel-two/")
+    reference_links = {"R102": surviving}
+    deleted_fp = [
+        "footprint",
+        "pcbai:R",
+        ["path", SAtom("/sheet-one/shared-symbol", quoted=True)],
+        ["property", "Reference", "R101"],
+    ]
+
+    assert _sheet_link_for_footprint(deleted_fp, reference_links) is None
 
 
 def test_link_correction_does_not_depend_on_component_map(tmp_path: Path, monkeypatch) -> None:
@@ -815,7 +827,7 @@ def test_link_correction_does_not_depend_on_component_map(tmp_path: Path, monkey
     assert str(path_node[1]) != "/a66457e4-e4ae-45c7-830d-7598bbd25881"
 
 
-def test_reannotation_does_not_swap_valid_board_symbol_links(tmp_path: Path) -> None:
+def test_reannotation_preserves_symbol_identity_and_connectivity(tmp_path: Path) -> None:
     project = copy_fast_test(tmp_path)
     opened = open_project(project)
     sync_project_pcb(opened, schematic_netlist_pinsets(opened.sch_path))
@@ -852,8 +864,12 @@ def test_reannotation_does_not_swap_valid_board_symbol_links(tmp_path: Path) -> 
 
     sync_project_pcb(open_project(project), schematic_netlist_pinsets(opened.sch_path))
 
-    assert board_path("R1") == before["R1"]
-    assert board_path("R2") == before["R2"]
+    assert board_path("R1") == before["R2"]
+    assert board_path("R2") == before["R1"]
+    r1_fp = footprint_by_ref(project, "R1")
+    r2_fp = footprint_by_ref(project, "R2")
+    assert r1_fp is not None and pad_net(r1_fp, "1") == "usb_CC2"
+    assert r2_fp is not None and pad_net(r2_fp, "1") == "usb_CC1"
 
 
 def test_missing_hierarchical_footprint_syncs_to_child_sheet_link(tmp_path: Path) -> None:
