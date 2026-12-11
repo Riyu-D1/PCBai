@@ -679,6 +679,32 @@ def test_signoff_rejects_missing_fabrication_artifact(tmp_path):
         apply_signoff(report_path, "human:test")
 
 
+def test_signoff_renewal_does_not_write_through_signoff_symlink(tmp_path):
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "proj.kicad_sch").write_text("(kicad_sch (version 1))", encoding="utf-8")
+    (project / "proj.kicad_pcb").write_text("(kicad_pcb (version 1))", encoding="utf-8")
+    bom = tmp_path / "bom.csv"
+    bom.write_text("Comment,Designator,Footprint,LCSC Part #\n", encoding="utf-8")
+
+    report = evaluate_gate(GateReport(project=str(project), stock_ok=True, artifacts={"bom_csv": str(bom)}))
+    report_path = write_gate_report(report, tmp_path / "gate.json")
+    apply_signoff(report_path, "human:test")
+    signoff_path = report_path.with_suffix(".signoff.json")
+    victim = tmp_path / "victim-signoff.txt"
+    victim.write_text("do not overwrite", encoding="utf-8")
+    signoff_path.unlink()
+    signoff_path.symlink_to(victim)
+    bom.write_text("Comment,Designator,Footprint,LCSC Part #\nchanged\n", encoding="utf-8")
+
+    renewed = apply_signoff(report_path, "human:test")
+
+    assert renewed.status == GateStatus.signed_off
+    assert victim.read_text(encoding="utf-8") == "do not overwrite"
+    assert not signoff_path.is_symlink()
+    assert validate_signoff(report_path)
+
+
 def test_signoff_rejects_source_files_edited_after_gate_run(tmp_path):
     project = tmp_path / "proj"
     project.mkdir()
