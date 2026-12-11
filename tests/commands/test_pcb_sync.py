@@ -185,6 +185,27 @@ def test_sync_undo_accepts_semantically_same_zero_rotation_after_move_undo(tmp_p
     assert position(footprint_by_ref(project, "C1"))[:2] == pytest.approx((x, y))
 
 
+def test_refill_undo_accepts_pre_normalization_semantic_hash(tmp_path: Path) -> None:
+    import base64
+    import hashlib
+
+    from pcbai_core.commands import RefillZonesCommand
+    from pcbai_core.kicad.sexpr import dumps
+
+    project = copy_fast_test(tmp_path)
+    pcb_path = open_project(project).pcb_path
+    legacy_hash = hashlib.sha256(dumps(parse_file(pcb_path)).encode("utf-8")).hexdigest()
+    command = RefillZonesCommand()
+    command.inverse = {
+        "pcb_bytes_b64": base64.b64encode(pcb_path.read_bytes()).decode("ascii"),
+        "post_pcb_semantic_sha256": legacy_hash,
+    }
+
+    command.apply_inverse(project)
+
+    assert pcb_path.read_bytes() == base64.b64decode(command.inverse["pcb_bytes_b64"])
+
+
 def test_sync_undo_refuses_to_erase_later_unjournaled_pcb_edit(tmp_path: Path) -> None:
     project = copy_fast_test(tmp_path)
     command = SyncPcbCommand(route=False)
