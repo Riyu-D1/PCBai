@@ -133,6 +133,14 @@ jobs:
       - name: Run repository contract tests
         run: pytest tests/repo -q
 
+
+      - name: Diagnose kicad-cli file loading
+        run: |
+          echo "HOME=$HOME LANG=$LANG LC_ALL=$LC_ALL"
+          ls -la ~/.config/kicad* 2>/dev/null || echo "no kicad config dir"
+          python3 /tmp/diag-probe.py || true
+          kicad-cli sch export netlist --format kicadsexpr --output /tmp/probe.net examples/fast-test/fast-test.kicad_sch; echo "direct exit=$?"
+
       - name: Run Python test suite
         run: pytest -q
 
