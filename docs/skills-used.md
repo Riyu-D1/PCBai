@@ -53,3 +53,7 @@ When a PR changes web UI, its description should cite which of these were applie
 ## Part D product groundwork
 
 No additional external skill was installed for licensing/product groundwork. The pricing and packaging claims in `docs/business/licensing-plan.md` and `docs/desktop/tauri-spike.md` were checked directly against vendor documentation on 2026-12-10 because marketing/pricing skills would not be primary evidence. Existing repository constraints still forbid paid accounts, deployment, publishing, credentials, and telemetry implementation.
+
+## Run 3 CAD desktop research
+
+`design-taste-frontend` was invoked for the desktop UX work. Its landing-page-specific rules are still not applied literally to a multi-panel CAD workspace, but its applicable constraints are carried into `docs/desktop-ux.md`: one coherent system, real project/UI evidence instead of marketing placeholders, keyboard/focus/contrast discipline, restrained motion, and browser-verified screenshots rather than mock claims. `docs/ux-research.md` is based on primary CAD/EDA documentation and KiCad source, not on copying proprietary product assets or trade dress.
