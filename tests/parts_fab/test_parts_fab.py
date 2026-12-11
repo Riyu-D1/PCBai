@@ -662,6 +662,22 @@ def test_quoted_trace_width_denial_is_not_a_violation():
     assert "minimum-trace" not in [finding.rule for finding in findings]
 
 
+def test_trace_width_copula_violation_allows_reference_location():
+    findings = parse_fab_review("Trace width at U1 is a violation.")
+    trace = next(finding for finding in findings if finding.rule == "minimum-trace")
+    assert trace.refs == ["U1"]
+
+
+def test_unacceptable_measured_trace_width_is_a_violation():
+    findings = parse_fab_review("Trace width is not acceptable at only 0.08 mm.")
+    assert "minimum-trace" in [finding.rule for finding in findings]
+
+
+def test_trace_width_instruction_is_not_reported_as_existing_violation():
+    findings = parse_fab_review("Ensure trace width is not far below the target width.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+
+
 def test_real_public_fab_review_cases_parse_expected_rules():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")

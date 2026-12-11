@@ -84,6 +84,12 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
         return True
     if re.match(r"(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b", sentence[start:], re.I):
         return True
+    if re.match(
+        r"^\s*(?:please\s+)?(?:ensure|keep|maintain|use|increase|adjust|modify|change)\b",
+        sentence,
+        re.I,
+    ):
+        return False
 
     tail = sentence[end:]
     clause_end = len(tail)
@@ -100,7 +106,17 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
         r"|\bonly\b(?=\s+(?:about\s+|approximately\s+)?\d)",
         re.I,
     )
-    if re.match(r"^\s*(?:(?:is|has)\s+)?(?:a\s+)?violation\b", clause, re.I):
+    if re.match(
+        r"^\s*(?:(?:at|on|near)\s+\w+(?:\s+pad\s+\d+)?\s+)*(?:(?:is|has)\s+)?(?:a\s+)?violation\b",
+        clause,
+        re.I,
+    ):
+        return True
+    if re.search(
+        r"\b(?:is|are|was|were)\s+not\s+(?:acceptable|accepted|allowed|permitted)\b",
+        clause,
+        re.I,
+    ):
         return True
 
     for match in violation.finditer(clause):
