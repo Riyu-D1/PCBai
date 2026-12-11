@@ -136,18 +136,19 @@ jobs:
 
       - name: Diagnose kicad-cli file loading
         run: |
-          echo "=== with CI env (LD_LIBRARY_PATH=$LD_LIBRARY_PATH):"
-          kicad-cli sch export netlist --format kicadsexpr --output /tmp/p1.net examples/fast-test/fast-test.kicad_sch 2>&1 | head -2 || true
-          echo "with-env exit=${PIPESTATUS[0]}"
-          echo "=== without LD_LIBRARY_PATH:"
-          env -u LD_LIBRARY_PATH kicad-cli sch export netlist --format kicadsexpr --output /tmp/p2.net examples/fast-test/fast-test.kicad_sch 2>&1 | head -2 || true
-          echo "stripped exit=${PIPESTATUS[0]}"
-          echo "=== toolcache libs kicad links:"
-          ls "$LD_LIBRARY_PATH" | grep -E '\.so' | head -20 || true
-          echo "=== which toolcache libs shadow kicad deps:"
-          for lib in $(ldd /usr/lib/kicad/_eeschema.kiface 2>/dev/null | grep -oE 'lib[A-Za-z0-9_.-]+\.so[A-Za-z0-9.]*' | sort -u); do
-            [ -f "$LD_LIBRARY_PATH/$lib" ] && echo "SHADOWED: $lib"
-          done | head -10
+          cp examples/fast-test/fast-test.kicad_sch /tmp/copy-test.kicad_sch
+          echo "=== copy in /tmp, normal env:"
+          kicad-cli sch export netlist --format kicadsexpr --output /tmp/p1.net /tmp/copy-test.kicad_sch 2>&1 | head -1 || true
+          echo "copy exit=${PIPESTATUS[0]}"
+          echo "=== minimal environment env -i:"
+          env -i PATH=/usr/bin:/bin HOME="$HOME" kicad-cli sch export netlist --format kicadsexpr --output /tmp/p2.net examples/fast-test/fast-test.kicad_sch 2>&1 | head -1 || true
+          echo "envi exit=${PIPESTATUS[0]}"
+          echo "=== strace tail (file access pattern):"
+          strace -f -o /tmp/strace.out kicad-cli sch export netlist --format kicadsexpr --output /tmp/p3.net examples/fast-test/fast-test.kicad_sch 2>&1 | head -1 || true
+          echo "strace run exit=${PIPESTATUS[0]}"
+          grep -E 'ENOENT|EACCES|fast-test|kicad_sym|sym-lib' /tmp/strace.out 2>/dev/null | tail -12 || echo "no strace matches"
+          echo "=== last lines of strace before exit:"
+          tail -20 /tmp/strace.out 2>/dev/null | head -16 || true
           echo "probe-end"
 
       - name: Run Python test suite
