@@ -260,6 +260,32 @@ def test_sync_cleared_schematic_dnp_removes_board_dnp(project_dir: Path) -> None
     assert attr is None or "dnp" not in [str(item) for item in attr[1:]]
 
 
+def test_router_write_refuses_when_kicad_save_changes_board(project_dir: Path, monkeypatch) -> None:
+    import pcbai_core.gen.router_bridge as router_bridge
+    import pcbai_core.pcb_sync as pcb_sync
+    from pcbai_core.gen.router_bridge import BridgeOutcome
+    from pcbai_core.models import RouterResult
+
+    monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (True, "ok"))
+
+    def fake_invoke(_payload: dict[str, object], net_names: list[str], timeout_s: int = 120) -> BridgeOutcome:
+        pcb_path = open_project(project_dir).pcb_path
+        pcb_path.write_text(pcb_path.read_text(encoding="utf-8").replace("(at 10 10", "(at 12 10", 1), encoding="utf-8")
+        return BridgeOutcome(
+            RouterResult(ok=True, router="tscircuit", routed_nets=net_names),
+            traces=[{"net": "GND", "points": [[0, 0], [1, 0]], "width": 0.25, "layer": "F.Cu"}],
+            vias=[],
+        )
+
+    monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
+
+    result = pcb_sync.route_synchronized_project(open_project(project_dir), router="tscircuit")
+
+    assert result["ok"] is False
+    assert result["external_change"] is True
+    assert "(at 12 10" in open_project(project_dir).pcb_path.read_text(encoding="utf-8")
+
+
 def test_freerouting_success_copies_bytes_before_tempdir_is_removed(project_dir: Path, monkeypatch) -> None:
     import pcbai_core.gen.pipeline as pipeline
     import pcbai_core.pcb_sync as pcb_sync
