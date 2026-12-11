@@ -39,11 +39,6 @@ jobs:
   desktop-e2e-linux:
     name: desktop-e2e-linux
     runs-on: ubuntu-latest
-    # Same runner-image PPA problem as python-and-docs: use the official
-    # KiCad image and add xvfb for Electron.
-    container:
-      image: kicad/kicad:10.0-full
-      options: --user root
     timeout-minutes: 30
     env:
       PYTHONIOENCODING: utf-8
@@ -52,10 +47,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install xvfb
+      - name: Install KiCad 10 and xvfb
         run: |
-          apt-get update
-          apt-get install -y xvfb
+          sudo apt-get update
+          sudo apt-get install -y software-properties-common xvfb
+          sudo add-apt-repository --yes ppa:kicad/kicad-10.0-releases
+          sudo apt-get update
+          sudo apt-get install -y kicad kicad-libraries
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -99,19 +97,17 @@ jobs:
 
   python-and-docs:
     runs-on: ubuntu-latest
-    # The kicad-10.0 PPA build on the ubuntu-latest (26.04) runner image fails
-    # to load pcbai-written schematics/boards ("Failed to load schematic",
-    # exit 3) — not reproducible in clean ubuntu 24.04/26.04 containers. The
-    # official KiCad image is the proven-working path (see kicad.yml).
-    container:
-      image: kicad/kicad:10.0-full
-      options: --user root
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Verify KiCad executable
-        run: kicad-cli version
+      - name: Install KiCad 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y software-properties-common
+          sudo add-apt-repository --yes ppa:kicad/kicad-10.0-releases
+          sudo apt-get update
+          sudo apt-get install -y kicad kicad-libraries
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
