@@ -1419,7 +1419,11 @@ def test_project_list_survives_malformed_gate_report(tmp_path: Path, monkeypatch
     assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
     report = project / "build" / "pcbai" / "gate" / "gate-report.json"
     report.parent.mkdir(parents=True)
-    for content in (json.dumps(["blocked"]).encode("utf-8"), b"\xff\xfe\x00"):
+    for content in (
+        json.dumps(["blocked"]).encode("utf-8"),
+        b"\xff\xfe\x00",
+        json.dumps({"project": "bad\0path", "status": "blocked"}).encode("utf-8"),
+    ):
         report.write_bytes(content)
 
         response = client.get("/projects", headers=auth())

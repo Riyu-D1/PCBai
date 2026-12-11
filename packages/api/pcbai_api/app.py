@@ -1610,7 +1610,7 @@ def _registered_gate_status_for_project(p: Project) -> dict[str, Any]:
         try:
             report_project = Path(str(report_data.get("project") or "")).expanduser().resolve()
             current_project = p.path.expanduser().resolve()
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError, ValueError):
             report_project = Path()
             current_project = p.path.expanduser().resolve()
         if report_project != current_project:
