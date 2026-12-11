@@ -151,6 +151,7 @@ def undo_last(root: Path, actor: str = "agent:unknown") -> JournalEntry:
         for entry in entries
         if entry.result == "ok" and entry.command.type == "undo"
     }
+    skipped_unsafe: list[str] = []
     for entry in reversed(entries):
         if entry.result != "ok":
             continue
@@ -161,15 +162,24 @@ def undo_last(root: Path, actor: str = "agent:unknown") -> JournalEntry:
             continue
         if record.inverse is None:
             raise JournalError(f"command {record.id} ({record.type}) has no inverse; cannot undo")
+        if isinstance(record.inverse.get("undo_blocked_reason"), str):
+            skipped_unsafe.append(record.id)
+            continue
         inverse_command = command_from_record(record)
         inverse_command.apply_inverse(root)
+        params: dict[str, Any] = {"undone_command_id": record.id, "undone_type": record.type}
+        if skipped_unsafe:
+            params["skipped_unsafe_command_ids"] = skipped_unsafe
         undo_record = CommandRecord(
             type="undo",
-            params={"undone_command_id": record.id, "undone_type": record.type},
+            params=params,
             inverse=None,
             actor=actor,
         )
-        undo_entry = JournalEntry(command=undo_record, result="ok")
+        message = None
+        if skipped_unsafe:
+            message = "skipped unsafe undo entries whose files changed outside PCBai: " + ", ".join(skipped_unsafe)
+        undo_entry = JournalEntry(command=undo_record, result="ok", message=message)
         append_entry(root, undo_entry)
         return undo_entry
     raise JournalError("nothing to undo")

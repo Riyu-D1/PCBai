@@ -920,8 +920,11 @@ class SyncPcbCommand(BaseCommand):
                         "skipped_no_footprint": result.skipped_no_footprint,
                     },
                 }
-            if self.inverse is not None and not (self.result or {}).get("external_change"):
-                self.inverse["post_pcb_semantic_sha256"] = _pcb_semantic_sha256(project.pcb_path)
+            if self.inverse is not None:
+                if (self.result or {}).get("external_change"):
+                    self.inverse["undo_blocked_reason"] = "PCB changed outside PCBai while routing; undo would erase that external edit"
+                else:
+                    self.inverse["post_pcb_semantic_sha256"] = _pcb_semantic_sha256(project.pcb_path)
         except BaseException:
             self._restore_inverse(root)
             raise
