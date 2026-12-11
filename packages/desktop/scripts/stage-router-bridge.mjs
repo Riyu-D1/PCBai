@@ -27,9 +27,15 @@ if (
   console.log(`staged router bridge is up to date at ${target}`);
 } else {
   fs.rmSync(target, { recursive: true, force: true });
-  execFileSync("pnpm", ["--filter", "pcbai-router-bridge", "deploy", "--prod", target], {
+  // pnpm 10 refuses non-injected workspace deploys without --legacy; pnpm 9
+  // does not know the flag. Detect once and pass it only when understood.
+  const shellOpt = { shell: process.platform === "win32" };
+  const pnpmVersion = execFileSync("pnpm", ["--version"], { encoding: "utf8", ...shellOpt }).trim();
+  const legacyFlag = Number(pnpmVersion.split(".")[0]) >= 10 ? ["--legacy"] : [];
+  execFileSync("pnpm", ["--filter", "pcbai-router-bridge", "deploy", "--prod", ...legacyFlag, target], {
     cwd: repoRoot,
     stdio: "inherit",
+    ...shellOpt,
   });
   fs.writeFileSync(marker, fingerprint);
   console.log(`staged self-contained router bridge at ${target}`);
