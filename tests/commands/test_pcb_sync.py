@@ -314,6 +314,18 @@ def test_legacy_inserted_footprint_uses_numeric_pad_nets(project_dir: Path) -> N
     assert '(net 3 "NEWNET")' in pcb_path.read_text(encoding="utf-8")
 
 
+def test_merged_board_nets_are_not_renamed_to_duplicate_names() -> None:
+    from pcbai_core.pcb_sync import compute_safe_net_renames
+
+    graph = load_graph("examples/fast-test")
+    assignments: dict[tuple[str, str], str] = {}
+    for net in graph.nets.values():
+        for pin in net.pins:
+            assignments[(pin.component_ref, pin.number)] = "MERGED"
+    renames = compute_safe_net_renames(graph, assignments)
+    assert renames == {}
+
+
 def test_explicit_schematic_net_rename_wins_over_stale_board_name() -> None:
     graph = load_graph(Path("examples/fast-test"))
     assignments = resolve_pcb_assignments({"USER_RENAME": {("D1", "2")}}, graph)
