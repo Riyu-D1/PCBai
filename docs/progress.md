@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-10 21:20 UTC
+Last updated: 2026-12-10 21:52 UTC
 
 Legend:
 
@@ -180,6 +180,16 @@ Legend:
 - [x] Final Part C validation on this branch: `python3 -m pytest tests -q` → **529 passed, 1 skipped, 2 warnings** in 219.13 s; `python3 -m ruff check packages tests` → **passed**; `python3 -m mypy packages` → **clean, 68 source files**; `cd packages/web && pnpm test` → **21 passed**; `cd packages/web && pnpm build` → **passed** with the existing Vite chunk-size warning.
 - [~] The screenshots are truthful local-product evidence using the committed example and snapshot/fixture-backed services available in this environment. They are not evidence of human-approved design quality, ordering, fabrication acceptance, or working hardware. KiCanvas's canvas internals keep their own rendering colors/interactions; the surrounding product shell is tokenized.
 
+## Part D licensing and product groundwork
+
+- [x] Open-core licensing/product plan exists at `docs/business/licensing-plan.md`: the current MIT engine/CLI/MCP/local app remains MIT, proposed paid surfaces are operational convenience/collaboration rather than access to KiCad files or safety evidence, and initial Pro/Team prices are explicitly hypotheses. The minor/guardian-owned-entity prerequisite is documented for Stripe/contracts/app-store/signing accounts. Vendor price comparisons for Fusion, Altium, Flux, atopile, and Quilter carry sources and a 2026-12-10 check date.
+- [x] Trust roadmap exists at `docs/business/trust-roadmap.md`: no generic certification makes an EDA tool trusted; milestones are good outputs → three owner boards ordered/powered → ten outside users → desktop packaging → licence keys → hosted. Current position is milestone 0; no hardware/user-count claims are made.
+- [x] ADR 0020 records the deferred designs for Ed25519-signed JSON licence keys, opt-in-only telemetry with forbidden-content rules, and signed Tauri update channels. No key parsing/enforcement, telemetry events, account, billing, update endpoint, or updater implementation exists.
+- [x] Tauri packaging spike exists at `docs/desktop/tauri-spike.md`. It recommends a thin Tauri shell embedding `packages/web/dist` plus a localhost Python FastAPI sidecar with ephemeral port/per-launch token, treats KiCad as an external detected dependency, and records Apple/Microsoft/Tauri signing/update-key implications. No local package was built because a preinstalled-Python shell would not be a real product and a production sidecar requires a per-platform validation matrix.
+- [x] Minimal code surface is implemented in `packages/core/pcbai_core/features.py`: `product_edition()` returns `community` and `feature_registry()` is intentionally empty because no feature is gated. `pcbai doctor --json` and `/settings/status` both report the same `edition`/`features`, and the web Settings screen renders the edition. Regression evidence: `test_doctor_reports_community_edition_and_empty_feature_registry` and `test_settings_status_reports_local_configuration_without_secrets`.
+- [x] Part D focused validation on the rebased branch: `python3 -m pytest tests/api/test_api_web_v1.py tests/cli/test_cli_surface.py tests/core/test_validators.py -q` → **81 passed**; ruff on touched Python files → **passed**; `cd packages/web && pnpm build` → **passed** with the existing Vite chunk-size warning.
+- [~] Part D is intentionally planning/product groundwork only. It does not implement accounts, billing, licence keys, telemetry, hosted services, desktop packaging, signing, update distribution, or live supplier automation, and it does not make any paid-service signup or legal commitment.
+
 ## Merge state
 
 Open stack:
@@ -198,8 +208,9 @@ Open stack:
 12. [PR #15](https://github.com/Riyu-D1/PCBai/pull/15) — restricted agent host setup/README surface, role plugin packaging, and Agents coordination screen.
 13. [PR #16](https://github.com/Riyu-D1/PCBai/pull/16) — restricted licence/dependency surface for printable gate reports plus JLC release validation and human-recorded hardware events.
 14. [PR #17](https://github.com/Riyu-D1/PCBai/pull/17) — restricted README/licensing surface for the product web design system and one-command local web serving.
+15. [PR #18](https://github.com/Riyu-D1/PCBai/pull/18) — restricted licensing/paid-service product groundwork and deferred desktop/update/key/telemetry design.
 
-None of A1-C1 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
+None of A1-D1 is merged into `main` yet. Under the run-2 rule, the restricted PRs require Riyu's explicit merge decision; the unrestricted upper PRs are stacked behind them.
 
 ## Current verification rerun for A8
 
@@ -325,7 +336,7 @@ Observed output on this VM during run 1: **507 components**, **761 nets**, **507
 
 ## Next
 
-Part A implementation is green in the stack, but its restricted merge disposition is still unresolved. B1 and B2 implementations are validated in the stacked working tree, but their PR disposition and the earlier restricted merges remain unresolved. Continue with the remaining run-2 definition-of-done review and any post-B product work. Resolve the restricted-merge decisions in `docs/questions.md` before treating Part A/B as landed in `main`.
+Parts A-D are implemented in the PR stack, but their restricted merge dispositions are unresolved and none is in `main`. Continue with the remaining run-2 verification/CI work: reconcile current test counts, finish any missing Definition-of-Done evidence, and keep Devin Review/CI green. Resolve the restricted-merge decisions in `docs/questions.md` before treating any milestone as landed in `main`.
 
 ## Open questions
 

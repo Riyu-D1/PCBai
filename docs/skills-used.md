@@ -49,3 +49,7 @@ When a PR changes web UI, its description should cite which of these were applie
 - Vercel web-design-guidelines: semantic controls, keyboard access, labels, accessible states.
 - Vercel React best practices: no avoidable waterfalls, deduplicated client fetching, stable dependencies, deferred expensive rendering where needed.
 - ui-a11y: WCAG 2.2 AA contrast, keyboard/focus, target size, reduced motion, labels/errors.
+
+## Part D product groundwork
+
+No additional external skill was installed for licensing/product groundwork. The pricing and packaging claims in `docs/business/licensing-plan.md` and `docs/desktop/tauri-spike.md` were checked directly against vendor documentation on 2026-12-10 because marketing/pricing skills would not be primary evidence. Existing repository constraints still forbid paid accounts, deployment, publishing, credentials, and telemetry implementation.

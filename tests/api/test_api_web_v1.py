@@ -633,6 +633,7 @@ def test_settings_status_reports_local_configuration_without_secrets(tmp_path: P
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["edition"] == "community"
+    assert data["features"] == []
     assert data["kicad"]["available"] is True
     assert data["llm"]["configured"] is True
     assert data["llm"]["base_url"] == "https://llm.example/v1"

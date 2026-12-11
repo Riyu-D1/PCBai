@@ -258,6 +258,7 @@ export interface FabReviewFinding {
 
 export interface SettingsStatus {
   edition: string;
+  features: Array<{ key: string; title: string; edition: string; enabled: boolean }>;
   kicad: { available: boolean; path: string | null; version: string | null; error: string | null };
   parts_snapshot: SnapshotStatus;
   jlc_api: { app_id: boolean; access_key: boolean; secret_key: boolean; configured: boolean };

@@ -550,6 +550,13 @@ def test_gate_run_first_run_bootstrap_without_kicad_work(tmp_path: Path, monkeyp
     assert "pcbai parts update" in result.output
 
 
+def test_doctor_reports_community_edition_and_empty_feature_registry() -> None:
+    result = CliRunner().invoke(app, ["doctor", "--json"])
+    assert result.exit_code == 0, result.output
+    data = payload(result)["data"]
+    assert data["edition"] == "community"
+    assert data["features"] == []
+
 def test_doctor_reports_jlc_open_api_key_state_without_live_claim(tmp_path: Path, monkeypatch) -> None:
     runner = CliRunner()
     for key in ["JLC_OPEN_APP_ID", "JLCPCB_APP_ID", "JLC_OPEN_ACCESS_KEY", "JLCPCB_ACCESS_KEY", "JLC_OPEN_SECRET_KEY", "JLCPCB_SECRET_KEY"]:

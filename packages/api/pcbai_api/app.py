@@ -28,6 +28,7 @@ import yaml
 from fastapi import Body, FastAPI, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pcbai_core.fab.threed import footprint_model_report
+from pcbai_core.features import feature_registry, product_edition
 from pcbai_core.graph.build import build_design_graph
 from pcbai_core.kicad.cli import KiCadCli
 from pcbai_core.kicad.project import (
@@ -771,7 +772,8 @@ def settings_status() -> JSONResponse:
         }
         llm_configured = bool(os.environ.get("PCBAI_LLM_BASE_URL") and os.environ.get("PCBAI_LLM_API_KEY"))
         return {
-            "edition": "community",
+            "edition": product_edition(),
+            "features": feature_registry(),
             "kicad": kicad,
             "parts_snapshot": _snapshot_status_data(),
             "jlc_api": {**jlc_keys, "configured": all(jlc_keys.values())},
