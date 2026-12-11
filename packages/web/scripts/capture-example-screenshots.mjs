@@ -46,7 +46,12 @@ const screens = [
 for (const [name, url, settleMs] of screens) {
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
   await page.waitForSelector("h1", { timeout: 15000 });
-  await page.waitForTimeout(settleMs);
+  await page.waitForFunction(
+    () => !document.body.innerText.includes("Loading…") && !document.body.innerText.includes("Loading viewer…"),
+    undefined,
+    { timeout: settleMs + 10000 },
+  );
+  await page.waitForTimeout(1500);
   await page.screenshot({ path: path.join(outDir, `web-${name}.png`), fullPage: true });
   console.log(`captured web-${name}.png`);
 }

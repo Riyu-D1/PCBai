@@ -6,6 +6,7 @@ import hashlib
 import json
 import shutil
 import sqlite3
+import threading
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -132,6 +133,10 @@ class SnapshotPartsProvider:
         self.db_path = Path(db_path)
         self.snapshot_date = snapshot_date
         self._fixture = FixturePartsProvider(self.db_path)
+        self._conn: sqlite3.Connection | None = None
+        self._conn_lock = threading.Lock()
+        if self.db_path.exists():
+            self._connection()
 
     def _convert(self, part: Part | None) -> Part | None:
         if part is None:
@@ -142,10 +147,8 @@ class SnapshotPartsProvider:
         return part
 
     def count_rows(self) -> int:
-        import sqlite3
-
-        conn = sqlite3.connect(self.db_path)
-        try:
+        conn = self._connection()
+        with self._conn_lock:
             tables = [
                 row[0]
                 for row in conn.execute(
@@ -158,8 +161,6 @@ class SnapshotPartsProvider:
             if "components" in tables:
                 return int(conn.execute("SELECT count(*) FROM components").fetchone()[0])
             return 0
-        finally:
-            conn.close()
 
     def validate_usable(self, min_rows: int = MIN_SNAPSHOT_ROWS) -> None:
         rows = self.count_rows()
@@ -170,13 +171,19 @@ class SnapshotPartsProvider:
                 "as broken rather than as real supplier data. Re-download the snapshot."
             )
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
+    def _connection(self) -> sqlite3.Connection:
+        """One provider connection pins the database inode for consistent gate reads."""
+        if self._conn is None:
+            with self._conn_lock:
+                if self._conn is None:
+                    conn = sqlite3.connect(self.db_path, check_same_thread=False)
+                    conn.row_factory = sqlite3.Row
+                    self._conn = conn
+        return self._conn
 
     def _columns(self, table: str) -> set[str]:
-        with self._connect() as conn:
+        conn = self._connection()
+        with self._conn_lock:
             return {row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')}
 
     def _uses_bouni_schema(self) -> bool:
@@ -254,7 +261,8 @@ class SnapshotPartsProvider:
     def _get_bouni_part(self, lcsc: str) -> Part | None:
         from .provider import normalize_lcsc
 
-        with self._connect() as conn:
+        conn = self._connection()
+        with self._conn_lock:
             row = conn.execute(
                 'SELECT * FROM parts WHERE "LCSC Part" MATCH ?', (normalize_lcsc(lcsc),)
             ).fetchone()
@@ -286,7 +294,8 @@ class SnapshotPartsProvider:
         if in_stock is not None:
             clauses.append('CAST(coalesce("Stock", 0) AS INTEGER) > 0' if in_stock else '"Stock" IS NOT NULL AND CAST("Stock" AS INTEGER) <= 0')
         where = " AND ".join(clauses)
-        with self._connect() as conn:
+        conn = self._connection()
+        with self._conn_lock:
             rows = conn.execute(
                 f'SELECT * FROM parts WHERE {where} ORDER BY "LCSC Part" LIMIT ?', (*params, limit)
             ).fetchall()
@@ -329,12 +338,15 @@ BOUNI_VARIANT_MIN_ROWS = {"current-parts": MIN_SNAPSHOT_ROWS, "all-parts": MIN_S
 DEFAULT_BOUNI_VARIANT = "current-parts"
 
 
-def _download_to_file(url: str, dest: Path) -> None:
+def _download_to_file(url: str, dest: Path) -> str | None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".tmp")
     with urllib.request.urlopen(url, timeout=120) as response, tmp.open("wb") as out:
         shutil.copyfileobj(response, out)
+        last_modified_value = response.headers.get("Last-Modified")
+        last_modified = str(last_modified_value) if last_modified_value else None
     tmp.replace(dest)
+    return last_modified
 
 
 def combine_split_zip_chunks(chunk_paths: list[Path], output_zip: Path) -> Path:
@@ -398,6 +410,7 @@ def download_bouni_snapshot(
     work = cache_root / key
     output = work / filename
     row_count: int | None = None
+    published_at: str | None = None
 
     def validate_database(path: Path) -> int | None:
         if not validate_rows:
@@ -422,7 +435,8 @@ def download_bouni_snapshot(
         chunks = []
         for index in range(1, chunk_count + 1):
             chunk = work / f"{archive_name}.{index:03d}"
-            _download_to_file(f"{base_url.rstrip('/')}/{archive_name}.{index:03d}", chunk)
+            last_modified = _download_to_file(f"{base_url.rstrip('/')}/{archive_name}.{index:03d}", chunk)
+            published_at = published_at or last_modified
             chunks.append(chunk)
         combined = combine_split_zip_chunks(chunks, work / archive_name)
         candidate = work / f"{filename}.candidate"
@@ -443,14 +457,17 @@ def download_bouni_snapshot(
         digest,
         row_count,
         fetched_at=_existing_fetch_time(cache_root, output, digest) if output.exists() and not force else None,
+        published_at=published_at,
     )
     return {
         "path": str(output),
         "sha256": digest,
+        "size_bytes": output.stat().st_size,
         "row_count": row_count,
         "provenance": str(provenance),
         "url": base_url,
         "variant": variant,
+        "published_at": (read_provenance(cache_root) or {}).get("published_at"),
     }
 
 
@@ -474,6 +491,7 @@ def write_provenance(
     sha256: str,
     row_count: int | None = None,
     fetched_at: str | None = None,
+    published_at: str | None = None,
 ) -> Path:
     """Record provenance for a downloaded snapshot next to the cache.
 
@@ -483,14 +501,25 @@ def write_provenance(
     """
     from datetime import datetime, timezone
 
+    existing = read_provenance(cache_dir)
+    if (
+        published_at is None
+        and existing
+        and str(existing.get("path")) == str(path)
+        and str(existing.get("sha256")) == sha256
+    ):
+        published_at = existing.get("published_at")
+
     record = {
         "url": spec.url,
         "filename": spec.filename,
         "description": spec.description,
         "path": str(path),
         "sha256": sha256,
+        "size_bytes": path.stat().st_size if path.exists() else None,
         "fetched_at": fetched_at or datetime.now(timezone.utc).isoformat(),
         "row_count": row_count,
+        "published_at": published_at,
         "note": (
             "supplier data as captured by the snapshot publisher at snapshot time; "
             "not live stock or pricing"
@@ -517,13 +546,72 @@ def snapshot_age_days(cache_dir: str | Path) -> float | None:
     from datetime import datetime, timezone
 
     record = read_provenance(cache_dir)
-    if not record or not record.get("fetched_at"):
+    if not record:
+        return None
+    date_text = snapshot_date_from_provenance(record)
+    if not date_text:
         return None
     try:
-        fetched = datetime.fromisoformat(str(record["fetched_at"]).replace("Z", "+00:00"))
+        snapshot_time = datetime.fromisoformat(str(date_text).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return (datetime.now(timezone.utc) - fetched).total_seconds() / 86400.0
+    if snapshot_time.tzinfo is None:
+        snapshot_time = snapshot_time.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - snapshot_time).total_seconds() / 86400.0
+
+
+def snapshot_date_from_provenance(record: dict[str, Any] | None) -> str | None:
+    """Best available supplier-data date in YYYY-MM-DD form."""
+    if not record:
+        return None
+    value = record.get("published_at") or record.get("fetched_at")
+    if not value:
+        return None
+    text = str(value)
+    try:
+        from email.utils import parsedate_to_datetime
+
+        parsed = parsedate_to_datetime(text)
+        return parsed.date().isoformat()
+    except (TypeError, ValueError):
+        pass
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).date().isoformat()
+    except ValueError:
+        return text[:10]
+
+
+def default_snapshot_provider(
+    cache_dir: str | Path | None = None,
+    auto_download: bool = False,
+    variant: str = DEFAULT_BOUNI_VARIANT,
+) -> SnapshotPartsProvider:
+    """Use the cached dated snapshot, optionally bootstrapping it on first use."""
+    cache_root = Path(cache_dir) if cache_dir else default_cache_dir()
+    record = read_provenance(cache_root)
+    path = Path(str(record.get("path", ""))).expanduser() if record else None
+    if path is not None and path.exists():
+        provider = SnapshotPartsProvider(path, snapshot_date_from_provenance(record))
+        try:
+            provider.validate_usable()
+        except ValueError as exc:
+            if not auto_download:
+                raise ValueError(
+                    f"cached parts snapshot is not usable as the default catalog: {exc}. "
+                    "Run `pcbai parts update --force`."
+                ) from exc
+        else:
+            return provider
+    if not auto_download:
+        raise ValueError(
+            "no dated parts snapshot is cached; run `pcbai parts update` first "
+            "or allow the first-run download"
+        )
+    result = download_bouni_snapshot(cache_root, variant=variant)
+    record = read_provenance(cache_root)
+    provider = SnapshotPartsProvider(result["path"], snapshot_date_from_provenance(record))
+    provider.validate_usable()
+    return provider
 
 
 def update_snapshot(
@@ -560,6 +648,8 @@ def update_snapshot(
     return {
         "path": str(path),
         "sha256": digest,
+        "size_bytes": path.stat().st_size,
         "row_count": row_count,
         "provenance": str(provenance),
+        "published_at": (read_provenance(cache_dir) or {}).get("published_at"),
     }

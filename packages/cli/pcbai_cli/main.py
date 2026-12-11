@@ -195,16 +195,21 @@ def artifact_dir(path: Path, kind: str) -> Path:
     return out
 
 
-def provider_for(project: Project | None = None) -> PartsProvider:
+def provider_for(project: Project | None = None, auto_download_snapshot: bool = False) -> PartsProvider:
     try:
         return provider_from_environment()
     except PartsProviderError:
         if project is None:
-            raise
+            from pcbai_core.parts.snapshot import default_snapshot_provider
+
+            try:
+                return default_snapshot_provider(auto_download=auto_download_snapshot)
+            except ValueError as exc:
+                raise SurfaceError("backend_unavailable", str(exc)) from exc
     config = project.pcbai_yaml.get("parts") or {}
     if not isinstance(config, dict):
         raise SurfaceError("invalid_project_config", "pcbai.yaml parts section must be an object")
-    provider_name = str(config.get("provider") or "fixture")
+    provider_name = str(config.get("provider") or "snapshot")
     raw_path = config.get("database") or config.get("db_path") or config.get("fixture_db") or config.get("snapshot_db")
     path = Path(str(raw_path)).expanduser() if raw_path else None
     if path is not None and not path.is_absolute():
@@ -215,7 +220,12 @@ def provider_for(project: Project | None = None) -> PartsProvider:
         return FixturePartsProvider(path)
     if provider_name in {"snapshot", "snapshot-sqlite"}:
         if path is None:
-            raise SurfaceError("backend_unavailable", "snapshot provider requires parts.database in pcbai.yaml")
+            from pcbai_core.parts.snapshot import default_snapshot_provider
+
+            try:
+                return default_snapshot_provider(auto_download=auto_download_snapshot)
+            except ValueError as exc:
+                raise SurfaceError("backend_unavailable", str(exc)) from exc
         return SnapshotPartsProvider(path, config.get("snapshot_date"))
     if provider_name in {"jlc_api", "jlc-open-api"}:
         app_id = os.environ.get("JLC_OPEN_APP_ID") or os.environ.get("JLCPCB_APP_ID")
@@ -227,10 +237,37 @@ def provider_for(project: Project | None = None) -> PartsProvider:
     raise SurfaceError("backend_unavailable", f"unsupported parts provider {provider_name!r}")
 
 
-def fitted_bom(path: Path, boards: int, margin: float, variant: str | None = None) -> dict[str, Any]:
+def announce_first_snapshot_download(project: Project, enabled: bool) -> None:
+    """Explain a potentially large first-run network download before it starts."""
+    if not enabled or os.environ.get("PCBAI_PARTS_FIXTURE") or os.environ.get("PCBAI_PARTS_SNAPSHOT"):
+        return
+    config = project.pcbai_yaml.get("parts") or {}
+    if not isinstance(config, dict):
+        return
+    if config.get("database") or config.get("db_path") or config.get("fixture_db") or config.get("snapshot_db"):
+        return
+    provider_name = str(config.get("provider") or "snapshot")
+    if provider_name not in {"snapshot", "snapshot-sqlite"}:
+        return
+    from pcbai_core.parts.snapshot import default_cache_dir, read_provenance
+
+    record = read_provenance(default_cache_dir())
+    path = Path(str(record.get("path", ""))).expanduser() if record else None
+    if path is not None and path.exists():
+        return
+    typer.echo(
+        "No parts database is configured; downloading the public Bouni/z2amiller parts snapshot "
+        "(hundreds of MB) into the local cache. Use --no-download-parts to refuse this download.",
+        err=True,
+    )
+
+
+def fitted_bom(path: Path, boards: int, margin: float, variant: str | None = None, download_parts: bool = False, announce_download: bool = True) -> dict[str, Any]:
     project = project_at(path)
     graph = build_design_graph(project)
-    provider = provider_for(project)
+    if announce_download:
+        announce_first_snapshot_download(project, download_parts)
+    provider = provider_for(project, auto_download_snapshot=download_parts)
     lines = fit_bom(graph, provider, boards=boards, margin=margin, variant=variant)
     return {"lines": lines, "provider": provider.name, "boards": boards, "margin": margin, "variant": variant}
 
@@ -403,25 +440,38 @@ def parts_legacy(path: Path = typer.Argument(...), json_output: bool = JsonOpt) 
 
 
 @parts_app.command()
-def update(url: str = typer.Option("https://z2amiller.github.io/kicad-jlcpcb-tools", "--url", help="Published snapshot base URL."), variant: str = typer.Option("current-parts", "--variant", help="current-parts, all-parts, basic-preferred, or empty."), sha256: str | None = typer.Option(None), cache_dir: Path = typer.Option(Path("~/.cache/pcbai"), "--cache-dir"), force: bool = typer.Option(False), json_output: bool = JsonOpt) -> None:
+def update(url: str = typer.Option("https://z2amiller.github.io/kicad-jlcpcb-tools", "--url", help="Published snapshot base URL."), variant: str = typer.Option("current-parts", "--variant", help="current-parts, all-parts, basic-preferred, or empty."), sha256: str | None = typer.Option(None), cache_dir: Path | None = typer.Option(None, "--cache-dir", help="Snapshot cache directory; defaults to PCBAI_CACHE_DIR or the user cache."), force: bool = typer.Option(False), json_output: bool = JsonOpt) -> None:
     """Download, reassemble, and verify a parts-provider snapshot."""
 
     def work() -> dict[str, Any]:
+        from pcbai_core.parts.snapshot import default_cache_dir
+
+        cache_root = cache_dir.expanduser() if cache_dir else default_cache_dir()
         direct = url.startswith("file:") or url.lower().endswith((".sqlite", ".sqlite3", ".db"))
         if direct:
             from pcbai_core.parts.snapshot import SnapshotSpec, update_snapshot
 
             result = update_snapshot(
                 SnapshotSpec(url=url, sha256=sha256, filename="parts_snapshot.sqlite", description="direct snapshot URL"),
-                cache_dir=cache_dir.expanduser(),
+                cache_dir=cache_root,
                 force=force,
                 validate_rows=True,
             )
             result["variant"] = "direct"
             result["url"] = url
         else:
-            result = download_bouni_snapshot(cache_dir.expanduser(), force=force, sha256=sha256, base_url=url, variant=variant)
-        return {"snapshot": result["path"], "sha256": result["sha256"], "row_count": result["row_count"], "variant": result["variant"], "url": result["url"], "provenance": result["provenance"], "cache_dir": cache_dir.expanduser()}
+            result = download_bouni_snapshot(cache_root, force=force, sha256=sha256, base_url=url, variant=variant)
+        return {
+            "snapshot": result["path"],
+            "sha256": result["sha256"],
+            "size_bytes": result.get("size_bytes"),
+            "row_count": result["row_count"],
+            "variant": result["variant"],
+            "url": result["url"],
+            "provenance": result["provenance"],
+            "cache_dir": cache_root,
+            "published_at": result.get("published_at"),
+        }
 
     run_surface(work, json_output)
 
@@ -517,9 +567,9 @@ def alternatives(path: Path = PathArg, ref: str = typer.Option(..., "--ref"), li
 
 
 @bom_app.command()
-def fit(path: Path = PathArg, boards: int = typer.Option(1), margin: float = typer.Option(0.2), variant: str | None = typer.Option(None, "--variant"), json_output: bool = JsonOpt) -> None:
+def fit(path: Path = PathArg, boards: int = typer.Option(1), margin: float = typer.Option(0.2), variant: str | None = typer.Option(None, "--variant"), download_parts: bool = typer.Option(True, "--download-parts/--no-download-parts", help="Allow the first-run dated snapshot download when no supplier database is configured."), json_output: bool = JsonOpt) -> None:
     """Fit every BOM line against configured supplier data."""
-    run_surface(lambda: fitted_bom(path, boards, margin, variant), json_output)
+    run_surface(lambda: fitted_bom(path, boards, margin, variant, download_parts=download_parts, announce_download=not json_output), json_output)
 
 
 @bom_app.command(name="export")
@@ -590,9 +640,16 @@ def interactive_bom(path: Path = PathArg, output_dir: Path | None = typer.Option
 
 
 @gate_app.command()
-def run(path: Path = PathArg, boards: int = typer.Option(5), margin: float = typer.Option(0.2), json_output: bool = JsonOpt) -> None:
+def run(path: Path = PathArg, boards: int = typer.Option(5), margin: float = typer.Option(0.2), download_parts: bool = typer.Option(True, "--download-parts/--no-download-parts", help="Allow the first-run dated snapshot download when no supplier database is configured."), json_output: bool = JsonOpt) -> None:
     """Run validators, fit the BOM, and write the gate report."""
-    run_surface(lambda: run_gate(project_at(path), boards=boards, margin=margin, provider=provider_for(project_at(path))), json_output)
+
+    def work() -> Any:
+        project = project_at(path)
+        if not json_output:
+            announce_first_snapshot_download(project, download_parts)
+        return run_gate(project, boards=boards, margin=margin, provider=provider_for(project, auto_download_snapshot=download_parts))
+
+    run_surface(work, json_output)
 
 
 @gate_app.command(name="status")
@@ -906,7 +963,7 @@ def doctor(json_output: bool = JsonOpt) -> None:
         except Exception as exc:
             checks["parts_provider"] = {"ok": False, "message": str(exc)}
         snapshot_env = os.environ.get("PCBAI_PARTS_SNAPSHOT")
-        snapshot: dict[str, Any] = {"configured": bool(snapshot_env), "path": snapshot_env}
+        snapshot: dict[str, Any] = {"configured": bool(snapshot_env), "path": snapshot_env, "source": "environment" if snapshot_env else "default-cache"}
         if snapshot_env:
             snapshot_path = Path(snapshot_env).expanduser()
             snapshot["exists"] = snapshot_path.exists()
@@ -914,7 +971,45 @@ def doctor(json_output: bool = JsonOpt) -> None:
                 mtime = datetime.fromtimestamp(snapshot_path.stat().st_mtime, timezone.utc)
                 snapshot["mtime"] = mtime
                 snapshot["age_days"] = round((datetime.now(timezone.utc) - mtime).total_seconds() / 86400, 3)
+        else:
+            from pcbai_core.parts.snapshot import (
+                default_cache_dir,
+                read_provenance,
+                snapshot_age_days,
+                snapshot_date_from_provenance,
+            )
+
+            cache_dir = default_cache_dir()
+            record = read_provenance(cache_dir) or {}
+            record_path = Path(str(record.get("path", ""))).expanduser() if record.get("path") else None
+            age_days = snapshot_age_days(cache_dir)
+            snapshot.update(
+                {
+                    "configured": bool(record_path and record_path.exists()),
+                    "path": str(record_path) if record_path else None,
+                    "exists": bool(record_path and record_path.exists()),
+                    "snapshot_date": snapshot_date_from_provenance(record),
+                    "published_at": record.get("published_at"),
+                    "row_count": record.get("row_count"),
+                    "size_bytes": record.get("size_bytes") or (record_path.stat().st_size if record_path and record_path.exists() else None),
+                    "sha256": record.get("sha256"),
+                    "age_days": age_days,
+                    "stale": age_days is not None and age_days > 7,
+                    "refresh_command": "pcbai parts update --force",
+                }
+            )
         checks["parts_snapshot"] = snapshot
+        jlc_keys = {
+            "app_id": bool(os.environ.get("JLC_OPEN_APP_ID") or os.environ.get("JLCPCB_APP_ID")),
+            "access_key": bool(os.environ.get("JLC_OPEN_ACCESS_KEY") or os.environ.get("JLCPCB_ACCESS_KEY")),
+            "secret_key": bool(os.environ.get("JLC_OPEN_SECRET_KEY") or os.environ.get("JLCPCB_SECRET_KEY")),
+        }
+        checks["jlc_open_api"] = {
+            "configured": all(jlc_keys.values()),
+            "keys": jlc_keys,
+            "access": "apply for free developer access at https://api.jlcpcb.com; when parts.provider is jlc-open-api, configured keys enable live stock/price lookups for parts get and gate/BOM fitting",
+            "live_access_tested": False,
+        }
         checks["environment"] = {k: bool(os.environ.get(k)) for k in ["PCBAI_KICAD_CLI", "PCBAI_PARTS_SNAPSHOT", "PCBAI_PARTS_FIXTURE", "JLCPCB_APP_ID", "JLC_OPEN_APP_ID"]}
         checks["generated_at"] = datetime.now(timezone.utc)
         return checks

@@ -29,13 +29,13 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai parts get LCSC [--project PATH]` | Gets one provider row or `not_found`. |
 | `pcbai parts alternatives PATH --ref REF` | Proposes alternatives; never applies them. |
 | `pcbai parts verify-footprints PATH [--refresh]` | Compares project KiCad footprints with cached unofficial EasyEDA package geometry. |
-| `pcbai bom fit PATH [--boards N] [--margin X] [--variant NAME]` | Fits BOM lines against provider data, applying component-level KiCad 10 variant overrides when selected. |
+| `pcbai bom fit PATH [--boards N] [--margin X] [--variant NAME] [--no-download-parts]` | Fits BOM lines against provider data, applying component-level KiCad 10 variant overrides when selected. When no supplier DB is configured, the dated snapshot is downloaded on first use unless `--no-download-parts` is passed. |
 | `pcbai bom export PATH [--output CSV] [--variant NAME]` | Writes the JLCPCB BOM CSV, applying component-level KiCad 10 variant overrides when selected. |
 | `pcbai cpl export PATH [--output CSV]` | Writes the JLCPCB CPL CSV. |
 | `pcbai gerbers export PATH [--output-dir DIR]` | Exports Gerber/drill files and zips them through `kicad-cli`. |
 | `pcbai panelize PATH [--rows N] [--cols N] [--output PCB]` | Creates a grid/V-cut panel through external KiKit when installed. |
 | `pcbai ibom PATH [--output-dir DIR]` | Creates a self-contained interactive HTML BOM through external InteractiveHtmlBom when installed. |
-| `pcbai gate run PATH [--boards N] [--margin X]` | Runs validators/BOM fit and writes `build/pcbai/gate/gate-report.json`. |
+| `pcbai gate run PATH [--boards N] [--margin X] [--no-download-parts]` | Runs validators/BOM fit and writes `build/pcbai/gate/gate-report.json`. When no supplier DB is configured, the dated snapshot is downloaded on first use unless `--no-download-parts` is passed. |
 | `pcbai gate status PATH` | Reads gate state and invalidates stale signoff. |
 | `pcbai gate sign PATH --name NAME` | Applies explicit human signoff only when the gate is ready. |
 | `pcbai spec from-text "INTENT"` | Prints the deterministic host-agent prompt template and schema; no LLM is called. |
@@ -51,7 +51,7 @@ The outputs below were actually run on 2026-12-09 on a temporary KiCad test proj
 | `pcbai diff REV PATH` | Compares components, KiCad-exported schematic netlists, PCB connectivity, and placements between a git revision and the worktree. |
 | `pcbai release PATH [--version NAME] --signoff NAME` | Packages existing signed gate artifacts; refuses unsigned/missing gates. |
 | `pcbai rotations verify FOOTPRINT --deg N --by NAME [--rules CSV]` | Records a named human-verified exact rotation correction. |
-| `pcbai doctor` | Reports Python, KiCad, git, node, provider environment, and versions. |
+| `pcbai doctor` | Reports Python, KiCad, git, node, snapshot provenance/age, JLC Open API key configuration, provider environment, and versions. |
 | `pcbai mcp serve` | Starts the MCP stdio server; with `--json`, prints launch metadata without blocking. |
 | `pcbai serve [--host H] [--port P]` | Starts the local FastAPI server; with `--json`, prints launch metadata without blocking. |
 
@@ -162,7 +162,7 @@ Actual output excerpt:
       "version": null
     },
     "parts_provider": {
-      "message": "no parts provider configured; set PCBAI_PARTS_SNAPSHOT to a downloaded sqlite snapshot or PCBAI_PARTS_FIXTURE for labelled fixture data",
+      "message": "no parts provider configured; run `pcbai parts update` to cache a dated snapshot, set PCBAI_PARTS_SNAPSHOT, or set PCBAI_PARTS_FIXTURE for labelled fixture data",
       "ok": false
     },
     "parts_snapshot": {
@@ -235,7 +235,13 @@ Actual Gerber export output excerpt:
 
 ## Parts provider commands
 
-Provider resolution is explicit. Environment variables `PCBAI_PARTS_SNAPSHOT` or `PCBAI_PARTS_FIXTURE` select global provider databases. With `--project`, `parts.provider` and `parts.database` in `pcbai.yaml` are used. The JLC Open API provider requires credentials in the environment and is not tested here because no credentials were available.
+The default supplier source is the dated public Bouni/z2amiller `current-parts` snapshot. When a project has no `parts.database` configured and no global provider environment override exists, the first CLI `bom fit` or `gate run` downloads that snapshot automatically. Pass `--no-download-parts` to refuse the network download and get an explicit error instead. `PCBAI_PARTS_SNAPSHOT` or `PCBAI_PARTS_FIXTURE` select global provider databases explicitly; the fixture provider is for tests/demos only and remains labelled fixture data. With `--project`, `parts.provider` and `parts.database` in `pcbai.yaml` override the default.
+
+`pcbai parts update` downloads the moving snapshot chunks over HTTPS, reassembles the split zip, extracts it, opens the SQLite database, validates variant-specific row counts, records byte size, records the sha256 of the exact downloaded bytes, and preserves the upstream chunk `Last-Modified` timestamp as the snapshot publish date when available. The upstream publisher does not provide a stable checksum for the moving snapshot, so PCBai cannot verify against a future upstream hash unless the caller pins one with `--sha256`; the row-count/SQLite/zip checks are integrity checks, not proof of supplier correctness. Use `pcbai parts update --force` as the one-command refresh. Snapshot data older than 7 days adds an `orderability_stale_snapshot` warning; the local web order gate shows the same state with a **Refresh parts snapshot** button. Snapshot prices and stock are never live.
+
+On 2026-12-10 the real download in this environment produced 834,178 rows, 2fbc5555fdeb684d99009a1f796c5937cb7d6f871b2e999aa5775c98036996e5 as the downloaded sha256, and publish date 2026-12-10. Sizes and hashes change whenever upstream republishes.
+
+The JLC Open API client remains optional and credential-gated. A user can apply for free developer access at `https://api.jlcpcb.com`, then set `JLCPCB_APP_ID`, `JLCPCB_ACCESS_KEY`, and `JLCPCB_SECRET_KEY` (or the `JLC_OPEN_*` equivalents) without committing them. Keys alone do not replace the dated snapshot default; configure `parts.provider: jlc-open-api` in `pcbai.yaml` to use live Open API rows for `parts get`, BOM fitting, and gate evaluation. `pcbai doctor` reports which key pieces are configured but never contacts JLCPCB and never claims live access was tested. No credentials were available in this repository validation.
 
 Snapshot download support is real but network-dependent. A local `file://` smoke input was used:
 

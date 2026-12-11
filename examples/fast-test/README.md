@@ -11,17 +11,10 @@ Validated on 2026-12-10 with KiCad 10.0.8:
 - Schematic parity: 12 `net_conflict` warnings remain because deliberately unlabelled point-to-point wires inside blocks get KiCad anonymous net names while the PCB carries PCBai design net names. This is visible rather than hidden.
 - PCBai routing metrics: 3 vias, 45 segments, 66.194 mm of track, 0 unrouted items.
 
-The parts database is a labelled fixture subset extracted from the public Bouni `kicad-jlcpcb-tools` snapshot; it is not live stock or pricing. `fixture-parts.sqlite` is intentionally not committed. Rebuild it with:
+Parts data comes from the dated public Bouni `kicad-jlcpcb-tools` snapshot, not a fixture default. Download or refresh it with:
 
 ```bash
-python3 - <<'PY'
-import sqlite3
-sql = open('fixture-parts.sql').read()
-conn = sqlite3.connect('fixture-parts.sqlite')
-conn.executescript(sql)
-conn.commit()
-conn.close()
-PY
+pcbai parts update --force
 ```
 
 Regenerate the project with:
@@ -31,4 +24,4 @@ pcbai generate examples/fast-test/spec.yaml --out examples/fast-test --overwrite
 pcbai route examples/fast-test --router freerouting
 ```
 
-Part-selection snapshot from the same date: the fixture-backed gate reported exactly 1 Extended BOM line, 0 unfitted lines, 0 blocking findings, and an estimated fixture parts cost of $8.844 for quantity 5. Rotation corrections shown by the gate are community/unverified unless explicitly recorded by a human.
+Gate validation on 2026-12-10 used the Bouni `current-parts` snapshot published 2026-12-10 (834,178 rows, sha256 `2fbc5555fdeb684d99009a1f796c5937cb7d6f871b2e999aa5775c98036996e5` as downloaded here). It reported exactly 1 Extended BOM line, 0 unfitted lines, 0 blocking findings, and an estimated parts cost of $8.838 for quantity 5 (`parts cost (snapshot 2026-12-10)`). Rotation corrections shown by the gate are community/unverified unless explicitly recorded by a human.

@@ -63,7 +63,7 @@ def test_generated_esp32_example_has_at_most_three_extended_bom_lines(tmp_path):
     project = open_project(project_dir)
     fixture_db = tmp_path / "fixture-parts.sqlite"
     conn = sqlite3.connect(fixture_db)
-    conn.executescript((project_dir / "fixture-parts.sql").read_text(encoding="utf-8"))
+    conn.executescript((ROOT / "tests" / "fixtures" / "parts" / "esp32s3-fixture-parts.sql").read_text(encoding="utf-8"))
     conn.close()
     provider = FixturePartsProvider(fixture_db)
     graph = build_design_graph(project)

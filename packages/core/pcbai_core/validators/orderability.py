@@ -276,7 +276,7 @@ def check_orderability(
                 rule="orderability_stale_snapshot",
                 message=(
                     f"the parts snapshot is {snapshot_age_days:.0f} days old; stock and prices "
-                    "may have changed. Run the snapshot update flow before ordering"
+                    "may have changed. Run `pcbai parts update --force` before ordering"
                 ),
                 evidence=[Evidence(kind="provenance", uri_or_text="snapshot-provenance.json")],
             )

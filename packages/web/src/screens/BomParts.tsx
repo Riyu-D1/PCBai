@@ -14,6 +14,9 @@ function bestPrice(tiers: { qty: number; usd: number }[]): string {
 function provenance(part: Part | null): string {
   if (!part) return "—";
   const fixture = part.source.fixture ? "fixture provenance" : part.source.provider;
+  if (!part.source.fixture && part.source.snapshot_date) {
+    return `${fixture} · snapshot ${part.source.snapshot_date}`;
+  }
   return `${fixture} · fetched ${new Date(part.source.fetched_at).toLocaleDateString()}`;
 }
 

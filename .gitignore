@@ -15,6 +15,7 @@ node_modules/
 coverage/
 playwright-report/
 test-results/
+.vite/
 
 # PCBai runtime state and generated outputs
 **/.pcbai/journal.jsonl

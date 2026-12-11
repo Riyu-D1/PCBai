@@ -27,6 +27,15 @@ def make_client(tmp_path: Path, monkeypatch) -> TestClient:
     return TestClient(app)
 
 
+def make_snapshot_db(path: Path, rows: int = 10_000) -> None:
+    fixture_path = Path(__file__).parents[1] / "parts_fab" / "test_release_pin1_snapshot.py"
+    spec = importlib.util.spec_from_file_location("snapshot_test_helpers", fixture_path)
+    assert spec and spec.loader
+    helpers = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helpers)
+    helpers.make_snapshot_db(path, rows)
+
+
 def auth() -> dict[str, str]:
     return {"Authorization": "Bearer test-token"}
 
@@ -413,3 +422,94 @@ def test_schematic_files_endpoint_normalizes_sheet_paths_for_kicanvas(tmp_path: 
     assert f'(path "{full_path}"' not in content
     assert f'(path "/{root_uuid}"' in content
     assert full_path in (project / "demo.kicad_sch").read_text(encoding="utf-8")
+
+
+def test_parts_snapshot_status_and_refresh_endpoints(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(cache))
+
+    status = client.get("/parts/snapshot", headers=auth())
+    assert status.status_code == 200
+    assert status.json()["data"]["configured"] is False
+    assert status.json()["data"]["refresh_command"] == "pcbai parts update --force"
+
+    snapshot_file = tmp_path / "snapshot.sqlite"
+    snapshot_file.write_bytes(b"sqlite")
+
+    def fake_download(force=False, variant="current-parts"):
+        assert force is True
+        return {
+            "path": str(snapshot_file),
+            "sha256": "abc123",
+            "row_count": 10,
+            "variant": variant,
+            "url": "https://snapshot.invalid/base",
+            "provenance": str(cache / "snapshot-provenance.json"),
+            "published_at": "Wed, 03 Dec 2026 04:05:06 GMT",
+        }
+
+    monkeypatch.setattr("pcbai_core.parts.snapshot.download_bouni_snapshot", fake_download)
+    refreshed = client.post("/parts/snapshot/refresh", json={}, headers=auth())
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["data"]["published_at"] == "Wed, 03 Dec 2026 04:05:06 GMT"
+    assert refreshed.json()["data"]["row_count"] == 10
+
+
+def test_api_configured_provider_can_bootstrap_snapshot_first_run(tmp_path: Path, monkeypatch) -> None:
+    cache = tmp_path / "cache"
+    snapshot_file = tmp_path / "snapshot.sqlite"
+    make_snapshot_db(snapshot_file)
+    calls = []
+
+    def fake_download(cache_root, variant="current-parts", **kwargs):
+        calls.append((cache_root, variant))
+        from pcbai_core.parts.snapshot import SnapshotSpec, sha256_file, write_provenance
+
+        write_provenance(
+            cache_root,
+            SnapshotSpec(url="https://snapshot.invalid/base", filename="snapshot.sqlite"),
+            snapshot_file,
+            sha256_file(snapshot_file),
+            row_count=10_000,
+            published_at="Wed, 03 Dec 2026 04:05:06 GMT",
+        )
+        return {"path": str(snapshot_file)}
+
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(cache))
+    monkeypatch.delenv("PCBAI_PARTS_FIXTURE", raising=False)
+    monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+    monkeypatch.setattr("pcbai_core.parts.snapshot.download_bouni_snapshot", fake_download)
+
+    from types import SimpleNamespace
+
+    from pcbai_api.app import configured_parts_provider
+
+    project = SimpleNamespace(path=tmp_path, pcbai_yaml={})
+    provider = configured_parts_provider(project, auto_download_snapshot=True)
+
+    assert provider.name == "snapshot-sqlite"
+    assert provider.snapshot_date == "2026-12-03"
+    assert calls == [(cache, "current-parts")]
+
+
+def test_api_explicit_environment_parts_provider_wins_without_snapshot_download(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from pcbai_api.app import configured_parts_provider
+
+    fixture_db = tmp_path / "fixture.sqlite"
+    fixture_db.write_bytes(b"sqlite")
+    monkeypatch.setenv("PCBAI_PARTS_FIXTURE", str(fixture_db))
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(tmp_path / "empty-cache"))
+    monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+
+    def fail_download(*args, **kwargs):
+        raise AssertionError("explicit environment provider must not trigger snapshot download")
+
+    monkeypatch.setattr("pcbai_core.parts.snapshot.download_bouni_snapshot", fail_download)
+    project = SimpleNamespace(path=tmp_path, pcbai_yaml={})
+
+    provider = configured_parts_provider(project, auto_download_snapshot=True)
+
+    assert provider.name == "fixture-sqlite"

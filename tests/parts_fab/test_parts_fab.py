@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -456,6 +457,29 @@ def test_project_bom_and_cpl_exports_use_real_project_data(tmp_path, monkeypatch
     assert "R1" in text and "180" in text
 
 
+def test_export_bom_uses_supplied_fitted_lines_without_refitting(tmp_path, monkeypatch):
+    from pcbai_core.fab import export_bom
+    from pcbai_core.kicad.project import init_project
+
+    project = init_project(tmp_path / "board", name="board")
+    monkeypatch.delenv("PCBAI_PARTS_FIXTURE", raising=False)
+    monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+    line = BomLine(
+        designators=["R1"],
+        value="10k",
+        footprint="Resistor_SMD:R_0603_1608Metric",
+        lcsc="C25804",
+        qty=1,
+        fit=FitResult(status=FitStatus.fitted),
+    )
+
+    result = export_bom(project, tmp_path / "frozen-bom.csv", fitted_lines=[line])
+
+    assert result["lines"] == [line]
+    assert result["provider"] is None
+    assert "C25804" in result["bom_csv"].read_text(encoding="utf-8")
+
+
 @pytest.mark.integration
 @pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
 def test_run_gate_blank_project_writes_report_and_artifacts(tmp_path, monkeypatch):
@@ -509,6 +533,7 @@ def test_run_gate_without_supplier_still_writes_design_findings(tmp_path, monkey
 
     monkeypatch.delenv("PCBAI_PARTS_FIXTURE", raising=False)
     monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(tmp_path / "empty-cache"))
     import runpy
 
     fixtures = runpy.run_path(Path(__file__).parents[1] / "core" / "conftest.py")
@@ -575,6 +600,44 @@ def test_snapshot_provider_reads_bouni_parts_database_schema(tmp_path):
     plan = conn.execute('EXPLAIN QUERY PLAN SELECT * FROM parts WHERE "LCSC Part" MATCH ?', ("C25804",)).fetchall()
     conn.close()
     assert "INDEX" in str(plan).upper()
+
+
+def test_snapshot_provider_keeps_consistent_rows_if_cache_is_replaced(tmp_path):
+    if os.name == "nt":
+        pytest.skip("Windows refuses to replace an open SQLite cache, so the inconsistent-file interleaving cannot occur")
+    import sqlite3
+
+    from pcbai_core.parts import SnapshotPartsProvider
+
+    def write_db(path: Path, description: str) -> None:
+        conn = sqlite3.connect(path)
+        conn.execute(
+            "CREATE VIRTUAL TABLE parts USING fts5 ("
+            "'LCSC Part', 'First Category', 'Second Category', 'MFR.Part', 'Package', "
+            "'Solder Joint' unindexed, 'Manufacturer', 'Library Type', 'Description', "
+            "'Datasheet' unindexed, 'Price' unindexed, 'Stock' unindexed)"
+        )
+        conn.execute("CREATE TABLE meta (filename, size, partcount, date, last_update)")
+        conn.execute(
+            "INSERT INTO parts VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("C1", "Resistors", "Chip Resistor", "MPN", "0603", "2", "FixtureCo", "Basic", description, None, "1-99:0.010", "10"),
+        )
+        conn.execute("INSERT INTO meta VALUES ('cache.sqlite3', 0, 1, '2026-01-02', '2026-01-02T03:04:05')")
+        conn.commit()
+        conn.close()
+
+    old = tmp_path / "old.sqlite"
+    new = tmp_path / "new.sqlite"
+    live = tmp_path / "live.sqlite"
+    write_db(old, "old snapshot row")
+    write_db(new, "new snapshot row")
+    live.write_bytes(old.read_bytes())
+    provider = SnapshotPartsProvider(live, snapshot_date="2026-01-02")
+
+    assert provider.get_part("C1").description == "old snapshot row"
+    new.replace(live)
+
+    assert provider.get_part("C1").description == "old snapshot row"
 
 
 def test_project_provider_accepts_documented_jlcpcb_env_names(tmp_path, monkeypatch):
@@ -651,3 +714,30 @@ def test_kicad10_component_variants_are_applied_to_bom(tmp_path):
     variant_line = next(line for line in bom_lines_from_graph(graph, variant="4k7") if "R1" in line.designators)
     assert variant_line.value == "4.7k"
     assert variant_line.lcsc == "C23162"
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="kicad-cli not installed")
+def test_gate_snapshot_cost_source_includes_snapshot_date(tmp_path, monkeypatch):
+    from pcbai_core.fab import run_gate
+    from pcbai_core.kicad.project import open_project
+
+    db = tmp_path / "snapshot-shaped-fixture.sqlite"
+    initialize_fixture_db(db, [fixture_row("C25804")])
+    old_time = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+    os.utime(db, (old_time, old_time))
+    monkeypatch.setenv("PCBAI_PARTS_SNAPSHOT", str(db))
+    import runpy
+
+    fixtures = runpy.run_path(Path(__file__).parents[1] / "core" / "conftest.py")
+    project_dir = tmp_path / "demo"
+    project_dir.mkdir()
+    (project_dir / "demo.kicad_sch").write_text(fixtures["SCH_WITH_PARTS"], encoding="utf-8")
+    (project_dir / "demo.kicad_pcb").write_text(fixtures["PCB_WITH_PARTS"], encoding="utf-8")
+    (project_dir / "demo.kicad_pro").write_text(json.dumps(fixtures["PRO"]), encoding="utf-8")
+
+    report = run_gate(open_project(project_dir), boards=1, margin=0)
+
+    assert report.estimated_parts_cost is not None
+    assert "parts cost (snapshot 2026-01-01)" in report.estimated_parts_cost.source
+    assert any(f.rule == "orderability_stale_snapshot" for f in report.orderability)

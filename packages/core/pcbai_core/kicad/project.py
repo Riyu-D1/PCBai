@@ -105,7 +105,6 @@ def default_pcbai_yaml(name: str) -> dict[str, Any]:
             "surface_finish": "HASL",
             "assembly_sides": "top",
         },
-        "parts": {"provider": "fixture", "snapshot_date": None},
         "gate": {"signed_off_by": None, "at": None, "artifact_sha256": None},
         "blocks": [],
     }

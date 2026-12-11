@@ -13,7 +13,7 @@ The same process-isolation pattern is acceptable for optional conversion tools e
 | Project | Verified use in PCBai | License observed | Source |
 |---|---|---|---|
 | KiCad | External validation/export executable (`kicad-cli`) | GPL-3.0-or-later family; verify exact notices before redistribution | <https://www.kicad.org/> and <https://docs.kicad.org/10.0/en/cli/cli.html> |
-| Bouni/kicad-jlcpcb-tools | Format/workflow reference only | MIT (`master/LICENSE`) | <https://github.com/Bouni/kicad-jlcpcb-tools> |
+| Bouni/kicad-jlcpcb-tools | Format/workflow reference; optional runtime parts snapshot, not vendored | MIT (`master/LICENSE`) | <https://github.com/Bouni/kicad-jlcpcb-tools> |
 | bennymeg/Fabrication-Toolkit | Format/workflow reference; community rotation regex rows adapted from `plugins/transformations.csv` with `verified=no` provenance | Apache-2.0 (`master/LICENSE`) | <https://github.com/bennymeg/Fabrication-Toolkit> |
 | matthewlai/JLCKicadTools | Rotation-table provenance reviewed; GPL CSV deliberately not copied into this MIT repository (ADR 0013) | GPL-3.0 (`master/LICENSE`) | <https://github.com/matthewlai/JLCKicadTools> |
 | yaqwsx/jlcparts | Snapshot-schema inspiration | MIT (`master/LICENSE`) | <https://github.com/yaqwsx/jlcparts> |

@@ -35,9 +35,19 @@ def make_fixture_db(tmp_path: Path) -> Path:
     return db
 
 
+def make_snapshot_db(path: Path, rows: int = 10_000) -> None:
+    fixture_path = Path(__file__).parents[1] / "parts_fab" / "test_release_pin1_snapshot.py"
+    spec = importlib.util.spec_from_file_location("snapshot_test_helpers", fixture_path)
+    assert spec and spec.loader
+    helpers = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helpers)
+    helpers.make_snapshot_db(path, rows)
+
+
 def configure_fixture(project: Path, db: Path) -> None:
     config_path = project / "pcbai.yaml"
     config = yaml.safe_load(config_path.read_text())
+    config.setdefault("parts", {})["provider"] = "fixture"
     config["parts"]["database"] = str(db)
     config_path.write_text(yaml.safe_dump(config, sort_keys=False))
 
@@ -171,7 +181,7 @@ def test_generation_is_real_and_unsupported_algorithms_are_structured(tmp_path: 
     source_spec = Path(__file__).parents[2] / "examples" / "fast-test" / "spec.yaml"
     spec = tmp_path / "spec.yaml"
     spec_data = yaml.safe_load(source_spec.read_text(encoding="utf-8"))
-    spec_data["parts"]["database"] = str(make_fixture_db(tmp_path))
+    spec_data["parts"] = {"provider": "fixture", "database": str(make_fixture_db(tmp_path))}
     spec.write_text(yaml.safe_dump(spec_data, sort_keys=False), encoding="utf-8")
     implemented = [
         ["spec", "validate", str(spec), "--json"],
@@ -316,3 +326,178 @@ def test_doctor_accepts_optional_freerouting_jar(tmp_path):
     data = payload(result)["data"]
     assert data["freerouting"]["ok"] is True
     assert data["freerouting"]["path"] == str(jar)
+
+
+def test_bom_fit_first_run_bootstrap_is_explicitly_disableable(tmp_path: Path, monkeypatch) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    cache = tmp_path / "cache"
+    db = tmp_path / "snapshot.sqlite"
+    make_snapshot_db(db)
+    calls = []
+
+    def fake_download(cache_root, variant="current-parts", **kwargs):
+        calls.append((cache_root, variant))
+        from pcbai_core.parts.snapshot import SnapshotSpec, sha256_file, write_provenance
+
+        write_provenance(
+            cache_root,
+            SnapshotSpec(url="https://snapshot.invalid/base", filename="snapshot.sqlite"),
+            db,
+            sha256_file(db),
+            row_count=0,
+            published_at="Wed, 03 Dec 2026 04:05:06 GMT",
+        )
+        return {"path": str(db)}
+
+    monkeypatch.delenv("PCBAI_PARTS_FIXTURE", raising=False)
+    monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(cache))
+    monkeypatch.setattr("pcbai_core.parts.snapshot.download_bouni_snapshot", fake_download)
+
+    result = runner.invoke(app, ["bom", "fit", str(project), "--json"])
+    assert result.exit_code == 0, result.output
+    assert payload(result)["data"]["provider"] == "snapshot-sqlite"
+    assert calls == [(cache, "current-parts")]
+
+    result = runner.invoke(app, ["bom", "fit", str(project), "--no-download-parts", "--json"])
+    assert result.exit_code == 0, result.output  # cached first download is reused without network
+
+    other_cache = tmp_path / "empty-cache"
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(other_cache))
+    result = runner.invoke(app, ["bom", "fit", str(project), "--no-download-parts", "--json"])
+    assert result.exit_code != 0
+    assert "pcbai parts update" in result.output
+
+
+def test_gate_run_first_run_bootstrap_without_kicad_work(tmp_path: Path, monkeypatch) -> None:
+    runner = CliRunner()
+    project = make_project(tmp_path)
+    cache = tmp_path / "cache"
+    db = tmp_path / "snapshot.sqlite"
+    make_snapshot_db(db)
+
+    def fake_download(cache_root, variant="current-parts", **kwargs):
+        from pcbai_core.parts.snapshot import SnapshotSpec, sha256_file, write_provenance
+
+        write_provenance(
+            cache_root,
+            SnapshotSpec(url="https://snapshot.invalid/base", filename="snapshot.sqlite"),
+            db,
+            sha256_file(db),
+            row_count=0,
+            published_at="Wed, 03 Dec 2026 04:05:06 GMT",
+        )
+        return {"path": str(db)}
+
+    import pcbai_cli.main as cli_main
+
+    captured = {}
+
+    def fake_run_gate(project_arg, **kwargs):
+        captured["provider"] = kwargs["provider"].name
+        return {"ok": True, "provider": kwargs["provider"].name}
+
+    monkeypatch.delenv("PCBAI_PARTS_FIXTURE", raising=False)
+    monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(cache))
+    monkeypatch.setattr("pcbai_core.parts.snapshot.download_bouni_snapshot", fake_download)
+    monkeypatch.setattr(cli_main, "run_gate", fake_run_gate)
+
+    result = runner.invoke(app, ["gate", "run", str(project), "--json"])
+    assert result.exit_code == 0, result.output
+    assert captured["provider"] == "snapshot-sqlite"
+    assert "snapshot-sqlite" in result.output
+
+    other_cache = tmp_path / "empty-cache"
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(other_cache))
+    result = runner.invoke(app, ["gate", "run", str(project), "--no-download-parts", "--json"])
+    assert result.exit_code != 0
+    assert "pcbai parts update" in result.output
+
+
+def test_doctor_reports_jlc_open_api_key_state_without_live_claim(tmp_path: Path, monkeypatch) -> None:
+    runner = CliRunner()
+    for key in ["JLC_OPEN_APP_ID", "JLCPCB_APP_ID", "JLC_OPEN_ACCESS_KEY", "JLCPCB_ACCESS_KEY", "JLC_OPEN_SECRET_KEY", "JLCPCB_SECRET_KEY"]:
+        monkeypatch.delenv(key, raising=False)
+
+    result = runner.invoke(app, ["doctor", "--json"])
+    assert result.exit_code == 0, result.output
+    jlc = payload(result)["data"]["jlc_open_api"]
+    assert jlc["configured"] is False
+    assert jlc["keys"] == {"app_id": False, "access_key": False, "secret_key": False}
+    assert jlc["live_access_tested"] is False
+    assert "https://api.jlcpcb.com" in jlc["access"]
+
+    monkeypatch.setenv("JLC_OPEN_APP_ID", "id")
+    monkeypatch.setenv("JLC_OPEN_ACCESS_KEY", "access")
+    monkeypatch.setenv("JLC_OPEN_SECRET_KEY", "secret")
+    result = runner.invoke(app, ["doctor", "--json"])
+    jlc = payload(result)["data"]["jlc_open_api"]
+    assert jlc["configured"] is True
+    assert jlc["live_access_tested"] is False
+
+
+def test_project_fixture_provider_wins_over_cached_default_snapshot(tmp_path: Path, monkeypatch) -> None:
+    from pcbai_cli.main import provider_for
+    from pcbai_core.kicad.project import open_project
+    from pcbai_core.parts.snapshot import SnapshotSpec, sha256_file, write_provenance
+
+    project = make_project(tmp_path)
+    fixture_db = make_fixture_db(tmp_path)
+    configure_fixture(project, fixture_db)
+
+    cache = tmp_path / "cache"
+    snapshot_db = tmp_path / "snapshot.sqlite"
+    sqlite3.connect(snapshot_db).close()
+    write_provenance(
+        cache,
+        SnapshotSpec(url="https://snapshot.invalid/base", filename="snapshot.sqlite"),
+        snapshot_db,
+        sha256_file(snapshot_db),
+        row_count=0,
+    )
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(cache))
+    monkeypatch.delenv("PCBAI_PARTS_FIXTURE", raising=False)
+    monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+
+    provider = provider_for(open_project(project))
+
+    assert provider.name == "fixture-sqlite"
+
+
+def test_first_snapshot_download_is_announced_before_human_cli_download(tmp_path: Path, monkeypatch, capsys) -> None:
+    from types import SimpleNamespace
+
+    from pcbai_cli.main import announce_first_snapshot_download
+
+    monkeypatch.delenv("PCBAI_PARTS_FIXTURE", raising=False)
+    monkeypatch.delenv("PCBAI_PARTS_SNAPSHOT", raising=False)
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(tmp_path / "empty-cache"))
+
+    announce_first_snapshot_download(SimpleNamespace(pcbai_yaml={}), True)
+
+    assert "downloading the public Bouni/z2amiller parts snapshot" in capsys.readouterr().err
+
+
+def test_parts_update_default_cache_honors_cache_environment(tmp_path: Path, monkeypatch) -> None:
+    runner = CliRunner()
+    source = tmp_path / "upstream.sqlite"
+    cache = tmp_path / "env-cache"
+    import importlib.util
+
+    fixture_path = Path(__file__).parents[1] / "parts_fab" / "test_release_pin1_snapshot.py"
+    spec = importlib.util.spec_from_file_location("snapshot_test_helpers", fixture_path)
+    assert spec and spec.loader
+    helpers = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helpers)
+    helpers.make_snapshot_db(source, 10_000)
+    monkeypatch.setenv("PCBAI_CACHE_DIR", str(cache))
+
+    result = runner.invoke(app, ["parts", "update", "--url", source.as_uri(), "--json"])
+
+    assert result.exit_code == 0, result.output
+    data = payload(result)["data"]
+    assert data["cache_dir"] == str(cache)
+    assert str(data["snapshot"]).startswith(str(cache))
+    assert (cache / "snapshot-provenance.json").exists()

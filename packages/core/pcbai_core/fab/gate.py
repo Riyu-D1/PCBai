@@ -245,11 +245,42 @@ def _price_for_qty(part: Part, qty: int) -> float | None:
     return round(unit * qty, 6)
 
 
+def _snapshot_date_and_age(provider: PartsProvider | None) -> tuple[str | None, float | None]:
+    """Return the supplier-data date and age for snapshot-backed providers."""
+    if provider is None or getattr(provider, "name", "") != "snapshot-sqlite":
+        return None, None
+    from pcbai_core.parts.snapshot import (
+        default_cache_dir,
+        read_provenance,
+        snapshot_date_from_provenance,
+    )
+
+    date_text = getattr(provider, "snapshot_date", None)
+    db_path = getattr(provider, "db_path", None)
+    if not date_text:
+        record = read_provenance(default_cache_dir())
+        if record and db_path and str(db_path) == str(record.get("path")):
+            date_text = snapshot_date_from_provenance(record)
+    if not date_text and db_path and Path(db_path).exists():
+        date_text = datetime.fromtimestamp(Path(db_path).stat().st_mtime, tz=timezone.utc).date().isoformat()
+    if not date_text:
+        return None, None
+    try:
+        date_value = datetime.fromisoformat(str(date_text).replace("Z", "+00:00"))
+    except ValueError:
+        return str(date_text), None
+    if date_value.tzinfo is None:
+        date_value = date_value.replace(tzinfo=timezone.utc)
+    age = (datetime.now(timezone.utc) - date_value).total_seconds() / 86400.0
+    return str(date_text)[:10], age
+
+
 def run_gate(
     project: Project,
     boards: int = 5,
     margin: float = 0.2,
     provider: PartsProvider | None = None,
+    auto_download_snapshot: bool = False,
     write_artifacts: bool = True,
     version: str | None = None,
 ) -> GateReport:
@@ -287,11 +318,11 @@ def run_gate(
     provider_error: str | None = None
     if provider is None:
         try:
-            provider = provider_from_project(project)
-        except Exception as project_provider_error:
+            provider = provider_from_environment()
+        except Exception as env_provider_error:
             try:
-                provider = provider_from_environment()
-            except Exception as env_provider_error:
+                provider = provider_from_project(project, auto_download_snapshot=auto_download_snapshot)
+            except Exception as project_provider_error:
                 provider_error = (
                     f"no parts provider is configured in pcbai.yaml or the environment: "
                     f"{project_provider_error}; {env_provider_error}"
@@ -328,6 +359,7 @@ def run_gate(
         ref: ("verified" if rule.verified else "community") for ref, rule in correction_details.items()
     }
     orientation_checks = orientation_checks_for_bom(graph, bom)
+    snapshot_date, snapshot_age = _snapshot_date_and_age(provider)
     orderability = check_orderability(
         graph,
         bom,
@@ -335,6 +367,7 @@ def run_gate(
         margin=margin,
         rotation_corrections=corrections,
         rotation_states=rotation_states,
+        snapshot_age_days=snapshot_age,
     )
 
     report = GateReport(
@@ -357,7 +390,7 @@ def run_gate(
         extended_part_count=sum(1 for line in bom if line.part and line.part.library_type == LibraryType.extended),
         source_file_sha256=source_hashes,
         estimated_parts_cost=(
-            CostEstimate(qty=boards, usd=round(total_cost, 4), source=f"{provider.name if provider else 'unavailable'}; supplier price tiers captured at provider fetch/snapshot time")
+            CostEstimate(qty=boards, usd=round(total_cost, 4), source=(f"parts cost (snapshot {snapshot_date}); {provider.name}; supplier price tiers captured at snapshot time" if snapshot_date and provider else f"{provider.name if provider else 'unavailable'}; supplier price tiers captured at provider fetch/snapshot time"))
             if total_cost is not None
             else None
         ),
@@ -366,7 +399,7 @@ def run_gate(
     if write_artifacts and report.status == GateStatus.ready_for_signoff:
         artifact_dir = project.path / "build" / "pcbai" / "order"
         artifact_dir.mkdir(parents=True, exist_ok=True)
-        bom_result = export_bom(project, artifact_dir / "jlc-bom.csv", provider, boards, margin)
+        bom_result = export_bom(project, artifact_dir / "jlc-bom.csv", provider, boards, margin, fitted_lines=bom)
         cpl_result = export_cpl(project, artifact_dir / "jlc-cpl.csv")
         gerbers = export_gerbers(project, artifact_dir)
         report.artifacts = ArtifactSet(
