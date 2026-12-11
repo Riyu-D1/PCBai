@@ -260,7 +260,11 @@ export default function Schematic() {
       setReload((value) => value + 1);
       selectComponent(result.ref);
     } catch (exc) {
-      setError(exc instanceof Error ? exc.message : "LCSC import failed");
+      const message = exc instanceof Error ? exc.message : "LCSC import failed";
+      setError(message);
+      if (message.includes("inserted in the schematic")) {
+        selectComponent(importRef.trim().toUpperCase());
+      }
       setReload((value) => value + 1);
     } finally {
       setAdding(false);
