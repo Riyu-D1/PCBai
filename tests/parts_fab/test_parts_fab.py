@@ -832,6 +832,26 @@ def test_but_joined_defect_with_new_reference_does_not_inherit_prior_reference()
     assert drill.refs == ["U2"]
 
 
+def test_location_prefixed_contrastive_defects_keep_their_own_references():
+    findings = parse_fab_review("Clearance at U1 is too small while at U2 drill hole is undersized.")
+    clearance = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    drill = next(finding for finding in findings if finding.rule == "drill-hole")
+    assert clearance.refs == ["U1"]
+    assert drill.refs == ["U2"]
+
+
+def test_contrastive_reference_inheritance_does_not_cross_semicolon():
+    findings = parse_fab_review("Clearance at U1 is too small; drill hole is undersized but drill hole is unacceptable.")
+    drills = [finding for finding in findings if finding.rule == "drill-hole"]
+    assert len(drills) == 2
+    assert all(finding.refs == [] for finding in drills)
+
+
+def test_minimum_width_compliance_is_not_reported_as_violation():
+    findings = parse_fab_review("Minimum trace width is 0.10 mm but U1 meets this requirement.")
+    assert "minimum-trace" not in [finding.rule for finding in findings]
+
+
 def test_distinct_unreferenced_trace_width_sentences_are_not_merged():
     findings = parse_fab_review(
         "Trace width is below the minimum. Trace width at the inner layer is also below the minimum."

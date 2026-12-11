@@ -19,7 +19,8 @@ _REF_BODY = r"(?:TP|[RUCLDJQTPF])\d+[A-Z]?"
 _REF_LIST = rf"{_REF_BODY}(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+){_REF_BODY})*"
 _CONTRASTIVE_CONNECTORS = {"while", "but", "whereas"}
 _FEATURE_CLAUSE_START = re.compile(
-    r"^(?:the\s+|a\s+|an\s+)?"
+    rf"^(?:(?:at|on|near)\s+{_REF_BODY}(?:\s+pad\s+\d+)?\s+)?"
+    r"(?:the\s+|a\s+|an\s+)?"
     r"(?:min(?:imum)?\s+)?"
     r"(?:annular\s+ring|trace|track|spacing|clearance|drill|hole|exposed\s+copper|"
     r"solder\s*mask|silk\s*screen|legend|castellated)\b",
@@ -110,6 +111,15 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
     prefix = sentence[max(0, start - 12) : start].lower()
     prefixed_minimum = bool(re.search(r"\bmin(?:imum)?\s+$", prefix))
     local_context = _issue_segment(sentence, start, end)
+    compliance = re.compile(
+        r"\b(?:meets|complies\s+with|satisfies|passes)\s+"
+        r"(?:this\s+|that\s+|the\s+)?(?:requirement|minimum|rule)\b",
+        re.I,
+    )
+    for match in compliance.finditer(local_context):
+        prefix = local_context[max(0, match.start() - 18) : match.start()]
+        if not re.search(r"\b(?:not|no|never|doesn't|does\s+not|didn't|did\s+not)\W*$", prefix):
+            return False
     prefix_before_match = sentence[:start]
     if re.match(rf"^\s*{_REF_BODY}\s*:\s*$", prefix_before_match, re.I):
         local_context = f"{prefix_before_match.strip()} {local_context}"
@@ -433,7 +443,11 @@ def _refs_in_group_clause(sentence: str, group_start: int, group_end: int) -> li
         prefix = sentence[:group_start]
         connector = re.search(r"\b(?:but|while|whereas)\s+$", prefix, re.I)
         if connector:
-            prior_refs = _extract_refs(prefix[: connector.start()])
+            prior_text = prefix[: connector.start()]
+            prior_left = 0
+            for boundary in re.finditer(r"[:,;]|\s+(?:and|or|while|but|whereas)\s+", prior_text):
+                prior_left = boundary.end()
+            prior_refs = _extract_refs(prior_text[prior_left:])
             if len(prior_refs) == 1:
                 refs = prior_refs
     return refs
