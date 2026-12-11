@@ -53,6 +53,7 @@ def test_kicad_checks_exports_and_gate_run_cross_platform_in_ci():
     assert set(job["strategy"]["matrix"]["os"]) == {"macos-latest", "windows-latest"}
     run_steps = "\n".join(str(step.get("run", "")) for step in job["steps"])
     assert "choco install kicad" in run_steps
+    assert '10.*) ;;' in run_steps
     assert "brew install --cask kicad" in run_steps
     assert "pcbai check examples/fast-test" in run_steps
     assert "pcbai gerbers export examples/fast-test" in run_steps
