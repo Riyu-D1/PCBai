@@ -14,6 +14,7 @@ import pytest
 from pcbai_core.fab import (
     apply_signoff,
     evaluate_gate,
+    gate_status,
     generate_pin1_artifacts,
     validate_signoff,
     write_gate_report,
@@ -596,6 +597,26 @@ def test_signoff_invalidated_when_source_file_changes(tmp_path):
     # Editing the schematic after signing must invalidate the sign-off.
     sch.write_text("(kicad_sch (version 2))", encoding="utf-8")
     assert not validate_signoff(report_path)
+
+
+def test_stale_signed_gate_can_be_signed_again_after_artifact_change(tmp_path):
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "proj.kicad_sch").write_text("(kicad_sch (version 1))", encoding="utf-8")
+    (project / "proj.kicad_pcb").write_text("(kicad_pcb (version 1))", encoding="utf-8")
+    bom = tmp_path / "bom.csv"
+    bom.write_text("Comment,Designator,Footprint,LCSC Part #\n", encoding="utf-8")
+
+    report = evaluate_gate(GateReport(project=str(project), stock_ok=True, artifacts={"bom_csv": str(bom)}))
+    report_path = write_gate_report(report, tmp_path / "gate.json")
+    apply_signoff(report_path, "human:test")
+    bom.write_text("Comment,Designator,Footprint,LCSC Part #\nchanged\n", encoding="utf-8")
+
+    assert gate_status(report_path)["status"] == "ready_for_signoff"
+    renewed = apply_signoff(report_path, "human:test")
+
+    assert renewed.status == GateStatus.signed_off
+    assert validate_signoff(report_path)
 
 
 def test_signoff_rejects_source_files_edited_after_gate_run(tmp_path):
