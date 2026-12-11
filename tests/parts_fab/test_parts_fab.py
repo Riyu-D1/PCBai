@@ -308,6 +308,14 @@ def test_jlc_client_parses_live_probed_component_shape():
     assert part.source.fixture is False
 
 
+def test_jlc_empty_wrapped_detail_list_is_not_a_part():
+    def transport(url, method, params, headers, body):
+        return {"code": 200, "data": {"componentDetailResponseVOList": []}}
+
+    client = JlcOpenApiClient("app", "key", "secret", base_url="https://example.invalid", transport=transport)
+    assert client.get_part("C25804") is None
+
+
 def test_jlc_client_raises_recorded_permission_denied_response():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/jlc-open-api/permission-denied-403-recorded.json").read_text(encoding="utf-8")

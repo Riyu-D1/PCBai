@@ -162,14 +162,18 @@ class JlcOpenApiClient:
         if isinstance(payload, list):
             rows = payload
         elif isinstance(payload, dict):
-            nested = (
-                payload.get("componentDetailResponseVOList")
-                or payload.get("componentDetailList")
-                or payload.get("list")
-                or payload.get("componentDetails")
-                or payload.get("components")
-            )
-            rows = nested if isinstance(nested, list) else [payload]
+            nested_marker = object()
+            nested: Any = nested_marker
+            for key in ("componentDetailResponseVOList", "componentDetailList", "list", "componentDetails", "components"):
+                if key in payload:
+                    nested = payload[key]
+                    break
+            if isinstance(nested, list):
+                rows = nested
+            elif nested is nested_marker:
+                rows = [payload]
+            else:
+                rows = []
         else:
             rows = []
         return [part_from_api(row, row.get("componentCode", "")) for row in rows if isinstance(row, dict) and row]
