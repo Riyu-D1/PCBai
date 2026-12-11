@@ -84,11 +84,13 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
         return True
     if re.match(r"(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b", sentence[start:], re.I):
         return True
-    if re.match(
-        r"^\s*(?:please\s+)?(?:ensure|keep|maintain|use|increase|adjust|modify|change)\b",
+    imperative = re.match(
+        r"^\s*(?:please\s+)?(?:ensure|keep|maintain|use|increase|adjust|modify|change|correct|fix)\b",
         sentence,
         re.I,
-    ):
+    )
+    clause_boundary = re.search(r"[:,;]", sentence)
+    if imperative and (not clause_boundary or start < clause_boundary.start()):
         return False
 
     tail = sentence[end:]
@@ -112,8 +114,8 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
         re.I,
     ):
         return True
-    if re.search(
-        r"\b(?:is|are|was|were)\s+not\s+(?:acceptable|accepted|allowed|permitted)\b",
+    if re.match(
+        r"^\s*(?:(?:at|on|near)\s+\w+(?:\s+pad\s+\d+)?\s+)*(?:is|are|was|were)\s+not\s+acceptable\b",
         clause,
         re.I,
     ):
