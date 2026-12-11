@@ -136,10 +136,27 @@ jobs:
 
       - name: Diagnose kicad-cli file loading
         run: |
-          echo "HOME=$HOME LANG=$LANG LC_ALL=$LC_ALL"
-          ls -la ~/.config/kicad* 2>/dev/null || echo "no kicad config dir"
-          python3 /tmp/diag-probe.py || true
-          kicad-cli sch export netlist --format kicadsexpr --output /tmp/probe.net examples/fast-test/fast-test.kicad_sch; echo "direct exit=$?"
+          echo "HOME=$HOME LANG=$LANG"
+          which kicad-cli; kicad-cli version
+          python3 - <<'PROBE'
+          import subprocess, pathlib
+          minimal = pathlib.Path("/tmp/minimal.kicad_sch")
+          minimal.write_text('(kicad_sch\n  (version 20250114)\n  (generator "eeschema")\n  (generator_version "10.0")\n  (uuid "a66457e4-e4ae-45c7-830d-7598bbd25881")\n  (paper "A4")\n  (lib_symbols)\n  (sheet_instances\n    (path "/" (page "1"))\n  )\n)\n')
+          for label, target in [("minimal", str(minimal)), ("fast-test", "examples/fast-test/fast-test.kicad_sch")]:
+              r = subprocess.run(["kicad-cli", "sch", "export", "netlist", "--format", "kicadsexpr", "--output", "/tmp/probe-out.net", target], capture_output=True, text=True)
+              print(f"{label}: exit={r.returncode} stdout={r.stdout[:200]!r} stderr={r.stderr[:400]!r}")
+          print("config after runs:", list(pathlib.Path.home().glob(".config/kicad*")))
+          # retry after warming config: some distros need one any-command run
+          subprocess.run(["kicad-cli", "version"], capture_output=True)
+          r = subprocess.run(["kicad-cli", "sch", "erc", "--output", "/tmp/probe-erc.json", "--format", "json", "examples/fast-test/fast-test.kicad_sch"], capture_output=True, text=True)
+          print(f"erc fast-test: exit={r.returncode} stderr={r.stderr[:400]!r}")
+          # try with explicit env disabling user symbol libs
+          import os
+          env = {**os.environ, "KICAD10_SYMBOL_DIR": "/usr/share/kicad/symbols"}
+          r = subprocess.run(["kicad-cli", "sch", "export", "netlist", "--format", "kicadsexpr", "--output", "/tmp/probe-out.net", "examples/fast-test/fast-test.kicad_sch"], capture_output=True, text=True, env=env)
+          print(f"with KICAD10_SYMBOL_DIR: exit={r.returncode} stderr={r.stderr[:300]!r}")
+          PROBE
+          echo "probe done"
 
       - name: Run Python test suite
         run: pytest -q
