@@ -4,8 +4,16 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import TypedDict
 
 from pcbai_core.models import Evidence, FabReviewFinding, Severity
+
+
+class _MatchGroup(TypedDict):
+    start: int
+    end: int
+    matches: list[tuple[int, int, int, Severity, str, str]]
+
 
 _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
     (
@@ -15,7 +23,12 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
         "Check drill-to-copper annular ring against the quoted process.",
     ),
     (
-        re.compile(r"\bmin(?:imum)?\s+(?:trace|track)(?:\s+width)?\b|\b(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b|\b(?:trace|track)\s+width\s+(?:is\s+)?(?:too\s+small|only|below|less\s+than)\b", re.I),
+        re.compile(
+            r"\bmin(?:imum)?\s+(?:trace|track)(?:\s+width)?\b"
+            r"|\b(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b"
+            r"|\b(?:trace|track)\s+width\b(?=.{0,120}\b(?:too\s+small|below|less\s+than|minimum|process\s+limit)\b)",
+            re.I,
+        ),
         Severity.error,
         "minimum-trace",
         "Measure narrow copper features and compare with the quoted process.",
@@ -67,36 +80,68 @@ def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabR
     public rules, not proof that the fab message is correct.
     """
     findings: list[FabReviewFinding] = []
+    emitted: set[tuple[str, tuple[str, ...]]] = set()
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
     for sentence in sentences:
-        matched_rules: set[str] = set()
-        for pattern, severity, rule, action in _PATTERNS:
-            match = pattern.search(sentence)
-            if rule in matched_rules or match is None:
-                continue
-            refs = _refs_near_match(sentence, match)
-            findings.append(
-                FabReviewFinding(
-                    ref=refs[0] if refs else None,
-                    refs=refs,
-                    severity=severity,
-                    rule=rule,
-                    message=sentence,
-                    evidence=[Evidence(kind="fab-review-rule", uri_or_text=rule)],
-                    proposed_action=action,
+        matches: list[tuple[int, int, int, Severity, str, str]] = []
+        for pattern_index, (pattern, severity, rule, action) in enumerate(_PATTERNS):
+            for match in pattern.finditer(sentence):
+                matches.append((match.start(), match.end(), pattern_index, severity, rule, action))
+        if not matches:
+            if re.search(r"\bR\d+\b|\bC\d+\b|\bU\d+\b", sentence):
+                refs = _extract_refs(sentence)
+                findings.append(
+                    FabReviewFinding(
+                        ref=refs[0] if refs else None,
+                        refs=refs,
+                        severity=Severity.info,
+                        message=sentence,
+                        proposed_action="Inspect the cited reference in the PCB and fabrication files.",
+                    )
                 )
-            )
-            matched_rules.add(rule)
-        if not matched_rules and re.search(r"\bR\d+\b|\bC\d+\b|\bU\d+\b", sentence):
-            findings.append(
-                FabReviewFinding(
-                    ref=(refs := _extract_refs(sentence))[0] if refs else None,
-                    refs=refs,
-                    severity=Severity.info,
-                    message=sentence,
-                    proposed_action="Inspect the cited reference in the PCB and fabrication files.",
+            continue
+
+        matches.sort(key=lambda item: (item[0], item[2], -(item[1] - item[0])))
+        groups: list[_MatchGroup] = []
+        for match_item in matches:
+            start, end, _pattern_index, _severity, _rule, _action = match_item
+            if groups and start <= groups[-1]["end"] + 2:
+                groups[-1]["end"] = max(groups[-1]["end"], end)
+                groups[-1]["matches"].append(match_item)
+            else:
+                groups.append({"start": start, "end": end, "matches": [match_item]})
+
+        for index, group in enumerate(groups):
+            group_start = group["start"]
+            group_end = group["end"]
+            left = 0
+            right = len(sentence)
+            if index > 0:
+                left = (groups[index - 1]["end"] + group_start) // 2
+            if index + 1 < len(groups):
+                right = (group_end + groups[index + 1]["start"]) // 2
+            refs = _extract_refs(sentence[left:right])
+
+            group_rules: set[str] = set()
+            for _start, _end, _pattern_index, severity, rule, action in group["matches"]:
+                if rule in group_rules:
+                    continue
+                group_rules.add(rule)
+                key = (rule, tuple(refs))
+                if key in emitted:
+                    continue
+                emitted.add(key)
+                findings.append(
+                    FabReviewFinding(
+                        ref=refs[0] if refs else None,
+                        refs=refs,
+                        severity=severity,
+                        rule=rule,
+                        message=sentence,
+                        evidence=[Evidence(kind="fab-review-rule", uri_or_text=rule)],
+                        proposed_action=action,
+                    )
                 )
-            )
     if pcb_path is not None:
         _attach_board_dfm_evidence(findings, Path(pcb_path))
     return findings
