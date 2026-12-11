@@ -592,15 +592,19 @@ def sync_project_pcb(
         if not ref or ref in replacement_refs:
             continue
         existing_comp = schematic_components.get(ref)
-        if existing_comp is not None:
-            if existing_comp.value and _set_footprint_property(fp, "Value", existing_comp.value):
+        if existing_comp is None:
+            # PCB-only footprints are often mechanical parts. They have no
+            # authoritative schematic pins, so their existing net membership
+            # must be preserved rather than disconnected as a side effect.
+            continue
+        if existing_comp.value and _set_footprint_property(fp, "Value", existing_comp.value):
+            result.updated_properties += 1
+        desired_fields = existing_comp.fields
+        for key, value in sorted(desired_fields.items()):
+            if key not in {"Reference", "Footprint"} and _set_footprint_property(fp, key, value):
                 result.updated_properties += 1
-            desired_fields = existing_comp.fields
-            for key, value in sorted(desired_fields.items()):
-                if key not in {"Reference", "Footprint"} and _set_footprint_property(fp, key, value):
-                    result.updated_properties += 1
-            if _set_footprint_dnp(fp, existing_comp.dnp):
-                result.updated_properties += 1
+        if _set_footprint_dnp(fp, existing_comp.dnp):
+            result.updated_properties += 1
         for pad in children(fp, "pad"):
             pad_number = str(pad[1]) if len(pad) > 1 else ""
             assigned = assignments.get((ref, pad_number))
