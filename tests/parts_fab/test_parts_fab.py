@@ -691,6 +691,11 @@ def test_distinct_unreferenced_trace_width_sentences_are_not_merged():
     assert len([finding for finding in findings if finding.rule == "minimum-trace"]) == 2
 
 
+def test_repeated_identical_width_clause_is_not_duplicated():
+    findings = parse_fab_review("Trace width is below the minimum; trace width is below the minimum.")
+    assert len([finding for finding in findings if finding.rule == "minimum-trace"]) == 1
+
+
 def test_unacceptable_measured_trace_width_is_a_violation():
     findings = parse_fab_review("Trace width is not acceptable at only 0.08 mm.")
     assert "minimum-trace" in [finding.rule for finding in findings]
