@@ -783,6 +783,22 @@ def test_oxford_comma_affected_list_is_preserved_for_forward_defect():
     assert soldermask.refs == ["U1", "U2", "U3"]
 
 
+def test_and_joined_drill_does_not_inherit_late_clearance_reference():
+    findings = parse_fab_review("Clearance is only 0,08 mm at U1 and drill hole is undersized.")
+    clearance = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    drill = next(finding for finding in findings if finding.rule == "drill-hole")
+    assert clearance.refs == ["U1"]
+    assert drill.refs == []
+
+
+def test_and_joined_distinct_defects_keep_their_own_references():
+    findings = parse_fab_review("Clearance is only 0,08 mm at U1 and drill hole at U2 is undersized.")
+    clearance = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    drill = next(finding for finding in findings if finding.rule == "drill-hole")
+    assert clearance.refs == ["U1"]
+    assert drill.refs == ["U2"]
+
+
 def test_distinct_unreferenced_trace_width_sentences_are_not_merged():
     findings = parse_fab_review(
         "Trace width is below the minimum. Trace width at the inner layer is also below the minimum."

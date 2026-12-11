@@ -231,16 +231,10 @@ def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabR
             else:
                 groups.append({"start": start, "end": end, "matches": [match_item]})
 
-        for index, group in enumerate(groups):
+        for group in groups:
             group_start = group["start"]
             group_end = group["end"]
-            left = 0
-            right = len(sentence)
-            if index > 0:
-                left = (groups[index - 1]["end"] + group_start) // 2
-            if index + 1 < len(groups):
-                right = (group_end + groups[index + 1]["start"]) // 2
-            refs = _refs_in_group_clause(sentence, left, right, group_start, group_end)
+            refs = _refs_in_group_clause(sentence, group_start, group_end)
 
             group_rules: set[str] = set()
             for _start, _end, _pattern_index, severity, rule, action in group["matches"]:
@@ -365,10 +359,18 @@ def _affected_by_refs(sentence: str, group_start: int) -> list[str]:
     return _extract_refs(match.group(1))
 
 
-def _refs_in_group_clause(sentence: str, left: int, right: int, group_start: int, group_end: int) -> list[str]:
+def _refs_in_group_clause(sentence: str, group_start: int, group_end: int) -> list[str]:
     clause_left = 0
     clause_right = len(sentence)
-    for separator in re.finditer(r"[:,;]", sentence):
+    for separator in re.finditer(r"[:,;]|\s+(?:and|or)\s+", sentence):
+        if separator.group().strip().lower() in {"and", "or"}:
+            prefix = sentence[: separator.start()].rstrip()
+            suffix = sentence[separator.end() :].lstrip()
+            connects_refs = re.search(rf"{_REF_BODY}(?:\s+pad\s+\d+)?$", prefix, re.I) and re.match(
+                rf"{_REF_BODY}(?:\s+pad\s+\d+)?\b", suffix, re.I
+            )
+            if connects_refs:
+                continue
         if (
             separator.group() == ","
             and separator.start() > 0
@@ -405,7 +407,7 @@ def _refs_in_group_clause(sentence: str, left: int, right: int, group_start: int
         elif separator.start() >= group_end:
             clause_right = separator.start()
             break
-    refs = _refs_in_range(sentence, max(left, clause_left), min(right, clause_right))
+    refs = _refs_in_range(sentence, clause_left, clause_right)
     for ref in _affected_by_refs(sentence, group_start):
         if ref not in refs:
             refs.append(ref)
