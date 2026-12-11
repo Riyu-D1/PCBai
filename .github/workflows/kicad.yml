@@ -57,8 +57,8 @@ jobs:
           "$kicad_cli" version
           version="$("$kicad_cli" version | head -1)"
           case "$version" in
-            8.*|9.*|10.*) ;;
-            *) echo "unsupported KiCad version for PCBai CI: $version"; exit 1 ;;
+            10.*) ;;
+            *) echo "unsupported KiCad version for the KiCad 10 fixture project: $version"; exit 1 ;;
           esac
 
       - name: Install PCBai packages
