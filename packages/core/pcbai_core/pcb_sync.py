@@ -36,6 +36,10 @@ class PcbSyncError(RuntimeError):
     pass
 
 
+class PcbSyncExternalChangeError(PcbSyncError):
+    """The board changed outside PCBai while a route was being computed."""
+
+
 @dataclass
 class PcbSyncResult:
     inserted: list[str] = field(default_factory=list)
@@ -1017,18 +1021,12 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
     net_numbers = _legacy_net_numbers(root_node) if legacy else {}
     payload, net_names, x0, y0 = build_board_route_input(root_node, assignments)
 
-    def concurrent_response(router_name: str) -> dict[str, object]:
-        return {
-            "ok": False,
-            "router": router_name,
-            "routed_nets": [],
-            "unrouted_nets": net_names,
-            "segments_and_vias": 0,
-            "zones_refilled": 0,
-            "external_change": True,
-            "messages": ["PCB changed while autorouting; routed copper and zone refills were not written"],
-            "sync": _sync_result_payload(sync_result),
-        }
+    def concurrent_error(router_name: str) -> PcbSyncExternalChangeError:
+        return PcbSyncExternalChangeError(
+            f"PCB changed outside PCBai while {router_name} autorouting; routed copper and zone refills were not written, "
+            "and the externally changed board was preserved"
+        )
+
 
     result = None
     added = 0
@@ -1037,7 +1035,7 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
         result = outcome.result
         if outcome.result.ok and outcome.traces:
             if project.pcb_path.read_bytes() != sync_bytes:
-                return concurrent_response("tscircuit")
+                raise concurrent_error("tscircuit")
             root_node[:] = [node for node in root_node if not (isinstance(node, list) and node and node[0] in {"segment", "via"})]
             traces, vias = _offset_route_geometry(outcome.traces, outcome.vias, x0, y0)
             added = apply_traces(root_node, traces, vias)
@@ -1062,7 +1060,7 @@ def route_synchronized_project(project: Project, timeout_s: int = 300, router: s
             result = freerouting_result
             if freerouting_result.ok and routed_bytes is not None:
                 if project.pcb_path.read_bytes() != sync_bytes:
-                    return concurrent_response("freerouting")
+                    raise concurrent_error("freerouting")
                 project.pcb_path.write_bytes(routed_bytes)
                 parsed_routed = parse_file(project.pcb_path)
                 added = sum(

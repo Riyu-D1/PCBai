@@ -395,10 +395,9 @@ def test_router_write_refuses_when_kicad_save_changes_board(project_dir: Path, m
 
     monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
 
-    result = pcb_sync.route_synchronized_project(open_project(project_dir), router="tscircuit")
+    with pytest.raises(Exception, match="changed outside PCBai"):
+        pcb_sync.route_synchronized_project(open_project(project_dir), router="tscircuit")
 
-    assert result["ok"] is False
-    assert result["external_change"] is True
     assert "(at 12 10" in open_project(project_dir).pcb_path.read_text(encoding="utf-8")
 
 
@@ -425,7 +424,8 @@ def test_external_change_sync_does_not_block_older_journal_undo(tmp_path: Path, 
 
     monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (True, "ok"))
     monkeypatch.setattr(router_bridge, "invoke_router", fake_invoke)
-    apply_command(project, SyncPcbCommand(route=True, router="tscircuit"))
+    with pytest.raises(Exception, match="changed outside PCBai"):
+        apply_command(project, SyncPcbCommand(route=True, router="tscircuit"))
 
     entry = undo_last(project)
 
