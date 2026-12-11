@@ -901,7 +901,7 @@ class SyncPcbCommand(BaseCommand):
         project, _parsed, _root_node = _load_pcb(root)
         try:
             if self.route:
-                from ..pcb_sync import route_synchronized_project
+                from ..pcb_sync import PcbSyncExternalChangeError, route_synchronized_project
 
                 self.result = route_synchronized_project(project, router=self.router)
             else:
@@ -921,10 +921,11 @@ class SyncPcbCommand(BaseCommand):
                     },
                 }
             if self.inverse is not None:
-                if (self.result or {}).get("external_change"):
-                    self.inverse["undo_blocked_reason"] = "PCB changed outside PCBai while routing; undo would erase that external edit"
-                else:
-                    self.inverse["post_pcb_semantic_sha256"] = _pcb_semantic_sha256(project.pcb_path)
+                self.inverse["post_pcb_semantic_sha256"] = _pcb_semantic_sha256(project.pcb_path)
+        except PcbSyncExternalChangeError:
+            # The current file belongs to the external editor. Restoring the
+            # pre-sync bytes here would erase that user's concurrent save.
+            raise
         except BaseException:
             self._restore_inverse(root)
             raise
