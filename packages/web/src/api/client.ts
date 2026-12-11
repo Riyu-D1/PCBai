@@ -196,7 +196,7 @@ export const api = {
   getJournal: (name: string) =>
     request<JournalEntry[]>(`/projects/${encodeURIComponent(name)}/journal`),
   getPlan: (name: string) =>
-    request<{ path: string; markdown: string }>(
+    request<{ path: string; markdown: string | null }>(
       `/projects/${encodeURIComponent(name)}/plan`,
     ),
   getAgents: (name: string) =>

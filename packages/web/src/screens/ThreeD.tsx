@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { useProject } from "../App";
+import { useWorkspaceSelection } from "../workspaceSelection";
 import { api, ApiError, fetchAuthorized } from "../api/client";
 import type { FootprintModelReport, Placement } from "../api/types";
 import { EmptyState } from "../components/states";
@@ -11,6 +12,7 @@ type Status = "loading" | "ready" | "missing" | "error";
 
 export default function ThreeD() {
   const project = useProject();
+  const workspaceSelection = useWorkspaceSelection();
   const hostRef = useRef<HTMLDivElement>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -152,12 +154,22 @@ export default function ThreeD() {
     controls.update();
   }
 
+  useEffect(() => {
+    const sharedRef = workspaceSelection.selection.ref;
+    if (sharedRef && sharedRef !== highlightRef) {
+      setHighlightRef(sharedRef);
+      highlightReference(sharedRef);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceSelection.selection.ref, status]);
+
   function highlightReference(refValue?: string) {
     const scene = sceneRef.current;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     const ref = (refValue ?? highlightRef).trim();
     if (!scene || !ref) return;
+    workspaceSelection.selectComponent(ref);
     const previous = scene.getObjectByName("pcbai-reference-highlight");
     if (previous) scene.remove(previous);
 

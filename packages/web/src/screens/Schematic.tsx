@@ -1,6 +1,7 @@
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useProject } from "../App";
+import { useWorkspaceSelection } from "../workspaceSelection";
 import { api } from "../api/client";
 import type { Component, DesignGraph, Finding, Part } from "../api/types";
 import KiCanvasEmbed from "../components/KiCanvasEmbed";
@@ -24,6 +25,7 @@ type EditCommand = { type: string; params: Record<string, unknown> };
 
 export default function Schematic() {
   const project = useProject();
+  const workspaceSelection = useWorkspaceSelection();
   const eventVersion = useProjectEvents(project);
   const [searchParams, setSearchParams] = useSearchParams();
   const graphRef = useRef<DesignGraph | null>(null);
@@ -51,6 +53,12 @@ export default function Schematic() {
   const [importValue, setImportValue] = useState("");
   const [adding, setAdding] = useState(false);
 
+  useEffect(() => {
+    const sharedRef = workspaceSelection.selection.ref;
+    if (sharedRef && sharedRef !== selectedRef) selectComponent(sharedRef);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceSelection.selection.ref]);
+
   if (!project) return null;
 
   function populateComponent(ref: string | null, graph: DesignGraph | null) {
@@ -71,6 +79,7 @@ export default function Schematic() {
 
   function selectComponent(ref: string | null) {
     setSelectedRef(ref);
+    workspaceSelection.selectComponent(ref);
     setAlternatives(null);
     setSearchResults(null);
     populateComponent(ref, graphRef.current);

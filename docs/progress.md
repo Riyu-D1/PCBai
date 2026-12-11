@@ -1,6 +1,6 @@
 # PCBai progress
 
-Last updated: 2026-12-11 01:50 UTC
+Last updated: 2026-12-11 02:40 UTC
 
 Legend:
 
@@ -17,7 +17,7 @@ Legend:
 - [x] Linux Electron packaging was locally verified after implementation: `electron-builder --publish never --linux` produced `packages/desktop/dist/PCBai-0.1.0-x86_64.AppImage` (**about 134 MB**) and `packages/desktop/dist/PCBai-0.1.0-amd64.deb` (**about 101 MB**). These are unsigned local artifacts, not release validation for macOS/Windows.
 - [x] The unpacked Linux desktop app launched under `xvfb-run`; the embedded Python sidecar started on an ephemeral port and the renderer connected through CDP. The Playwright/CDP smoke check observed `file:...#/projects`, populated project examples, `window.pcbaiDesktop.apiBase` set, a token present, and `/projects` returning HTTP 200. This verifies shell/API/render integration on this Linux VM only.
 - [~] Release workflow `.github/workflows/desktop-release.yml` is implemented for macOS `.dmg`, Windows NSIS `.exe`, Linux AppImage/`.deb`, sidecar smoke, artifact upload, and draft-release attachment. It has not yet produced a hosted cross-platform artifact set because repository Actions remain constrained by the account billing/public-visibility problem; do not treat the workflow as green.
-- [ ] Professional CAD workspace layout from `docs/desktop-ux.md` is not yet implemented in the React shell. The current Projects screen is functional but still closer to the run-2 web flow than the final CAD workspace.
+- [x] Professional CAD workspace layout is implemented in the React shell: persistent left project browser (Files/Design/Nets/Findings), horizontal Schematic/PCB/3D/Parts/Manufacture workspace tabs, right inspectors in the editor workspaces, collapsible Messages/Checks/Journal/Agents bottom panel, shared component/net selection, cross-probe action, and keyboard shortcuts. Browser validation on 2026-12-11 against `examples/esp32s3-usbc-breakout` passed project open, component selection, cross-probe schematic→PCB selection preservation, GND net selection, bottom-panel real/empty states, workspace keyboard switching, collapse/expand, 3D highlight, and light/dark rendering at 1440×900. Eighteen `docs/screenshots/cad-*.png` captures cover all main screens in both themes. Remaining truthful gaps: KiCanvas in-canvas selection highlight was not visually confirmed, Ctrl+J focus evidence is not captured, the Projects home is not yet the full specced environment/recent-projects home, and no separate Console tab exists.
 - [ ] Installers have not yet been installed and smoke-tested on clean macOS, Windows, and Linux runners.
 
 ## Run 2 baseline
