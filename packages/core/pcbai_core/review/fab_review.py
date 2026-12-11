@@ -15,6 +15,9 @@ class _MatchGroup(TypedDict):
     matches: list[tuple[int, int, int, Severity, str, str]]
 
 
+_REF_BODY = r"(?:TP|[RUCLDJQTPF])\d+[A-Z]?"
+_REF_LIST = rf"{_REF_BODY}(?:(?:\s*,\s*|\s+and\s+){_REF_BODY})*"
+
 _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
     (
         re.compile(r"\bannular ring\b", re.I),
@@ -95,7 +98,7 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
     prefix = sentence[max(0, start - 12) : start].lower()
     prefixed_minimum = bool(re.search(r"\bmin(?:imum)?\s+$", prefix))
     if (matched_minimum or prefixed_minimum) and (
-        re.search(r"\b[RUCLDJQTPF]\d+[A-Z]?\b", sentence, re.I)
+        re.search(rf"\b{_REF_BODY}\b", sentence, re.I)
         or re.search(r"\b(?:found|measured|actual|detected)\b", sentence, re.I)
     ):
         return True
@@ -326,7 +329,7 @@ def write_draft_reply(findings: list[FabReviewFinding], output: str | Path) -> P
 def _extract_ref_spans(sentence: str) -> list[tuple[int, int, str]]:
     return [
         (match.start(), match.end(), match.group(1).upper())
-        for match in re.finditer(r"\b([RUCLDJQTPF]\d+[A-Z]?)\b", sentence, re.I)
+        for match in re.finditer(rf"\b({_REF_BODY})\b", sentence, re.I)
     ]
 
 
@@ -340,9 +343,8 @@ def _extract_refs(sentence: str) -> list[str]:
 
 def _affected_by_refs(sentence: str, group_start: int) -> list[str]:
     prefix = sentence[:group_start]
-    ref = r"[RUCLDJQTPF]\d+[A-Z]?"
     match = re.search(
-        rf"(({ref})(?:(?:\s*,\s*|\s+and\s+){ref})*)\s+"
+        rf"\b({_REF_LIST})\s+"
         r"(?:is|are|was|were)\s+affected\s+by\s+(?:[a-z-]+\s+){0,3}$",
         prefix,
         re.I,
@@ -356,19 +358,27 @@ def _refs_in_group_clause(sentence: str, left: int, right: int, group_start: int
     clause_left = 0
     clause_right = len(sentence)
     for separator in re.finditer(r"[:,;]", sentence):
-        if separator.group() == ":" and re.search(r"\b[RUCLDJQTPF]\d+[A-Z]?\s*$", sentence[: separator.start()], re.I):
+        if separator.group() == ":" and re.search(rf"\b{_REF_BODY}\s*$", sentence[: separator.start()], re.I):
             continue
-        if separator.group() == "," and re.match(
-            r"\s*[RUCLDJQTPF]\d+[A-Z]?(?:(?:\s*,\s*|\s+and\s+)[RUCLDJQTPF]\d+[A-Z]?)*"
+        after_separator = sentence[separator.end() :]
+        affected_list = re.match(
+            rf"\s*{_REF_LIST}"
             r"\s+(?:is|are|was|were)\s+(?:the\s+)?(?:parts?\s+)?affected\b(?!\s+by\b)",
-            sentence[separator.end() :],
+            after_separator,
             re.I,
-        ):
+        )
+        backward_reference = re.match(
+            rf"\s*{_REF_LIST}"
+            r"\s+(?:is|are|was|were)\s+(?:the\s+)?(?:parts?\s+)?affected\s+by\s+(?:this|that|the)\s+(?:issue|defect|problem)\b",
+            after_separator,
+            re.I,
+        )
+        if separator.group() == "," and (affected_list or backward_reference):
             continue
         if (
             separator.group() == ","
-            and re.search(r"\b[RUCLDJQTPF]\d+[A-Z]?\s*$", sentence[: separator.start()], re.I)
-            and re.match(r"\s*(?:and\s+)?[RUCLDJQTPF]\d+[A-Z]?\b", sentence[separator.end() :], re.I)
+            and re.search(rf"\b{_REF_BODY}\s*$", sentence[: separator.start()], re.I)
+            and re.match(rf"\s*(?:and\s+)?{_REF_BODY}\b", sentence[separator.end() :], re.I)
         ):
             continue
         if separator.end() <= group_start:

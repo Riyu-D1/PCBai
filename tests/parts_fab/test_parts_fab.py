@@ -698,6 +698,18 @@ def test_affected_by_other_defect_refs_stay_with_that_defect():
     assert soldermask.refs == ["U1"]
 
 
+def test_testpoint_reference_is_not_truncated_to_p1():
+    findings = parse_fab_review("TP1 is affected by an undersized drill.")
+    drill = next(finding for finding in findings if finding.rule == "drill-hole")
+    assert drill.refs == ["TP1"]
+
+
+def test_backward_this_issue_reference_is_preserved():
+    findings = parse_fab_review("Clearance is too small, U1 and U2 are affected by this issue.")
+    clearance = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    assert clearance.refs == ["U1", "U2"]
+
+
 def test_distinct_unreferenced_trace_width_sentences_are_not_merged():
     findings = parse_fab_review(
         "Trace width is below the minimum. Trace width at the inner layer is also below the minimum."
