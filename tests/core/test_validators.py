@@ -202,7 +202,7 @@ def test_dfm_unnumbered_pad_has_readable_label(tmp_path):
   (gr_rect (start 0 0) (end 10 10) (layer "Edge.Cuts"))
   (footprint "X" (layer "F.Cu") (at 0 0)
     (property "Reference" "H1")
-    (pad "" np_thru_hole circle (at 0 0) (size 1.0 1.0) (drill 0.95) (layers "*.Cu" "*.Mask"))
+    (pad "" thru_hole circle (at 0 0) (size 1.0 1.0) (drill 0.95) (layers "*.Cu" "*.Mask"))
   )
 )
 """
@@ -211,6 +211,10 @@ def test_dfm_unnumbered_pad_has_readable_label(tmp_path):
     annular = next(f for f in findings if f.rule == "dfm_small_annular_ring")
     assert "(unnumbered)" in annular.message
     assert "pad  annular" not in annular.message
+
+    pcb.write_text(pcb.read_text(encoding="utf-8").replace("thru_hole", "np_thru_hole", 1))
+    findings = check_dfm(pcb)
+    assert not any(f.rule == "dfm_small_annular_ring" for f in findings)
 
 
 def test_review_missing_lcsc(project_dir):
