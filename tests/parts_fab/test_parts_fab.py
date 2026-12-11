@@ -541,6 +541,20 @@ def test_fab_review_board_evidence_is_limited_to_cited_refs(tmp_path):
     assert not any(evidence.kind == "board-dfm" for evidence in findings[0].evidence)
 
 
+def test_fab_review_assigns_refs_to_nearest_independent_issue():
+    findings = parse_fab_review("Annular ring at R1 is too small and drill at U1 is below minimum.")
+    annular = next(finding for finding in findings if finding.rule == "annular-ring")
+    drill = next(finding for finding in findings if finding.rule == "drill-hole")
+    assert annular.refs == ["R1"]
+    assert drill.refs == ["U1"]
+
+
+def test_fab_review_keeps_adjacent_refs_for_one_spacing_issue():
+    findings = parse_fab_review("Clearance between R1 and R2 is too small.")
+    spacing = next(finding for finding in findings if finding.rule == "spacing-clearance")
+    assert spacing.refs == ["R1", "R2"]
+
+
 def test_real_public_fab_review_cases_parse_expected_rules():
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/fab-review/real-public-cases.json").read_text(encoding="utf-8")
