@@ -165,6 +165,18 @@ def _is_non_minimum_width_requirement(sentence: str, start: int, end: int) -> bo
     )
 
 
+def _issue_segment(sentence: str, start: int, end: int) -> str:
+    left = 0
+    right = len(sentence)
+    for separator in re.finditer(r"[.!?;:,]|\s+(?:and|or)\s+", sentence, re.I):
+        if separator.end() <= start:
+            left = separator.end()
+        elif separator.start() >= end:
+            right = separator.start()
+            break
+    return re.sub(r"\s+", " ", sentence[left:right].strip().lower())
+
+
 def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabReviewFinding]:
     """Extract deterministic findings; never infer dimensions not present in text.
 
@@ -228,8 +240,7 @@ def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabR
                 if rule in group_rules:
                     continue
                 group_rules.add(rule)
-                group_text = re.sub(r"\s+", " ", sentence[group_start:group_end].strip().lower())
-                key = (rule, tuple(refs), sentence, group_text)
+                key = (rule, tuple(refs), sentence, _issue_segment(sentence, group_start, group_end))
                 if key in emitted:
                     continue
                 emitted.add(key)

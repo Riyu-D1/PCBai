@@ -696,6 +696,15 @@ def test_repeated_identical_width_clause_is_not_duplicated():
     assert len([finding for finding in findings if finding.rule == "minimum-trace"]) == 1
 
 
+def test_width_defects_at_different_pads_are_not_merged():
+    findings = parse_fab_review(
+        "Trace width at U1 pad 3 is too small and trace width at U1 pad 4 is too small."
+    )
+    traces = [finding for finding in findings if finding.rule == "minimum-trace"]
+    assert len(traces) == 2
+    assert all(finding.refs == ["U1"] for finding in traces)
+
+
 def test_unacceptable_measured_trace_width_is_a_violation():
     findings = parse_fab_review("Trace width is not acceptable at only 0.08 mm.")
     assert "minimum-trace" in [finding.rule for finding in findings]
