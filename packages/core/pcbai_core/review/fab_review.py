@@ -74,10 +74,13 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
 
 def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
     matched = sentence[start:end].lower()
-    if re.match(r"min(?:imum)?\s+", matched):
-        return True
+    matched_minimum = bool(re.match(r"min(?:imum)?\s+", matched))
     prefix = sentence[max(0, start - 12) : start].lower()
-    if re.search(r"\bmin(?:imum)?\s+$", prefix):
+    prefixed_minimum = bool(re.search(r"\bmin(?:imum)?\s+$", prefix))
+    if (matched_minimum or prefixed_minimum) and (
+        re.search(r"\b[RUCLDJQTPF]\d+[A-Z]?\b", sentence, re.I)
+        or re.search(r"\b(?:found|measured|actual|detected)\b", sentence, re.I)
+    ):
         return True
     if re.match(r"(?:trace|track)\s+width\s+and\s+(?:trace|track)\s+clearance\b", sentence[start:], re.I):
         return True
@@ -90,10 +93,10 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
     clause = tail[:clause_end].lower()
     violation = re.compile(
         r"\btoo\s+small\b"
-        r"|\bbelow\b(?=\s+(?:the\b|our\b|their\b|a\b|an\b|process\b|\d))"
+        r"|\bbelow\b(?=\s+(?:the\b|our\b|their\b|a\b|an\b|process\b|minimum\b|\d))"
         r"|\bless\s+than\b"
         r"|\bsmaller\s+than\b"
-        r"|\bunder\b(?=\s+(?:the\b|our\b|their\b|a\b|an\b|process\b|\d))"
+        r"|\bunder\b(?=\s+(?:the\b|our\b|their\b|a\b|an\b|process\b|minimum\b|\d))"
         r"|\bonly\b(?=\s+(?:about\s+|approximately\s+)?\d)",
         re.I,
     )
