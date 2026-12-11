@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import yaml
@@ -33,14 +35,58 @@ def test_all_agent_skills_have_agent_skills_frontmatter_and_required_sections() 
 
 def test_agent_host_metadata_exists_and_points_at_all_skills() -> None:
     marketplace = json.loads(read(".claude-plugin/marketplace.json"))
-    skills = marketplace["plugins"][0]["skills"]
-    assert len(skills) == 6
-    for relative in skills:
-        assert (ROOT / relative).exists(), relative
+    plugin_ref = marketplace["plugins"][0]
+    assert plugin_ref["source"] == "./plugins/pcbai"
     assert json.loads(read("skills/marketplace.json")) == marketplace
+    manifest = json.loads(read("plugins/pcbai/.claude-plugin/plugin.json"))
+    assert manifest["name"] == "pcbai"
+    assert manifest["version"] == marketplace["plugins"][0]["version"]
+    for role in ["manager", "hardware", "coder", "cost", "firmware", "reviewer"]:
+        assert (ROOT / "plugins" / "pcbai" / "skills" / role / "SKILL.md").read_bytes() == (ROOT / "skills" / role / "SKILL.md").read_bytes(), role
     assert "pcbai status" in read("AGENTS.md")
     assert "gate sign" in read("AGENTS.md")
     assert "not_implemented" in read("skills/cursor-rules/pcbai.mdc")
+
+
+def test_plugin_drift_check_is_read_only(tmp_path, monkeypatch) -> None:
+    script = ROOT / "scripts" / "sync-claude-plugin.py"
+    spec = importlib.util.spec_from_file_location("sync_claude_plugin", script)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    package = tmp_path / "pcbai"
+    drift = package / "skills" / "manager" / "LOCAL_EDIT"
+    drift.parent.mkdir(parents=True)
+    drift.write_text("do not delete", encoding="utf-8")
+    monkeypatch.setattr(module, "PACKAGE", package)
+
+    assert module.check() is False
+    assert drift.read_text(encoding="utf-8") == "do not delete"
+
+
+def test_agent_host_docs_include_executed_install_shapes_and_first_tasks() -> None:
+    text = read("docs/agent-hosts.md")
+    for fragment in [
+        "claude mcp add pcbai --scope user -- pcbai-mcp",
+        "data=json.loads(p.read_text()) if p.exists() else {}",
+        "claude plugin marketplace add /path/to/PCBai",
+        "claude plugin install pcbai@pcbai-agent-skills",
+        "codex mcp add pcbai -- pcbai-mcp",
+        ".cursor/mcp.json",
+        ".devin/mcp_config.json",
+        "devin mcp add -s project pcbai -- pcbai-mcp",
+        "60-second first task",
+        "/pcbai-plan",
+        "was not executed",
+    ]:
+        assert fragment in text, fragment
+    assert text.count("60-second first task") >= 4
+    assert "No host needs a JLCPCB account" in text
+    assert "## Host setup" in read("docs/agents.md")
+    assert "/pcbai-plan" in read("skills/manager/SKILL.md")
+    assert "pcbai diff <revision> <project> --json" in read("skills/reviewer/SKILL.md")
+    assert "import_lcsc_library" in read("skills/coder/SKILL.md")
 
 
 def test_surface_docs_cover_complete_cli_shape_and_honest_gaps() -> None:

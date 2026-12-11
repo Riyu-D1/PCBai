@@ -42,6 +42,38 @@ Use this skill to implement a narrowly scoped hardware-approved change in KiCad 
 6. Commit only the files belonging to the assigned task when the surrounding workflow asks for commits. Commit messages must name the task.
 
 
+## Command payload reference
+
+Every structured mutation must use one of these command types in `commands_apply` or the commands API. Examples show the `params` object only:
+
+| Type | Example `params` |
+|---|---|
+| `set_symbol_property` | `{"ref":"R1","key":"LCSC","value":"C25804"}` |
+| `set_field` | `{"ref":"U1","key":"MPN","value":"ESP32-S3-WROOM-1-N8R8"}` |
+| `set_value` | `{"ref":"R1","value":"4.7k"}` |
+| `assign_lcsc` | `{"ref":"R1","lcsc":"C25804"}` |
+| `clear_lcsc` | `{"ref":"R1"}` |
+| `set_footprint` | `{"ref":"R1","footprint":"Resistor_SMD:R_0603_1608Metric"}` |
+| `set_dnp` | `{"ref":"J2","dnp":true}` |
+| `swap_part` | `{"ref":"R1","lcsc":"C23186","value":"5.1k","footprint":"Resistor_SMD:R_0603_1608Metric"}` |
+| `add_component` | `{"ref":"R91","lib_id":"pcbai:R","value":"10k","x":120,"y":120,"rotation":0,"footprint":"pcbai:R_0603_1608Metric","lcsc":"C25804","dnp":false,"fields":{"MPN":"0603WAF1002T5E"}}` |
+| `remove_component` | `{"ref":"R91"}` |
+| `wire` | `{"points":[[100,100],[110,100]]}` |
+| `label` | `{"text":"SCL","x":110,"y":100,"rotation":0}` |
+| `move_footprint` | `{"ref":"R1","x":20.0,"y":15.0,"rotation":90}` |
+| `rotate_footprint` | `{"ref":"R1","delta":90}` |
+| `flip_footprint` | `{"ref":"R1"}` |
+| `set_outline` | `{"shape":"rect","x":0,"y":0,"width":50,"height":30,"points":[]}` |
+| `add_zone` | `{"net":"GND","points":[[0,0],[50,0],[50,30],[0,30]],"layer":"F.Cu","priority":0}` |
+| `add_track` | `{"net":"GND","start":[10,10],"end":[20,10],"width":0.25,"layer":"F.Cu"}` |
+| `add_via` | `{"net":"GND","x":20,"y":10,"size":0.6,"drill":0.3,"layers":["F.Cu","B.Cu"]}` |
+| `refill_zones` | `{}` |
+| `route_net` | `{"router":"pcb-router"}` |
+| `generate_project` | `{"spec_text":"spec_version: 1\n...","route":true,"overwrite":false}` |
+| `import_lcsc_library` | `{"lcsc":"C25804","output_dir":"library/C25804","overwrite":false}` |
+
+If the host or API schema requires omitted optional values, omit them rather than inventing values. `refill_zones` and `route_net` target the current open project; project targeting is supplied by the host/tool envelope, not by these params.
+
 ## Generated-project rule
 
 If the project was generated from a stored PCBai spec and the requested change adds a new circuit block or component footprint, do not use `add_component` as a shortcut: it is schematic-only and no netlist-sync command exists. Use MCP `spec_blocks` (or the documented block catalog when not embedded) to choose only tested block types/ports, update the spec, validate/expand it, regenerate a copy or approved overwrite target, and route again. `generate(overwrite=true)` replaces prior design files and copper.

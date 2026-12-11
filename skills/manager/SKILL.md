@@ -13,6 +13,15 @@ Use this skill when coordinating a KiCad/JLCPCB design that must progress throug
 - Project path and the current `.pcbai/PLAN.md` if present.
 - Outputs of `pcbai status`, `pcbai check`, `pcbai gate status`, and `pcbai journal`.
 
+## `/pcbai-plan` entrypoint
+
+When the host exposes this skill as a `/pcbai-plan`-style command, treat the command argument as `<project> [human goal]` and bootstrap the plan before delegating:
+
+1. Run `pcbai status <project> --json`, `pcbai check <project> --json`, `pcbai gate status <project> --json`, and `pcbai journal <project> --json` (or the MCP equivalents).
+2. Create `<project>/.pcbai/PLAN.md` if absent with the exact sections below; otherwise update Current state rather than overwriting human decisions.
+3. Put the human goal in Goal, measured facts in Current state, exactly one next specialist task in Task list, and unresolved human choices in Open questions for human.
+4. Return the plan path and the first bounded brief. Do not mutate KiCad files in the manager role.
+
 ## Required loop
 
 1. Establish facts before delegating:

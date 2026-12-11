@@ -10,15 +10,7 @@
       "name": "pcbai",
       "version": "0.1.0",
       "description": "Evidence-first PCBai workflow roles and command guidance",
-      "source": "./",
-      "skills": [
-        "skills/manager/SKILL.md",
-        "skills/hardware/SKILL.md",
-        "skills/coder/SKILL.md",
-        "skills/cost/SKILL.md",
-        "skills/firmware/SKILL.md",
-        "skills/reviewer/SKILL.md"
-      ]
+      "source": "./plugins/pcbai"
     }
   ]
 }

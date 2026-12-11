@@ -31,7 +31,7 @@ Use this skill for independent review before a task or release is presented to t
    pcbai gate run <project> --boards <N> --margin 0.2 --json
    pcbai gate status <project> --json
    ```
-4. Compare the journal/command batch with the approved task. When practical inspect netlist/placement diffs or design-graph before/after facts. Verify that no unrelated files or refs changed.
+4. Compare the journal/command batch with the approved task. For git-tracked projects use `pcbai diff <revision> <project> --json` (for example `pcbai diff HEAD~1 . --json`) to compare authoritative KiCad netlists, PCB connectivity, placements, values, and footprints; when git history is unavailable, inspect design-graph before/after facts. Verify that no unrelated files or refs changed.
 5. Read findings evidence, not just severity counts. Confirm package/pin-1/polarity concerns are explicitly dispositioned.
 6. For artifacts, verify paths exist and report hashes/manifests when present. Confirm fixture/snapshot provenance is not represented as live supplier data.
 7. Write the review in `.pcbai/PLAN.md` under the relevant task or review section.

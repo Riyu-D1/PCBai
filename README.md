@@ -11,7 +11,7 @@ PCBai is an orderability engine and agent toolkit for KiCad + JLCPCB. It reads a
 - Runs KiCad ERC/DRC through `kicad-cli` and adds schematic/layout quality checks plus JLCPCB-oriented orderability checks from dated rule files.
 - Fits BOM lines against the dated public parts snapshot by default; fixture data is tests-only, and the JLC Open API is optional when a user configures their own keys.
 - Produces JLCPCB-format BOM/CPL files, Gerber/drill release packages, GLB/render previews, pin-1 review artifacts, and human-signoff gate records.
-- Provides a guided local New board flow with starter specs, live spec validation, inline block documentation, and an optional user-configured OpenAI-compatible drafting endpoint. The local web app also has schematic/board/3D viewers with click-to-select inspectors, journal-backed edits, undo, DRC/gate actions, snapshot refresh, and per-footprint missing-model reporting.
+- Provides a guided local New board flow with starter specs, live spec validation, inline block documentation, and an optional user-configured OpenAI-compatible drafting endpoint. The local web app also has schematic/board/3D viewers with click-to-select inspectors, journal-backed edits, undo, DRC/gate actions, snapshot refresh, per-footprint missing-model reporting, and a read-only Agents coordination screen for PLAN.md/journal actors/human questions.
 - Exposes the same engine through a CLI, an MCP stdio server, a local FastAPI server, and agent skills.
 
 ## What it does not do
@@ -38,10 +38,10 @@ KiCad 10 is required for ERC/DRC/exports. Set `PCBAI_KICAD_CLI` if `kicad-cli` i
 For the MCP server:
 
 ```bash
-claude mcp add pcbai -- pcbai-mcp
+claude mcp add pcbai --scope user -- pcbai-mcp
 ```
 
-See `docs/cli.md`, `docs/mcp-tools.md`, and `docs/agents.md` for details.
+See `docs/cli.md`, `docs/mcp-tools.md`, `docs/agents.md`, and `docs/agent-hosts.md` for details. The host guide includes executed Claude/Codex setup commands, Cursor/Devin MCP configuration, and a 60-second first task per host.
 
 
 ## Local web app evidence

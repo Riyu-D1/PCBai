@@ -819,3 +819,45 @@ def test_add_component_from_lcsc_imports_external_library_and_adds_symbol(tmp_pa
     restored_table = project / "fp-lib-table"
     assert not restored_table.exists() or '(name "C999999")' not in restored_table.read_text(encoding="utf-8")
     assert not (project / "library" / "C999999").exists()
+
+
+def test_agents_surface_summarizes_plan_journal_questions_and_brief(tmp_path: Path, monkeypatch) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    project = tmp_path / "demo board"
+    assert client.post("/projects", params={"path": str(project), "name": "demo"}, headers=auth()).status_code == 200
+    key = client.get("/projects", headers=auth()).json()["data"][0]["id"]
+    pcbai_dir = project / ".pcbai"
+    pcbai_dir.mkdir(exist_ok=True)
+    (pcbai_dir / "PLAN.md").write_text(
+        "# Goal\n\nAdd a sensor.\n\n# Open questions for human\n\n- 3.3 V or 5 V sensor footprint?\n-\n1.\n\n# Decisions\n\n- none\n",
+        encoding="utf-8",
+    )
+    (pcbai_dir / "journal.jsonl").write_text(
+        '{"applied_at":"2026-12-10T00:00:00Z","command":{"id":"1","type":"set_value","actor":"agent:coder","params":{"ref":"R1"}},"result":"applied"}\n'
+        '{"applied_at":"2026-12-10T00:01:00Z","command":{"id":"2","type":"set_value","actor":"agent:coder","params":{"ref":"R2"}},"result":"applied"}\n'
+        '{"applied_at":"2026-12-10T00:02:00Z","command":{"id":"3","type":"move_footprint","actor":"human","params":{"ref":"R1"}},"result":"applied"}\n',
+        encoding="utf-8",
+    )
+
+    response = client.get(f"/projects/{key}/agents", headers=auth())
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["plan_markdown"].startswith("# Goal")
+    assert data["pending_questions"] == ["3.3 V or 5 V sensor footprint?"]
+    coder = next(row for row in data["actors"] if row["actor"] == "agent:coder")
+    assert coder["count"] == 2
+    assert coder["commands"] == {"set_value": 2}
+    assert "3.3 V or 5 V sensor footprint?" in data["brief"]
+    assert "move_footprint by human" in data["brief"]
+    assert f"pcbai status {str(project)!r} --json" in data["brief"]
+    assert "do not sign the gate" in data["brief"]
+
+
+
+def test_agent_brief_windows_command_line_quoting() -> None:
+    from pcbai_api.app import _shell_quote_path
+
+    assert _shell_quote_path(Path("C:/boards/demo board"), platform="nt") == '"C:/boards/demo board"'
+    assert _shell_quote_path(Path("C:/boards/demo"), platform="nt") == '"C:/boards/demo"'
+    assert _shell_quote_path(Path("C:/boards/Sensor(v2)"), platform="nt") == '"C:/boards/Sensor(v2)"'
+    assert not _shell_quote_path(Path("C:/boards/demo board"), platform="nt").startswith("'")
