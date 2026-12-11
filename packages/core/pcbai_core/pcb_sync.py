@@ -1030,96 +1030,109 @@ def _route_synchronized_project(project: Project, timeout_s: int = 300, router: 
     assignments = resolve_pcb_assignments(schematic_nets, initial_graph)
     sync_result = sync_project_pcb(project, schematic_nets, assignments, allow_copper_overlap=True)
     sync_bytes = project.pcb_path.read_bytes()
-    parsed = parse_file(project.pcb_path)
-    if not parsed or not isinstance(parsed[0], list):
-        raise PcbSyncError(f"cannot parse PCB: {project.pcb_path}")
-    root_node = parsed[0]
-    legacy = _board_version(root_node) < 20260206
-    net_numbers = _legacy_net_numbers(root_node) if legacy else {}
-    payload, net_names, x0, y0 = build_board_route_input(root_node, assignments)
+    last_good_bytes = sync_bytes
+    try:
+        parsed = parse_file(project.pcb_path)
+        if not parsed or not isinstance(parsed[0], list):
+            raise PcbSyncError(f"cannot parse PCB: {project.pcb_path}")
+        root_node = parsed[0]
+        legacy = _board_version(root_node) < 20260206
+        net_numbers = _legacy_net_numbers(root_node) if legacy else {}
+        payload, net_names, x0, y0 = build_board_route_input(root_node, assignments)
 
-    def concurrent_error(router_name: str) -> PcbSyncExternalChangeError:
-        return PcbSyncExternalChangeError(
-            f"PCB changed outside PCBai while {router_name} autorouting; routed copper and zone refills were not written, "
-            "and the externally changed board was preserved"
+        def concurrent_error(router_name: str) -> PcbSyncExternalChangeError:
+            return PcbSyncExternalChangeError(
+                f"PCB changed outside PCBai while {router_name} autorouting; routed copper and zone refills were not written, "
+                "and the externally changed board was preserved"
+            )
+
+
+        result = None
+        added = 0
+        if router in {"auto", "tscircuit"} and bridge_ok:
+            outcome = invoke_router(payload, net_names, timeout_s=timeout_s)
+            result = outcome.result
+            if outcome.result.ok and outcome.traces:
+                if project.pcb_path.read_bytes() != last_good_bytes:
+                    raise concurrent_error("tscircuit")
+                root_node[:] = [node for node in root_node if not (isinstance(node, list) and node and node[0] in {"segment", "via"})]
+                traces, vias = _offset_route_geometry(outcome.traces, outcome.vias, x0, y0)
+                added = apply_traces(root_node, traces, vias)
+                if legacy:
+                    normalize_legacy_copper_net_nodes(root_node, net_numbers)
+                    _top_level_net_nodes(root_node, net_numbers)
+                write_file(project.pcb_path, parsed)
+                last_good_bytes = project.pcb_path.read_bytes()
+        if router == "freerouting" or (router == "auto" and (result is None or not result.ok)):
+            with tempfile.TemporaryDirectory(prefix="pcbai-sync-route-") as temp_dir:
+                temp = Path(temp_dir)
+                stripped = copy.deepcopy(parsed)
+                if isinstance(stripped[0], list):
+                    stripped[0][:] = [node for node in stripped[0] if not (isinstance(node, list) and node and node[0] in {"segment", "via"})]
+                temp_pcb = temp / project.pcb_path.name
+                write_file(temp_pcb, stripped)
+                pro_source = project.pcb_path.with_suffix(".kicad_pro")
+                if pro_source.exists():
+                    shutil.copyfile(pro_source, temp / pro_source.name)
+                freerouting_result = run_freerouting(temp_pcb, net_names, timeout_s=timeout_s)
+                routed_bytes = temp_pcb.read_bytes() if freerouting_result.ok else None
+            if freerouting_result.ok or router == "freerouting" or result is None:
+                result = freerouting_result
+                if freerouting_result.ok and routed_bytes is not None:
+                    if project.pcb_path.read_bytes() != last_good_bytes:
+                        raise concurrent_error("freerouting")
+                    project.pcb_path.write_bytes(routed_bytes)
+                    last_good_bytes = project.pcb_path.read_bytes()
+                    parsed_routed = parse_file(project.pcb_path)
+                    added = sum(
+                        1
+                        for node in parsed_routed[0]
+                        if isinstance(node, list) and node and node[0] in {"segment", "via"}
+                    )
+            elif result is not None:
+                detail = freerouting_result.message or "freerouting unavailable"
+                result.message = (result.message + "; " if result.message else "") + "freerouting fallback: " + detail
+        if result is None:
+            raise PcbSyncError("no router result produced")
+        if not result.ok:
+            if project.pcb_path.read_bytes() != last_good_bytes:
+                raise concurrent_error(result.router)
+            # A placement made over copper is only safe when the successful router
+            # actually discards that copper. Roll the whole sync back on failure so
+            # retained tracks/vias cannot short against newly inserted pads.
+            project.pcb_path.write_bytes(sync_result.input_bytes)
+            detail = result.message or (", ".join(result.unrouted_nets) if result.unrouted_nets else "router failure")
+            raise PcbSyncRouteError(
+                f"autorouting failed or is incomplete ({detail}); schematic-to-PCB synchronization was rolled back and existing copper remains unchanged"
+            )
+        filled, fill_message = refill_zones(project.pcb_path)
+        last_good_bytes = project.pcb_path.read_bytes()
+        messages = [result.message] if result.message else []
+        messages.append(fill_message)
+        if result.ok and added:
+            messages.append(f"router wrote {added} trace segments/vias")
+        return (
+            {
+                "ok": result.ok,
+                "router": result.router,
+                "routed_nets": result.routed_nets,
+                "unrouted_nets": result.unrouted_nets,
+                "segments_and_vias": added,
+                "zones_refilled": filled,
+                "messages": messages,
+                "sync": _sync_result_payload(sync_result),
+            },
+            sync_result,
         )
-
-
-    result = None
-    added = 0
-    if router in {"auto", "tscircuit"} and bridge_ok:
-        outcome = invoke_router(payload, net_names, timeout_s=timeout_s)
-        result = outcome.result
-        if outcome.result.ok and outcome.traces:
-            if project.pcb_path.read_bytes() != sync_bytes:
-                raise concurrent_error("tscircuit")
-            root_node[:] = [node for node in root_node if not (isinstance(node, list) and node and node[0] in {"segment", "via"})]
-            traces, vias = _offset_route_geometry(outcome.traces, outcome.vias, x0, y0)
-            added = apply_traces(root_node, traces, vias)
-            if legacy:
-                normalize_legacy_copper_net_nodes(root_node, net_numbers)
-                _top_level_net_nodes(root_node, net_numbers)
-            write_file(project.pcb_path, parsed)
-    if router == "freerouting" or (router == "auto" and (result is None or not result.ok)):
-        with tempfile.TemporaryDirectory(prefix="pcbai-sync-route-") as temp_dir:
-            temp = Path(temp_dir)
-            stripped = copy.deepcopy(parsed)
-            if isinstance(stripped[0], list):
-                stripped[0][:] = [node for node in stripped[0] if not (isinstance(node, list) and node and node[0] in {"segment", "via"})]
-            temp_pcb = temp / project.pcb_path.name
-            write_file(temp_pcb, stripped)
-            pro_source = project.pcb_path.with_suffix(".kicad_pro")
-            if pro_source.exists():
-                shutil.copyfile(pro_source, temp / pro_source.name)
-            freerouting_result = run_freerouting(temp_pcb, net_names, timeout_s=timeout_s)
-            routed_bytes = temp_pcb.read_bytes() if freerouting_result.ok else None
-        if freerouting_result.ok or router == "freerouting" or result is None:
-            result = freerouting_result
-            if freerouting_result.ok and routed_bytes is not None:
-                if project.pcb_path.read_bytes() != sync_bytes:
-                    raise concurrent_error("freerouting")
-                project.pcb_path.write_bytes(routed_bytes)
-                parsed_routed = parse_file(project.pcb_path)
-                added = sum(
-                    1
-                    for node in parsed_routed[0]
-                    if isinstance(node, list) and node and node[0] in {"segment", "via"}
-                )
-        elif result is not None:
-            detail = freerouting_result.message or "freerouting unavailable"
-            result.message = (result.message + "; " if result.message else "") + "freerouting fallback: " + detail
-    if result is None:
-        raise PcbSyncError("no router result produced")
-    if not result.ok:
-        if project.pcb_path.read_bytes() != sync_bytes:
-            raise concurrent_error(result.router)
-        # A placement made over copper is only safe when the successful router
-        # actually discards that copper. Roll the whole sync back on failure so
-        # retained tracks/vias cannot short against newly inserted pads.
-        project.pcb_path.write_bytes(sync_result.input_bytes)
-        detail = result.message or (", ".join(result.unrouted_nets) if result.unrouted_nets else "router failure")
-        raise PcbSyncRouteError(
-            f"autorouting failed or is incomplete ({detail}); schematic-to-PCB synchronization was rolled back and existing copper remains unchanged"
-        )
-    filled, fill_message = refill_zones(project.pcb_path)
-    messages = [result.message] if result.message else []
-    messages.append(fill_message)
-    if result.ok and added:
-        messages.append(f"router wrote {added} trace segments/vias")
-    return (
-        {
-            "ok": result.ok,
-            "router": result.router,
-            "routed_nets": result.routed_nets,
-            "unrouted_nets": result.unrouted_nets,
-            "segments_and_vias": added,
-            "zones_refilled": filled,
-            "messages": messages,
-            "sync": _sync_result_payload(sync_result),
-        },
-        sync_result,
-    )
-
+    except BaseException:
+        # Routing may have been interrupted after the synchronized board was
+        # written. If the file still matches PCBai's last complete write, roll
+        # back to the exact input sync parsed; if it differs, another writer
+        # may own those bytes and they must be preserved.
+        with contextlib.suppress(OSError):
+            if project.pcb_path.read_bytes() == last_good_bytes:
+                project.pcb_path.write_bytes(sync_result.input_bytes)
+        raise
 
 def route_synchronized_project(project: Project, timeout_s: int = 300, router: str = "auto") -> dict[str, object]:
     """Synchronize the PCB, then route its authoritative schematic connectivity."""

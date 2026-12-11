@@ -914,14 +914,17 @@ class SyncPcbCommand(BaseCommand):
         if self.inverse is None:
             self.inverse = self.compute_inverse(root)
         project, _parsed, _root_node = _load_pcb(root)
+        routed_sync_started = False
         try:
             from ..pcb_sync import (
                 PcbSyncExternalChangeError,
+                PcbSyncRouteError,
                 _route_synchronized_project,
                 sync_project_pcb,
             )
 
             if self.route:
+                routed_sync_started = True
                 self.result, sync_result = _route_synchronized_project(project, router=self.router)
                 if self.inverse is not None:
                     self.inverse["pcb_bytes_b64"] = base64.b64encode(sync_result.input_bytes).decode("ascii")
@@ -943,12 +946,18 @@ class SyncPcbCommand(BaseCommand):
                 }
             if self.inverse is not None:
                 self.inverse["post_pcb_semantic_sha256"] = _pcb_semantic_sha256(project.pcb_path)
-        except PcbSyncExternalChangeError:
-            # The current file belongs to the external editor. Restoring the
-            # pre-sync bytes here would erase that user's concurrent save.
+        except (PcbSyncExternalChangeError, PcbSyncRouteError):
+            # These errors are raised only after the current file has been
+            # preserved or rolled back to the exact input PCBai parsed.
+            # Restoring the earlier inverse here would erase a KiCad save that
+            # was legitimately included in that input.
             raise
         except BaseException:
-            self._restore_inverse(root)
+            # Once routed sync starts, that layer owns rollback/preservation:
+            # it knows the exact synchronized input bytes, while the inverse
+            # here may predate a KiCad save included in that input.
+            if not routed_sync_started:
+                self._restore_inverse(root)
             raise
 
     def apply_inverse(self, root: Path) -> None:
