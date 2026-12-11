@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 import urllib.request
 import zipfile
@@ -617,6 +618,20 @@ def test_stale_signed_gate_can_be_signed_again_after_artifact_change(tmp_path):
 
     assert renewed.status == GateStatus.signed_off
     assert validate_signoff(report_path)
+
+
+def test_gate_report_write_does_not_follow_predictable_temp_symlink(tmp_path):
+    report = evaluate_gate(GateReport(project=str(tmp_path), stock_ok=True))
+    out = tmp_path / "gate.json"
+    victim = tmp_path / "victim.txt"
+    victim.write_text("do not overwrite", encoding="utf-8")
+    predictable = out.with_name(f".{out.name}.{os.getpid()}.tmp")
+    predictable.symlink_to(victim)
+
+    write_gate_report(report, out)
+
+    assert victim.read_text(encoding="utf-8") == "do not overwrite"
+    assert json.loads(out.read_text(encoding="utf-8"))["status"] == "ready_for_signoff"
 
 
 def test_signoff_rejects_source_files_edited_after_gate_run(tmp_path):
