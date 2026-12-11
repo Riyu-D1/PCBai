@@ -117,7 +117,7 @@ def merge_component(base: Component, other: Component) -> Component:
         dnp=base.dnp or other.dnp,
         in_bom=base.in_bom and other.in_bom,
         in_pos=base.in_pos and other.in_pos,
-        fields={**other.fields, **base.fields},
+        fields={**base.fields, **other.fields},
         variants={**base.variants, **other.variants},
         sch_uuid=base.sch_uuid or other.sch_uuid,
         pcb_uuid=base.pcb_uuid or other.pcb_uuid,
@@ -162,17 +162,24 @@ def schematic_pin_names(sch_path: str | Path) -> dict[tuple[str, str], str]:
     return names
 
 
+def schematic_component_map(project: Project) -> dict[str, Component]:
+    """Physical components exactly as authored in the schematic hierarchy."""
+    result: dict[str, Component] = {}
+    for symbol in schematic_symbols(project.sch_path):
+        comp = _component_from_symbol(symbol)
+        if comp.ref and not comp.ref.startswith("#"):
+            result[comp.ref] = comp
+    return result
+
+
 def build_design_graph(project: Project) -> DesignGraph:
     graph = DesignGraph(source_files=[str(project.sch_path), str(project.pcb_path)])
     pin_names = schematic_pin_names(project.sch_path)
 
-    for symbol in schematic_symbols(project.sch_path):
-        comp = _component_from_symbol(symbol)
-        # KiCad power symbols (#PWR..., #FLG...) are net labels, not physical
-        # BOM/placement components. Excluding them keeps validation and BOMs
-        # from reporting impossible missing footprints.
-        if comp.ref and not comp.ref.startswith("#"):
-            graph.components[comp.ref] = comp
+    # KiCad power symbols (#PWR..., #FLG...) are net labels, not physical
+    # BOM/placement components. Excluding them keeps validation and BOMs
+    # from reporting impossible missing footprints.
+    graph.components.update(schematic_component_map(project))
 
     for fp in pcb_footprints(project.pcb_path):
         comp = _component_from_footprint(fp)

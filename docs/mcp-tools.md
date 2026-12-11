@@ -119,6 +119,7 @@ The exact inventory returned by the running server on 2026-12-09 was:
 | `drc_run` | optional `schematic_parity` | Runs external KiCad DRC and adapts findings. |
 | `commands_apply` | `commands`, optional `actor`, `git_commit` | Applies journaled invertible commands. Registered mutation types include component field/value/footprint/DNP/LCSC edits, add/remove component, wire/label, footprint move/rotate/flip, outline, zones, tracks, vias, zone refill, automatic routing, LCSC library import, and whole-project generation. |
 | `refill_zones` | optional `actor` | Refills copper zones through KiCad as one journaled undoable command; use this after manual `add_track`/`add_via` edits instead of `route_run`, which strips and reroutes copper. |
+| `pcb_sync` | optional `route`, `router`, `actor` | Synchronizes KiCad's exported schematic netlist into the PCB, inserts missing footprints at collision-free positions, and optionally replaces copper with a fresh whole-board autoroute; journals one undoable `sync_pcb` command. |
 | `journal_read` | optional `limit`, `actor`, `include_inverse` | Reads journaled project mutations without changing them. Inverse snapshots are summarized by default; pass `include_inverse=true` only when the full inverse payload is needed. |
 | `undo` | optional `actor` | Undoes newest successful invertible command. |
 | `parts_search` | `query`, optional `limit` | Searches project-configured fixture/snapshot/JLC provider. |
@@ -300,7 +301,7 @@ Successful commands are appended to `.pcbai/journal.jsonl` with inverse data. `u
 
 ### Generated projects versus incremental edits
 
-`commands_apply`/`add_component` adds a schematic symbol only; it does not synchronise a new footprint into an existing PCB. For a project generated from a stored spec, the supported whole-design path is to edit the spec input, validate/expand it, and call `generate` again with `overwrite=true`, understanding that this replaces the existing schematic/PCB and any previous copper before routing again. For small incremental PCB work, use footprint/track/via commands and then `refill_zones`; do not call `route_run` merely to refill zones because routing replaces existing copper.
+`commands_apply`/`add_component` adds the schematic symbol; follow it with `sync_pcb`/`pcb_sync` to insert the missing footprint and apply KiCad's exported schematic netlist to PCB pads. With `route=true` (the default), synchronization strips existing segments/vias and autoroutes the whole board from current embedded footprint geometry, then refills zones. This keeps schematic and PCB connectivity in sync but is not incremental copper preservation. For a project generated from a stored spec, whole-block changes should still edit the spec input, validate/expand it, and call `generate` again with `overwrite=true`. For small manual copper work, use footprint/track/via commands and then `refill_zones`; do not call `route_run` merely to refill zones because routing replaces existing copper.
 
 ## Fabrication outputs and gate
 

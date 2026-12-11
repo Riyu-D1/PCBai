@@ -1,0 +1,357 @@
+"""Schematic-to-PCB synchronization and generalized rerouting tests."""
+
+import shutil
+from pathlib import Path
+
+import pytest
+from pcbai_core.commands import AddComponentCommand, SyncPcbCommand, apply_command, undo_last
+from pcbai_core.diff import schematic_netlist_pinsets
+from pcbai_core.graph.build import load_graph
+from pcbai_core.kicad.project import footprint_reference, open_project, pcb_footprints, position
+from pcbai_core.kicad.sexpr import SAtom, children, first_child, parse_file, write_file
+from pcbai_core.pcb_sync import pin_net_assignments, resolve_pcb_assignments, sync_project_pcb
+
+
+def copy_fast_test(tmp_path: Path) -> Path:
+    target = tmp_path / "fast-test"
+    shutil.copytree(Path("examples/fast-test"), target, ignore=shutil.ignore_patterns("build", "order"))
+    return target
+
+
+def footprint_by_ref(project: Path, ref: str):
+    for fp in pcb_footprints(open_project(project).pcb_path):
+        if footprint_reference(fp) == ref:
+            return fp
+    return None
+
+
+def pad_net(fp, number: str) -> str | None:
+    for pad in children(fp, "pad"):
+        if len(pad) > 1 and str(pad[1]) == number:
+            net = first_child(pad, "net")
+            if net is None:
+                return None
+            return str(net[2] if len(net) >= 3 else net[1]) if len(net) >= 2 else None
+    raise AssertionError("pad missing")
+
+
+def test_pin_assignment_preserves_kicad_netlist_spelling() -> None:
+    assert pin_net_assignments({"/Sheet/mcu_PA0": {("U1", "1")}}) == {("U1", "1"): "/Sheet/mcu_PA0"}
+
+
+def test_resolve_assignments_preserves_meaningful_generated_net_names() -> None:
+    graph = load_graph("examples/fast-test")
+    schematic = {
+        "Net-(J1-CC1)": {("J1", "A5"), ("R1", "1")},
+        "Net-(J1-CC2)": {("J1", "B5"), ("R2", "1")},
+    }
+    resolved = resolve_pcb_assignments(schematic, graph)
+    assert resolved[("J1", "A5")] == "usb_CC1"
+    assert resolved[("R2", "1")] == "usb_CC2"
+
+
+def test_sync_inserts_missing_footprint_and_applies_pin_connectivity(tmp_path: Path) -> None:
+    project = copy_fast_test(tmp_path)
+    apply_command(
+        project,
+        AddComponentCommand("R99", "pcbai:R", "1k", x=150, y=100, footprint="pcbai:R_0603_1608Metric", lcsc="C23186"),
+    )
+    nets = schematic_netlist_pinsets(open_project(project).sch_path)
+    nets["GND"].add(("R99", "1"))
+    led_net = next(name for name, pins in nets.items() if ("D1", "2") in pins)
+    nets[led_net].add(("R99", "2"))
+
+    result = sync_project_pcb(open_project(project), nets)
+
+    assert result.inserted == ["R99"]
+    fp = footprint_by_ref(project, "R99")
+    assert fp is not None
+    x, y, rotation = position(fp)
+    assert x > 0 and y > 0 and rotation == 0
+    assert pad_net(fp, "1") == "GND"
+    assert pad_net(fp, "2") == "led_led_a"
+    graph = load_graph(project)
+    assert "R99" in graph.placements
+
+
+def test_sync_places_multiple_missing_footprints_at_different_positions(tmp_path: Path) -> None:
+    project = copy_fast_test(tmp_path)
+    for ref in ("R98", "R99"):
+        apply_command(
+            project,
+            AddComponentCommand(ref, "pcbai:R", "1k", x=150, y=100, footprint="pcbai:R_0603_1608Metric", lcsc="C23186"),
+        )
+    result = sync_project_pcb(open_project(project), schematic_netlist_pinsets(open_project(project).sch_path))
+    assert result.inserted == ["R98", "R99"]
+    assert position(footprint_by_ref(project, "R98"))[:2] != position(footprint_by_ref(project, "R99"))[:2]
+
+
+def test_legacy_board_net_numbers_are_preserved(project_dir: Path) -> None:
+    sync_project_pcb(open_project(project_dir), {"GND": {("R1", "1"), ("R1", "2"), ("C1", "1")}})
+    fp = footprint_by_ref(project_dir, "R1")
+    assert pad_net(fp, "1") == "GND"
+    assert pad_net(fp, "2") == "GND"
+    text = open_project(project_dir).pcb_path.read_text(encoding="utf-8")
+    assert '(net 1 "GND")' in text
+    assert '(net "+3V3")' not in text
+
+
+def test_sync_pcb_command_restores_byte_exact_board_on_undo(tmp_path: Path) -> None:
+    project = copy_fast_test(tmp_path)
+    before = open_project(project).pcb_path.read_bytes()
+    apply_command(
+        project,
+        AddComponentCommand("R99", "pcbai:R", "1k", x=150, y=100, footprint="pcbai:R_0603_1608Metric", lcsc="C23186"),
+    )
+    before_sync = open_project(project).pcb_path.read_bytes()
+    apply_command(project, SyncPcbCommand(route=False))
+    assert footprint_by_ref(project, "R99") is not None
+    undo_last(project)
+    assert open_project(project).pcb_path.read_bytes() == before_sync
+    assert footprint_by_ref(project, "R99") is None
+    undo_last(project)
+    assert open_project(project).pcb_path.read_bytes() == before
+
+
+@pytest.mark.integration
+def test_sync_pcb_command_reroutes_connected_added_component_cleanly(tmp_path: Path, monkeypatch) -> None:
+    import pcbai_core.pcb_sync as pcb_sync
+    from pcbai_core.kicad.cli import KiCadCli
+    from pcbai_core.validators.kicad_reports import run_drc
+
+    project = copy_fast_test(tmp_path)
+    apply_command(
+        project,
+        AddComponentCommand("R99", "pcbai:R", "1k", x=150, y=100, footprint="pcbai:R_0603_1608Metric", lcsc="C23186"),
+    )
+    nets = schematic_netlist_pinsets(open_project(project).sch_path)
+    nets["GND"].add(("R99", "1"))
+    led_net = next(name for name, pins in nets.items() if ("D1", "2") in pins)
+    nets[led_net].add(("R99", "2"))
+
+    def fake_netlist(_path):
+        return nets
+
+    # The synthesized connectivity stands in for wires a user draws in KiCad;
+    # the command still consumes exactly the same authoritative netlist shape.
+    monkeypatch.setattr(pcb_sync, "schematic_netlist_pinsets", fake_netlist)
+    apply_command(project, SyncPcbCommand(route=True, router="tscircuit"))
+
+    fp = footprint_by_ref(project, "R99")
+    assert fp is not None
+    assert pad_net(fp, "1") == "GND"
+    assert pad_net(fp, "2") == "led_led_a"
+    findings = run_drc(KiCadCli.discover(), open_project(project).pcb_path, tmp_path / "reports", schematic_parity=False)
+    assert not [finding for finding in findings if finding.severity == "error"]
+    parsed = parse_file(open_project(project).pcb_path)
+    assert any(isinstance(node, list) and node and node[0] == "segment" for node in parsed[0])
+
+
+def test_sync_replaces_footprint_when_schematic_footprint_changes(project_dir: Path) -> None:
+    sch = open_project(project_dir).sch_path
+    sch.write_text(sch.read_text(encoding="utf-8").replace("Resistor_SMD:R_0603_1608Metric", "Resistor_SMD:R_0402_1005Metric"), encoding="utf-8")
+
+    result = sync_project_pcb(open_project(project_dir), {"GND": {("R1", "1"), ("C1", "1")}})
+
+    assert result.replaced == ["R1"]
+    fp = footprint_by_ref(project_dir, "R1")
+    assert fp is not None
+    assert str(fp[1]) == "Resistor_SMD:R_0402_1005Metric"
+    assert position(fp) == (10.0, 10.0, 90.0)
+    assert pad_net(fp, "1") == "GND"
+
+
+def test_sync_updates_existing_footprint_value_and_fields(project_dir: Path) -> None:
+    sch = open_project(project_dir).sch_path
+    text = sch.read_text(encoding="utf-8")
+    text = text.replace('(property "Value" "10k"', '(property "Value" "4k7"', 1)
+    text = text.replace('(property "LCSC" "C25804"', '(property "LCSC" "C99999"', 1)
+    sch.write_text(text, encoding="utf-8")
+
+    result = sync_project_pcb(open_project(project_dir), {})
+
+    assert result.updated_properties >= 2
+    fp_text = open_project(project_dir).pcb_path.read_text(encoding="utf-8")
+    assert '(property "Value" "4k7"' in fp_text
+    assert '(property "LCSC" "C99999"' in fp_text
+
+
+def test_sync_inserts_new_custom_field_before_geometry(project_dir: Path) -> None:
+    sch = open_project(project_dir).sch_path
+    text = sch.read_text(encoding="utf-8").replace('(property "LCSC" "C25804" (at 100 106 0))', '(property "LCSC" "C25804" (at 100 106 0))\n    (property "MPN" "RC0603FR-0710KL" (at 100 108 0))', 1)
+    sch.write_text(text, encoding="utf-8")
+
+    result = sync_project_pcb(open_project(project_dir), {})
+
+    assert result.updated_properties >= 1
+    fp_text = open_project(project_dir).pcb_path.read_text(encoding="utf-8")
+    assert '(property "MPN" "RC0603FR-0710KL"' in fp_text
+    assert fp_text.index('(property "MPN"') < fp_text.index('(pad "1"')
+
+
+def test_sync_updates_existing_footprint_dnp(project_dir: Path) -> None:
+    sch = open_project(project_dir).sch_path
+    sch.write_text(sch.read_text(encoding="utf-8").replace("(dnp no)", "(dnp yes)", 1), encoding="utf-8")
+
+    sync_project_pcb(open_project(project_dir), {})
+
+    fp = footprint_by_ref(project_dir, "R1")
+    attr = first_child(fp, "attr")
+    assert attr is not None and "dnp" in [str(item) for item in attr[1:]]
+
+
+def test_board_route_input_uses_board_frame_pad_rotation(project_dir: Path) -> None:
+    from pcbai_core.pcb_sync import build_board_route_input
+
+    parsed = parse_file(open_project(project_dir).pcb_path)
+    root_node = parsed[0]
+    for fp in children(root_node, "footprint"):
+        if footprint_reference(fp) == "R1":
+            pad = children(fp, "pad")[0]
+            for child in children(pad, "size"):
+                child[1], child[2] = "0.4", "1.2"
+            at = first_child(pad, "at")
+            assert at is not None
+            while len(at) > 3:
+                at.pop()
+            at.append("90")
+    payload, _nets, _x0, _y0 = build_board_route_input(root_node, {("R1", "1"): "GND", ("C1", "1"): "GND"})
+    pad_payload = next(pad for pad in payload["pads"] if pad["id"] == "R1.1")
+    assert pad_payload["width"] == 1.2
+    assert pad_payload["height"] == 0.4
+
+
+def test_sync_cleared_schematic_dnp_removes_board_dnp(project_dir: Path) -> None:
+    pcb_path = open_project(project_dir).pcb_path
+    text = pcb_path.read_text(encoding="utf-8")
+    text = text.replace('(property "LCSC" "C25804")', '(property "LCSC" "C25804")\n    (attr smd dnp)', 1)
+    pcb_path.write_text(text, encoding="utf-8")
+
+    sync_project_pcb(open_project(project_dir), {})
+
+    fp = footprint_by_ref(project_dir, "R1")
+    attr = first_child(fp, "attr")
+    assert attr is None or "dnp" not in [str(item) for item in attr[1:]]
+
+
+def test_freerouting_success_copies_bytes_before_tempdir_is_removed(project_dir: Path, monkeypatch) -> None:
+    import pcbai_core.gen.pipeline as pipeline
+    import pcbai_core.pcb_sync as pcb_sync
+    from pcbai_core.models import RouterResult
+
+    source_bytes = open_project(project_dir).pcb_path.read_bytes()
+
+    def fake_router(pcb_path: Path, _nets: list[str], timeout_s: int = 120, passes: int = 50) -> RouterResult:
+        pcb_path.write_bytes(source_bytes + b"\n")
+        return RouterResult(ok=True, router="freerouting", routed_nets=["GND"])
+
+    monkeypatch.setattr(pcb_sync, "find_freerouting", lambda: ("/tmp/freerouting", "ok"))
+    monkeypatch.setattr(pcb_sync, "run_freerouting", fake_router)
+    monkeypatch.setattr(pipeline, "refill_zones", lambda _path: (0, "not tested"))
+
+    result = pcb_sync.route_synchronized_project(open_project(project_dir), router="freerouting")
+
+    assert result["ok"] is True
+    assert open_project(project_dir).pcb_path.read_bytes() == source_bytes + b"\n"
+
+
+def test_sync_route_refuses_before_mutation_when_no_router_available(project_dir: Path, monkeypatch) -> None:
+    import pcbai_core.pcb_sync as pcb_sync
+
+    before = open_project(project_dir).pcb_path.read_bytes()
+    monkeypatch.setattr(pcb_sync, "bridge_available", lambda: (False, "node missing"))
+    monkeypatch.setattr(pcb_sync, "find_freerouting", lambda: (None, "freerouting missing"))
+    monkeypatch.setattr(pcb_sync, "schematic_netlist_pinsets", lambda _path: {})
+
+    with pytest.raises(Exception, match="no autorouter is available"):
+        apply_command(project_dir, SyncPcbCommand(route=True, router="auto"))
+
+    assert open_project(project_dir).pcb_path.read_bytes() == before
+
+
+def test_sync_preserves_custom_field_deleted_from_schematic(project_dir: Path) -> None:
+    sch = open_project(project_dir).sch_path
+    text = sch.read_text(encoding="utf-8")
+    start = text.index('    (property "LCSC" "C25804"')
+    end = text.index("\n", start) + 1
+    sch.write_text(text[:start] + text[end:], encoding="utf-8")
+
+    sync_project_pcb(open_project(project_dir), {})
+
+    fp_text = open_project(project_dir).pcb_path.read_text(encoding="utf-8")
+    assert '(property "LCSC"' in fp_text
+
+
+def test_legacy_inserted_footprint_uses_numeric_pad_nets(project_dir: Path) -> None:
+    pcb_path = open_project(project_dir).pcb_path
+    pcb_path.write_text(pcb_path.read_text(encoding="utf-8").replace("(version 20260206)", "(version 20240108)"), encoding="utf-8")
+    apply_command(
+        project_dir,
+        AddComponentCommand("R2", "pcbai:R", "1k", x=140, y=100, footprint="pcbai:R_0603_1608Metric"),
+    )
+
+    sync_project_pcb(open_project(project_dir), {"GND": {("R2", "1")}, "NEWNET": {("R2", "2"), ("C1", "2")}})
+
+    fp = footprint_by_ref(project_dir, "R2")
+    assert fp is not None
+    pad = next(pad for pad in children(fp, "pad") if str(pad[1]) == "1")
+    net = first_child(pad, "net")
+    assert net is not None and len(net) == 3
+    assert str(net[1]).isdigit() and str(net[2]) == "GND"
+    assert '(net 3 "NEWNET")' in pcb_path.read_text(encoding="utf-8")
+
+
+def test_explicit_schematic_net_rename_wins_over_stale_board_name() -> None:
+    graph = load_graph(Path("examples/fast-test"))
+    assignments = resolve_pcb_assignments({"USER_RENAME": {("D1", "2")}}, graph)
+    assert assignments[("D1", "2")] == "USER_RENAME"
+
+
+def test_safe_net_rename_updates_existing_copper(project_dir: Path) -> None:
+    pcb_path = open_project(project_dir).pcb_path
+    parsed = parse_file(pcb_path)
+    root_node = parsed[0]
+    root_node.append([
+        "segment",
+        ["start", "1", "1"],
+        ["end", "2", "2"],
+        ["width", "0.25"],
+        ["layer", SAtom("F.Cu", quoted=True)],
+        ["net", SAtom("+3V3", quoted=True)],
+    ])
+    write_file(pcb_path, parsed)
+
+    sync_project_pcb(open_project(project_dir), {"USER_RENAME": {("R1", "2"), ("C1", "2")}})
+
+    assert '(net "USER_RENAME")' in pcb_path.read_text(encoding="utf-8")
+    reparsed = parse_file(pcb_path)[0]
+    segment = next(node for node in reparsed if isinstance(node, list) and node and node[0] == "segment")
+    net = first_child(segment, "net")
+    assert net is not None and str(net[1]) == "USER_RENAME"
+
+
+def test_split_net_is_not_renamed_into_one_new_net(project_dir: Path) -> None:
+    from pcbai_core.pcb_sync import compute_safe_net_renames
+
+    graph = load_graph(project_dir)
+    assignments = {
+        ("R1", "2"): "FIRST_HALF",
+        ("C1", "2"): "SECOND_HALF",
+    }
+    assert compute_safe_net_renames(graph, assignments) == {}
+
+
+def test_legacy_router_copper_is_normalized_to_numeric_net_references() -> None:
+    from pcbai_core.pcb_sync import normalize_legacy_copper_net_nodes
+
+    root_node = [
+        "kicad_pcb",
+        ["net", "0", SAtom("", quoted=True)],
+        ["segment", ["net", SAtom("GND", quoted=True)]],
+        ["via", ["net", SAtom("GND", quoted=True)]],
+    ]
+    numbers = {"": 0}
+    normalize_legacy_copper_net_nodes(root_node, numbers)
+    assert numbers["GND"] == 1
+    assert first_child(root_node[2], "net")[1] == "1"
+    assert first_child(root_node[3], "net")[1] == "1"

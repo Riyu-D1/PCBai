@@ -8,6 +8,7 @@ PCBai is an orderability engine and agent toolkit for KiCad + JLCPCB. It reads a
 
 - Reads and writes KiCad 10 schematic and PCB S-expression files in place; the KiCad files remain the source of truth.
 - Generates draft boards from a deterministic block library and project-local declarative blocks: wired or hierarchical schematics, netlist-informed placement, auto-sized outlines, net classes, copper pours/stitching, autorouter writeback, and layout metrics. The committed gallery has eight starter designs, each with KiCad ERC/DRC evidence and renders. These are drafts for review, not validated engineering.
+- Synchronizes schematic connectivity into the PCB: missing footprints are inserted, changed footprint assignments are replaced in place, pad nets follow KiCad's exported netlist, and the explicit sync command can reroute the whole board. Sync is journaled and undoable; it is whole-board rerouting, not incremental copper preservation.
 - Runs KiCad ERC/DRC through `kicad-cli` and adds schematic/layout quality checks plus JLCPCB-oriented orderability checks from dated rule files.
 - Fits BOM lines against the dated public parts snapshot by default; fixture data is tests-only, and the JLC Open API is optional when a user configures their own keys.
 - Produces JLCPCB-format BOM/CPL files, Gerber/drill release packages, GLB/render previews, pin-1 review artifacts, and human-signoff gate records.

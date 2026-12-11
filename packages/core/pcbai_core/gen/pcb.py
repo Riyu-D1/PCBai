@@ -968,8 +968,9 @@ def embed_footprint(
     fields: dict[str, str] | None = None,
     reference_label: ReferenceLabel | None = None,
     dnp: bool = False,
+    footprint_info: FootprintInfo | None = None,
 ) -> list[Node]:
-    fp = load_footprint(footprint_name.split(":")[-1])
+    fp = footprint_info or load_footprint(footprint_name.split(":")[-1])
     node = deepcopy(fp.node)
     out: list[Node] = ["footprint", Q(footprint_name)]
 

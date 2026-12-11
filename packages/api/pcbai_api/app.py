@@ -916,7 +916,12 @@ def block_library_components(key: str) -> JSONResponse:
 @app.post("/projects/{key}/components/add-lcsc")
 def add_component_from_lcsc(key: str, payload: dict[str, Any] = Body(...)) -> JSONResponse:
     def work() -> dict[str, Any]:
-        from pcbai_core.commands import AddComponentCommand, ImportLcscLibraryCommand, apply_command
+        from pcbai_core.commands import (
+            AddComponentCommand,
+            ImportLcscLibraryCommand,
+            SyncPcbCommand,
+            apply_command,
+        )
         from pcbai_core.library.lcsc import _symbol_names
 
         p = project_from_key(key, require_id=True)
@@ -927,6 +932,10 @@ def add_component_from_lcsc(key: str, payload: dict[str, Any] = Body(...)) -> JS
             raise ValueError("ref must be an annotated reference such as U9 or R12")
         if not lcsc.startswith("C") or not lcsc[1:].isdigit():
             raise ValueError("lcsc must be a part number such as C25804")
+        if bool(payload.get("route", True)):
+            from pcbai_core.pcb_sync import validate_router_available
+
+            validate_router_available(str(payload.get("router", "auto")))
         graph = build_design_graph(p)
         if ref in graph.components:
             raise ValueError(f"component {ref} already exists")
@@ -965,6 +974,8 @@ def add_component_from_lcsc(key: str, payload: dict[str, Any] = Body(...)) -> JS
                 fields={"MPN": str(payload.get("mpn") or value)},
             )
             entries.append(apply_command(p.sch_path, add_command, actor=actor, git_commit=True))
+            sync_command = SyncPcbCommand(route=bool(payload.get("route", True)), router=str(payload.get("router", "auto")))
+            entries.append(apply_command(p.sch_path, sync_command, actor=actor, git_commit=True))
         return {
             "ref": ref,
             "lcsc": lcsc,
@@ -973,7 +984,9 @@ def add_component_from_lcsc(key: str, payload: dict[str, Any] = Body(...)) -> JS
             "imported": bool(result),
             "import_result": result,
             "entries": entries,
-            "note": "The component is inserted as an unconnected schematic symbol. Wire/label connectivity belongs in KiCad; PCBai file-watch reloads those edits.",
+            "sync": (sync_command.result or {}).get("sync"),
+            "router": {"ok": (sync_command.result or {}).get("ok"), "unrouted_nets": (sync_command.result or {}).get("unrouted_nets", [])},
+            "note": "The component is placed on the PCB and pads are synchronized from the schematic netlist. Wire/label connectivity belongs in KiCad; rerun sync after those edits to reroute.",
         }
 
     return respond(work)
@@ -1274,11 +1287,20 @@ def _command_for_payload(item: dict[str, Any], graph: Any | None = None) -> Any:
         SetFootprintPropCommand,
         SetValueCommand,
         SwapPartCommand,
+        SyncPcbCommand,
     )
 
     command_type = str(item.get("type", ""))
     raw_params = item.get("params")
     params = raw_params if isinstance(raw_params, dict) else {}
+    if command_type == "sync_pcb":
+        route = bool(params.get("route", True))
+        router = str(params.get("router", "auto"))
+        if route:
+            from pcbai_core.pcb_sync import validate_router_available
+
+            validate_router_available(router)
+        return SyncPcbCommand(route=route, router=router)
     ref = str(params.get("ref", ""))
     if not ref:
         raise ValueError(f"{command_type or 'command'} requires params.ref")
@@ -1379,8 +1401,12 @@ def apply_registered_commands(key: str, payload: dict[str, Any] = Body(...)) -> 
                 if not isinstance(raw, dict):
                     raise ValueError("each command must be an object")
                 commands.append(_command_for_payload(raw, graph))
-            entries = [apply_command(p.sch_path, command, actor=actor, git_commit=True) for command in commands]
-        return {"applied": len(entries), "entries": entries}
+            entries = []
+            results = []
+            for command in commands:
+                entries.append(apply_command(p.sch_path, command, actor=actor, git_commit=True))
+                results.append(getattr(command, "result", None))
+        return {"applied": len(entries), "entries": entries, "results": results}
 
     return respond(work)
 

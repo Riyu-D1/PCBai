@@ -62,3 +62,7 @@ No additional external skill was installed for licensing/product groundwork. The
 ## Run 3 CAD workspace implementation
 
 `vercel-react-best-practices` was invoked before the React workspace-shell implementation. Applied guidance: keep the existing screens rather than rewriting them, hoist only shared selection/workspace state, use route-driven workspace switching, avoid duplicate data-fetching where existing screen loaders already own domain data, and validate dense UI behavior in a real browser. `design-taste-frontend` constraints from the research phase were applied through the layout itself: one coherent visual system, real project data in every panel, restrained chrome, keyboard/focus discipline, honest empty states, and light/dark browser screenshots rather than mockups. `playwright` browser validation was performed by the testing agent and recorded in `docs/progress.md`.
+
+## Run 3 schematic/PCB synchronization
+
+`python-pro` and `test-driven-development` were invoked for the file-based synchronization work. Applied guidance: preserve KiCad's file format exactly, add regression tests before behavior changes, model undo as full file restoration where one command can rewrite several artifact classes, and keep external KiCad behavior behind subprocess/file boundaries rather than linking GPL code. `code-review-checklist` guided the self-review for atomic failure behavior, legacy format preservation, cross-platform library lookup, and honest user-facing limitations.

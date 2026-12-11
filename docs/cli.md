@@ -240,6 +240,17 @@ Actual Gerber export output excerpt:
 }
 ```
 
+## Schematic-to-PCB synchronization
+
+```bash
+pcbai sync /path/to/project --json
+pcbai sync /path/to/project --no-route --json
+```
+
+`sync` reads KiCad's exported schematic netlist, applies those net assignments to existing PCB pads, inserts schematic footprints that are missing from the PCB, and replaces footprints whose schematic footprint assignment changed while preserving the old footprint's side, rotation, and approximate physical center. New footprints are placed at deterministic collision-free positions near the board outline. Anonymous KiCad `Net-(...)` names reuse meaningful existing board net names when connectivity matches; explicit schematic net names are authoritative. Conservative whole-net renames update existing copper, while split or merged nets are left for KiCad DRC/user review rather than rewritten into a possible short.
+
+With default `--route`, sync first checks that the selected autorouter can run, then replaces existing segments/vias only after a successful whole-board route and refills zones. This is not incremental routing; manual copper is not preserved. With `--no-route`, only connectivity/footprint synchronization is written and existing copper is left untouched. The command is journaled with the complete pre-sync PCB bytes, so `pcbai undo` restores the prior PCB. PCB-only custom fields are preserved rather than deleted when a schematic field is removed.
+
 ## Parts provider commands
 
 The default supplier source is the dated public Bouni/z2amiller `current-parts` snapshot. When a project has no `parts.database` configured and no global provider environment override exists, the first CLI `bom fit` or `gate run` downloads that snapshot automatically. Pass `--no-download-parts` to refuse the network download and get an explicit error instead. `PCBAI_PARTS_SNAPSHOT` or `PCBAI_PARTS_FIXTURE` select global provider databases explicitly; the fixture provider is for tests/demos only and remains labelled fixture data. With `--project`, `parts.provider` and `parts.database` in `pcbai.yaml` override the default.

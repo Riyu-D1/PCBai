@@ -177,6 +177,10 @@ def load_footprint(name: str) -> FootprintInfo:
     root = parse_file(path)[0]
     if not isinstance(root, list):
         raise SymbolError(f"footprint {name} is empty")
+    return footprint_info_from_node(name, root)
+
+
+def footprint_info_from_node(name: str, root: list[Node]) -> FootprintInfo:
     pads: list[PadInfo] = []
     minx = miny = 1e9
     maxx = maxy = -1e9

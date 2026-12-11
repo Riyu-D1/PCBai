@@ -68,15 +68,16 @@ Every structured mutation must use one of these command types in `commands_apply
 | `add_track` | `{"net":"GND","start":[10,10],"end":[20,10],"width":0.25,"layer":"F.Cu"}` |
 | `add_via` | `{"net":"GND","x":20,"y":10,"size":0.6,"drill":0.3,"layers":["F.Cu","B.Cu"]}` |
 | `refill_zones` | `{}` |
+| `sync_pcb` | `{"route":true,"router":"auto"}` |
 | `route_net` | `{"router":"pcb-router"}` |
 | `generate_project` | `{"spec_text":"spec_version: 1\n...","route":true,"overwrite":false}` |
 | `import_lcsc_library` | `{"lcsc":"C25804","output_dir":"library/C25804","overwrite":false}` |
 
-If the host or API schema requires omitted optional values, omit them rather than inventing values. `refill_zones` and `route_net` target the current open project; project targeting is supplied by the host/tool envelope, not by these params.
+If the host or API schema requires omitted optional values, omit them rather than inventing values. `refill_zones`, `sync_pcb`, and `route_net` target the current open project; project targeting is supplied by the host/tool envelope, not by these params.
 
 ## Generated-project rule
 
-If the project was generated from a stored PCBai spec and the requested change adds a new circuit block or component footprint, do not use `add_component` as a shortcut: it is schematic-only and no netlist-sync command exists. Use MCP `spec_blocks` (or the documented block catalog when not embedded) to choose only tested block types/ports, update the spec, validate/expand it, regenerate a copy or approved overwrite target, and route again. `generate(overwrite=true)` replaces prior design files and copper.
+If the project was generated from a stored PCBai spec and the requested change adds a whole circuit block, prefer the tested block path: use MCP `spec_blocks` (or the documented block catalog when not embedded), update the spec, validate/expand it, regenerate a copy or approved overwrite target, and route again. For incremental component additions, use `add_component`; make wire/label connectivity edits in KiCad or with a host capability that actually exists, then run `sync_pcb` or the `pcb_sync` tool. `sync_pcb` inserts missing footprints, applies KiCad's exported schematic netlist to pads, and—when `route=true`—replaces existing copper with a fresh whole-board autoroute. Never present that autoroute as hand-placement quality or hardware proof.
 
 ## Output format
 

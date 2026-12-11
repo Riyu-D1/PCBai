@@ -34,6 +34,7 @@ from .pcb import (
     RefillZonesCommand,
     RotateFootprintCommand,
     SetOutlineCommand,
+    SyncPcbCommand,
 )
 from .pcb import RouteNetCommand as ImplementedRouteNetCommand
 
@@ -66,6 +67,7 @@ __all__ = [
     "SetSymbolPropertyCommand",
     "SetValueCommand",
     "SetOutlineCommand",
+    "SyncPcbCommand",
     "SwapPartCommand",
     "WireCommand",
     "apply_command",
