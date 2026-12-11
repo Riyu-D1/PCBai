@@ -4,8 +4,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from pcbai_core.diff import diff_project
+from pcbai_core.diff import _netlist_component_links, diff_project, schematic_netlist_data
 from pcbai_core.kicad.cli import KiCadCli, KiCadError
+from pcbai_core.kicad.sexpr import parse
 
 
 def _kicad_available() -> bool:
@@ -23,6 +24,34 @@ REPO = Path(__file__).parents[2]
 
 def git(root: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True)
+
+
+def test_netlist_links_use_last_tstamp_as_package_owner() -> None:
+    root = parse('''(export
+  (components
+    (comp
+      (ref "U1")
+      (property (name "Sheetfile") (value "power.kicad_sch"))
+      (sheetpath (names "/power/") (tstamps "/sheet-uuid/"))
+      (tstamps "unit-a-uuid" "unit-b-uuid"))))''')[0]
+
+    reference_links, symbol_links = _netlist_component_links(root, Path("root.kicad_sch"))
+
+    expected = ("/sheet-uuid/unit-b-uuid", "power.kicad_sch", "/power/")
+    assert reference_links["U1"] == expected
+    assert symbol_links["unit-b-uuid"] == [expected]
+    assert "unit-a-uuid" not in symbol_links
+
+
+def test_netlist_links_include_sheet_metadata() -> None:
+    data = schematic_netlist_data(REPO / "examples" / "fast-test" / "fast-test.kicad_sch")
+
+    r1_path, r1_sheetfile, r1_sheetname = data.reference_links["R1"]
+    assert r1_path.startswith("/")
+    assert r1_path.count("/") == 1
+    assert r1_sheetfile == "fast-test.kicad_sch"
+    assert r1_sheetname == "/"
+    assert data.symbol_links[r1_path.removeprefix("/")] == [(r1_path, r1_sheetfile, r1_sheetname)]
 
 
 def test_diff_reports_netlist_and_placement_changes(tmp_path):
