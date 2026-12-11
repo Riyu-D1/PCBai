@@ -72,6 +72,15 @@ _PATTERNS: list[tuple[re.Pattern[str], Severity, str, str]] = [
 ]
 
 
+def _clause_after_match(sentence: str, end: int) -> str:
+    tail = sentence[end:]
+    clause_end = len(tail)
+    for separator in re.finditer(r"[.!?;](?=\s|$)|\s+and\s+|\s+or\s+", tail, re.I):
+        clause_end = min(clause_end, separator.start())
+        break
+    return tail[:clause_end].lower()
+
+
 def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
     matched = sentence[start:end].lower()
     matched_minimum = bool(re.match(r"min(?:imum)?\s+", matched))
@@ -93,12 +102,7 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
     if imperative and (not clause_boundary or start < clause_boundary.start()):
         return False
 
-    tail = sentence[end:]
-    clause_end = len(tail)
-    for separator in re.finditer(r"[.!?;](?=\s|$)|\s+and\s+|\s+or\s+", tail, re.I):
-        clause_end = min(clause_end, separator.start())
-        break
-    clause = tail[:clause_end].lower()
+    clause = _clause_after_match(sentence, end)
     violation = re.compile(
         r"\btoo\s+small\b"
         r"|\bbelow\b(?=\s+(?:the\b|our\b|their\b|a\b|an\b|process\b|minimum\b|\d))"
@@ -133,11 +137,21 @@ def _is_trace_width_concern(sentence: str, start: int, end: int) -> bool:
     return False
 
 
-def _is_non_minimum_width_requirement(sentence: str) -> bool:
+def _is_non_minimum_width_requirement(sentence: str, start: int, end: int) -> bool:
+    prefix = sentence[max(0, start - 40) : start].lower()
+    clause = _clause_after_match(sentence, end)
+    for feature in re.finditer(
+        r"\b(?:solder ?mask|silk ?screen|legend|annular ring|drill|hole|clearance|spacing|castellated)\b",
+        clause,
+        re.I,
+    ):
+        clause = clause[: feature.start()]
+        break
+    context = f"{prefix} {clause}"
     return bool(
         re.search(
             r"\b(?:exceeds?|above|over)\s+(?:the\s+)?maximum\b|\btoo\s+wide\b|\bimpedance\b",
-            sentence,
+            context,
             re.I,
         )
     )
@@ -162,7 +176,7 @@ def parse_fab_review(text: str, pcb_path: str | Path | None = None) -> list[FabR
                 if rule == "minimum-trace":
                     if not _is_trace_width_concern(sentence, match.start(), match.end()):
                         continue
-                    if _is_non_minimum_width_requirement(sentence):
+                    if _is_non_minimum_width_requirement(sentence, match.start(), match.end()):
                         match_rule = "trace-width-requirement"
                         match_action = "Check the quoted trace-width requirement against the design intent and fabrication notes."
                 matches.append((match.start(), match.end(), pattern_index, severity, match_rule, match_action))
