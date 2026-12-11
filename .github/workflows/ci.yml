@@ -136,15 +136,19 @@ jobs:
 
       - name: Diagnose kicad-cli file loading
         run: |
-          echo "=== with CI environment (LD_LIBRARY_PATH=$LD_LIBRARY_PATH):"
-          kicad-cli sch export netlist --format kicadsexpr --output /tmp/p1.net examples/fast-test/fast-test.kicad_sch; echo "with-env exit=$?"
+          echo "=== with CI env (LD_LIBRARY_PATH=$LD_LIBRARY_PATH):"
+          kicad-cli sch export netlist --format kicadsexpr --output /tmp/p1.net examples/fast-test/fast-test.kicad_sch 2>&1 | head -2 || true
+          echo "with-env exit=${PIPESTATUS[0]}"
           echo "=== without LD_LIBRARY_PATH:"
-          env -u LD_LIBRARY_PATH kicad-cli sch export netlist --format kicadsexpr --output /tmp/p2.net examples/fast-test/fast-test.kicad_sch; echo "stripped exit=$?"
-          echo "=== ldd resolution diff:"
-          ldd /usr/lib/kicad/_eeschema.kiface 2>/dev/null | grep -iE 'ssl|crypto|ngspice|xml|z\.so' | head -4
-          echo "--- with LD_LIBRARY_PATH:"
-          LD_LIBRARY_PATH="$LD_LIBRARY_PATH" ldd /usr/lib/kicad/_eeschema.kiface 2>/dev/null | grep -iE 'ssl|crypto|ngspice|xml|z\.so' | head -4
-          ls "$LD_LIBRARY_PATH" 2>/dev/null | head -20
+          env -u LD_LIBRARY_PATH kicad-cli sch export netlist --format kicadsexpr --output /tmp/p2.net examples/fast-test/fast-test.kicad_sch 2>&1 | head -2 || true
+          echo "stripped exit=${PIPESTATUS[0]}"
+          echo "=== toolcache libs kicad links:"
+          ls "$LD_LIBRARY_PATH" | grep -E '\.so' | head -20 || true
+          echo "=== which toolcache libs shadow kicad deps:"
+          for lib in $(ldd /usr/lib/kicad/_eeschema.kiface 2>/dev/null | grep -oE 'lib[A-Za-z0-9_.-]+\.so[A-Za-z0-9.]*' | sort -u); do
+            [ -f "$LD_LIBRARY_PATH/$lib" ] && echo "SHADOWED: $lib"
+          done | head -10
+          echo "probe-end"
 
       - name: Run Python test suite
         run: pytest -q
