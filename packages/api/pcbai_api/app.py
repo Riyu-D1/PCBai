@@ -1536,7 +1536,7 @@ def require_unambiguous_command_target(p: Any) -> None:
 @app.post("/projects/{key}/commands")
 def apply_registered_commands(key: str, payload: dict[str, Any] = Body(...)) -> JSONResponse:
     def work() -> dict[str, Any]:
-        from pcbai_core.commands import apply_command
+        from pcbai_core.commands import apply_command, undo_last
 
         p = project_from_key(key, require_id=True)
         require_unambiguous_command_target(p)
@@ -1553,9 +1553,27 @@ def apply_registered_commands(key: str, payload: dict[str, Any] = Body(...)) -> 
                 commands.append(_command_for_payload(raw, graph))
             entries = []
             results = []
-            for command in commands:
-                entries.append(apply_command(p.sch_path, command, actor=actor, git_commit=True))
-                results.append(getattr(command, "result", None))
+            try:
+                for command in commands:
+                    entries.append(apply_command(p.sch_path, command, actor=actor, git_commit=True))
+                    results.append(getattr(command, "result", None))
+            except Exception as exc:
+                # One batch is one unit of intent: a failure must not strand a
+                # partially-applied prefix. Undo the applied commands in reverse
+                # order; the rollback is itself journaled. If an inverse is
+                # missing the rollback stops there and the error says so.
+                rollback_note = ""
+                undone = 0
+                for _ in entries:
+                    try:
+                        undo_last(p.sch_path, actor=actor)
+                        undone += 1
+                    except Exception as undo_exc:
+                        rollback_note = f"; rollback incomplete after {undone} undo(s): {undo_exc}"
+                        break
+                if not rollback_note and undone:
+                    rollback_note = f"; rolled back {undone} applied command(s)"
+                raise type(exc)(f"{exc}{rollback_note}") from exc
         return {"applied": len(entries), "entries": entries, "results": results}
 
     return respond(work)
